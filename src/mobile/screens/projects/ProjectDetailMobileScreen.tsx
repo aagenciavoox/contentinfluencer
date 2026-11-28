@@ -89,6 +89,8 @@ export interface ProjectDetailMobileScreenProps {
   onSaveEdit: () => void;
   onCancelEdit: () => void;
   onDeleteProjeto: () => void;
+  onCopyShareLink?: () => void;
+  onOpenSharePage?: () => void;
   onCreateEvent: (date: string) => void;
   onOpenEvent: (item: AgendaItem) => void;
   tiposSalvos: string[];
@@ -111,6 +113,8 @@ export function ProjectDetailMobileScreen({
   onSaveEdit,
   onCancelEdit,
   onDeleteProjeto,
+  onCopyShareLink,
+  onOpenSharePage,
   onCreateEvent,
   onOpenEvent,
   tiposSalvos,
@@ -175,6 +179,8 @@ export function ProjectDetailMobileScreen({
             triggerClassName="min-h-11 min-w-11"
             items={[
               { id: 'edit', label: 'Editar', onClick: onStartEditing },
+              ...(onCopyShareLink ? [{ id: 'share-copy', label: 'Copiar link da campanha', onClick: onCopyShareLink }] : []),
+              ...(onOpenSharePage ? [{ id: 'share-open', label: 'Abrir página da campanha', onClick: onOpenSharePage }] : []),
               { id: 'delete', label: 'Excluir projeto', onClick: onDeleteProjeto, tone: 'danger' },
             ]}
           />

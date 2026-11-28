@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChartColumn } from 'lucide-react';
+import { ChartColumn, SlidersHorizontal } from 'lucide-react';
 import { AppButton } from '../../../components/ui/AppButton';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { PageToolbar } from '../../../components/ui/PageToolbar';
@@ -12,9 +12,11 @@ import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useDomainsReady } from '../../../hooks/useDomainsReady';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PageLayout } from '../../../layouts/page/PageLayout';
+import { MobileFilterSelect, MobileFilterSheet } from '../../../mobile/components/MobileFilterSheet';
 import { intervalo } from '../../../lib/dates';
 import type { ContaMetrica, PeriodoAnalise } from '../../../lib/database';
 import { generateUUID } from '../../../utils/uuid';
@@ -57,6 +59,7 @@ function rotuloDoSalvo(periodo: PeriodoAnalise): string {
 export function AnalisesPage() {
   const { state, dispatch } = useAppContext();
   const { user } = useAuth();
+  const isMobile = useIsMobile();
   const pronto = useDomainsReady(['bootstrap', 'content', 'production', 'analytics']);
   const hoje = hojeIso();
   const mesInicial = intervaloDoModo('mes', hoje);
@@ -69,6 +72,7 @@ export function AnalisesPage() {
   const [contasIds, setContasIds] = useState<string[]>([]);
   const [periodoAberto, setPeriodoAberto] = useState('');
   const [painel, setPainel] = useState<Painel>(null);
+  const [filtrosMobileAbertos, setFiltrosMobileAbertos] = useState(false);
 
   const atalho = modo === 'semana' || modo === 'mes';
   const inicioEfetivo = atalho ? intervaloDoModo(modo, hoje).inicio : inicio;
@@ -260,6 +264,13 @@ export function AnalisesPage() {
     />
   );
 
+  const filtrosAtivosMobile = (base !== 'planejada' ? 1 : 0) + (rede ? 1 : 0) + (contaId ? 1 : 0);
+  const limparFiltrosMobile = () => {
+    setBase('planejada');
+    setRede('');
+    setContaId('');
+  };
+
   const motivoDoPeriodo = !user?.id
     ? 'Entre na conta para salvar.'
     : !periodoValido
@@ -281,9 +292,32 @@ export function AnalisesPage() {
       navigation={abasPeriodo}
       toolbar={filtros}
       mobileHeader={(
-        <div className="stack-sm">
-          {abasPeriodo}
-          {filtros}
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">{abasPeriodo}</div>
+          <button
+            type="button"
+            aria-label={
+              filtrosAtivosMobile > 0
+                ? `Abrir filtros (${filtrosAtivosMobile} ativo${filtrosAtivosMobile === 1 ? '' : 's'})`
+                : 'Abrir filtros'
+            }
+            onClick={() => setFiltrosMobileAbertos(true)}
+            className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border bg-[var(--bg-elevated)] active:scale-95 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] ${
+              filtrosAtivosMobile > 0
+                ? 'border-[var(--text-primary)] text-[var(--text-primary)]'
+                : 'border-[var(--border-color)] text-[var(--text-primary)]'
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden />
+            {filtrosAtivosMobile > 0 ? (
+              <span
+                aria-hidden
+                className="t-label pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--text-primary)] px-1 tabular-nums text-[var(--bg-primary)]"
+              >
+                {filtrosAtivosMobile}
+              </span>
+            ) : null}
+          </button>
         </div>
       )}
     >
@@ -495,6 +529,46 @@ export function AnalisesPage() {
           </div>
         </div>
       </div>
+      {isMobile ? (
+        <MobileFilterSheet
+          open={filtrosMobileAbertos}
+          title="Filtrar análises"
+          onClose={() => setFiltrosMobileAbertos(false)}
+          onClear={filtrosAtivosMobile > 0 ? limparFiltrosMobile : undefined}
+          resultCount={linhasVisiveis.length}
+        >
+          <MobileFilterSelect
+            label="Data"
+            value={base}
+            onChange={value => setBase(value as BaseDoPeriodo)}
+            options={[
+              { value: 'planejada', label: 'Planejada' },
+              { value: 'efetiva', label: 'Efetiva' },
+            ]}
+          />
+          <MobileFilterSelect
+            label="Plataforma"
+            value={rede || 'todas'}
+            onChange={value => {
+              setRede(value === 'todas' ? '' : value);
+              setContaId('');
+            }}
+            options={[
+              { value: 'todas', label: 'Todas' },
+              ...REDES_PRINCIPAIS.map(item => ({ value: item, label: REDE_ROTULO[item] })),
+            ]}
+          />
+          <MobileFilterSelect
+            label="Conta"
+            value={contaId || 'todas'}
+            onChange={value => setContaId(value === 'todas' ? '' : value)}
+            options={[
+              { value: 'todas', label: 'Todas' },
+              ...contasDoFiltro.map(conta => ({ value: conta.id, label: rotuloConta(conta) })),
+            ]}
+          />
+        </MobileFilterSheet>
+      ) : null}
     </PageLayout>
   );
 }

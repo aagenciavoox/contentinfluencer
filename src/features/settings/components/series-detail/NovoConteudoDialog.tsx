@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BottomSheetModal } from '../../../../components/feedback/modals/BottomSheetModal';
+import { Dialog } from '../../../../components/overlays/Dialog';
+import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { DestinationChips } from '../../../editorial/components/DestinationChips';
 import {
   publicacoesDoEpisodioNaTemporada,
@@ -63,6 +65,7 @@ export function NovoConteudoDialog({
   onClose: () => void;
   onCreate: (pedido: PedidoNovoConteudo) => void;
 }) {
+  const isMobile = useIsMobile();
   const [id, setId] = useState(generateUUID);
   const [modo, setModo] = useState<ModoBloco>('ideia');
   const [titulo, setTitulo] = useState('');
@@ -111,8 +114,8 @@ export function NovoConteudoDialog({
 
   const sugestao = sugestaoDoFoco(focoRedes);
 
-  return (
-    <BottomSheetModal open={open} onClose={onClose} desktopMaxW="max-w-xl" ariaLabel="Novo episódio">
+  const content = (
+    <>
       <OverlayHeader title="Novo episódio" subtitle={`Em ${ondeVaiFicar}`} onClose={onClose} />
       <OverlayBody className="stack-md">
         <div className="stack-xs">
@@ -203,6 +206,20 @@ export function NovoConteudoDialog({
         <AppButton variant="secondary" onClick={() => criar(false)}>Criar</AppButton>
         <AppButton variant="primary" onClick={() => criar(true)}>Criar e abrir</AppButton>
       </OverlayFooter>
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <Dialog open={open} onClose={onClose} desktopMaxW="max-w-xl" ariaLabel="Novo episódio" fitVisualViewport>
+        {content}
+      </Dialog>
+    );
+  }
+
+  return (
+    <BottomSheetModal open={open} onClose={onClose} desktopMaxW="max-w-xl" ariaLabel="Novo episódio">
+      {content}
     </BottomSheetModal>
   );
 }

@@ -101,6 +101,8 @@ interface AnnotationNoteCardProps {
   showTransformContent?: boolean;
   /** No mobile, condensa ações secundárias num menu ⋯ para não espremer os metadados. */
   compactActions?: boolean;
+  /** Oculta o selo de tipo no canto superior esquerdo (usado no detalhe mobile limpo). */
+  hideTypeBadge?: boolean;
   className?: string;
 }
 
@@ -116,6 +118,7 @@ export function AnnotationNoteCard({
   showHighlight = true,
   showTransformContent = true,
   compactActions = false,
+  hideTypeBadge = false,
   className,
 }: AnnotationNoteCardProps) {
   const tipoClass = TIPO_CORES[anotacao.tipo] || TIPO_CORES['Anotação'];
@@ -136,9 +139,11 @@ export function AnnotationNoteCard({
     <div className="p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <Text variant="label" as="span" className={cn('rounded-full px-2.5 py-1 t-label-uppercase', tipoClass)}>
-            {anotacao.tipo}
-          </Text>
+          {!hideTypeBadge ? (
+            <Text variant="label" as="span" className={cn('rounded-full px-2.5 py-1 t-label-uppercase', tipoClass)}>
+              {anotacao.tipo}
+            </Text>
+          ) : null}
           {anotacao.capituloRef ? (
             <Text variant="label" as="span" className="text-[var(--text-secondary)] opacity-70">{formatAnnotationReference(anotacao.capituloRef)}</Text>
           ) : null}

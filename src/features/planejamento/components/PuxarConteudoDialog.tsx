@@ -142,6 +142,7 @@ export function PuxarConteudoDialog({
       desktopMaxW="md:max-w-3xl"
       desktopPanelClassName="h-[85dvh] md:h-[80dvh]"
       ariaLabel={date ? 'Puxar para o dia' : 'Puxar para fora do calendário'}
+      fitVisualViewport
     >
       <div className="flex h-full min-h-0 flex-col bg-[var(--bg-elevated)]">
         <OverlayHeader

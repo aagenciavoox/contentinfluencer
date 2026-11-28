@@ -1161,6 +1161,8 @@ function CalendarDayPanel({
   onAddAgenda: () => void;
   pendencias: ItemPendenciaDoDia[];
 }) {
+  const location = useLocation();
+  const detailBackState = buildDetailBackState(`${location.pathname}${location.search}`).state;
   const primaryEntry = entries[0];
   const [eventsOpen, setEventsOpen] = useState(true);
   const [focusOpen, setFocusOpen] = useState(false);
@@ -1264,6 +1266,7 @@ function CalendarDayPanel({
                   <li key={item.contentId + ':' + item.date}>
                     <Link
                       to={buildContentDetailRoute(item.contentId)}
+                      state={detailBackState}
                       className="block rounded-[var(--radius-input)] px-2 py-1.5 hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                     >
                       <Text variant="label" as="p" className="text-[var(--text-primary)]">{item.titulo}</Text>

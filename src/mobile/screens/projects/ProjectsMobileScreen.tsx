@@ -116,6 +116,7 @@ export function ProjectsMobileScreen({
 
         <FilterChips<ProjectsMobileTab>
           ariaLabel="Filtrar por agenda"
+          layout="scroll"
           options={[
             { id: 'all', label: 'Todos', count: projetos.length },
             { id: 'com_eventos', label: 'Com eventos', count: withEventsCount },

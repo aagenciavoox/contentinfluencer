@@ -92,7 +92,7 @@ export function EditorialDrawer({
                 <button
                   type="button"
                   onClick={onBack}
-                  className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 t-meta text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                  className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 t-meta text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] pointer-coarse:min-h-11"
                 >
                   <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   <span>{backLabel}</span>

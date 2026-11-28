@@ -47,7 +47,7 @@ const ETAPA_STATUS: Record<CampanhaPublicaEtapa['status'], { label: string; icon
 };
 
 const TIPO_COLOR: Record<string, string> = {
-  campanha: 'var(--accent-blue)',
+  campanha: 'var(--text-secondary)',
   publi:    'var(--accent-purple)',
   producao: 'var(--accent-green)',
   evento:   'var(--accent-orange)',
@@ -178,7 +178,7 @@ export function CampanhaPublicaPage() {
     <div className="min-h-screen bg-[var(--bg-primary)] font-sans">
 
       {/* ── Top bar ── */}
-      <div className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-elevated)] px-6 py-3">
+      <div className="flex flex-col items-start gap-1 border-b border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between md:px-6">
         <div className="flex items-center gap-2.5">
           <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: accentColor }} />
           <Text variant="bodyStrong" as="span">{projeto.brand || projeto.nome}</Text>
@@ -190,7 +190,7 @@ export function CampanhaPublicaPage() {
       </div>
 
       {/* ── Content ── */}
-      <div className="mx-auto max-w-[900px] px-6 pb-20 pt-10">
+      <div className="mx-auto max-w-[900px] px-4 pb-20 pt-6 md:px-6 md:pt-10">
 
         {/* ── Header ── */}
         <div className="mb-8">
@@ -253,7 +253,7 @@ export function CampanhaPublicaPage() {
                   <div
                     key={etapa.id}
                     className={cn(
-                      'flex items-start gap-3.5 px-6 py-4',
+                      'flex items-start gap-3.5 px-4 py-4 md:px-6',
                       !isLast && 'border-b border-[var(--border-color)]',
                     )}
                   >
@@ -274,6 +274,7 @@ export function CampanhaPublicaPage() {
           </section>
         )}
 
+        <div className="flex flex-col">
         {/* ── Calendário de publicações ── */}
         {(agendados.length > 0 || publicados.length > 0 || agenda_items.length > 0) && (
           <section className="mb-10">
@@ -284,10 +285,10 @@ export function CampanhaPublicaPage() {
               {agendados.map(c => (
                 <Surface key={c.id} variant="outlined" padding="md" className="flex items-center gap-3.5">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-input)] bg-[var(--bg-primary)]">
-                    <Calendar className="h-4 w-4 text-[var(--accent-blue)]" />
+                    <Calendar className="h-4 w-4 text-[var(--text-secondary)]" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <Text variant="itemTitle" truncate>{c.title || '(sem título)'}</Text>
+                    <Text variant="itemTitle" className="line-clamp-2">{c.title || '(sem título)'}</Text>
                     <Text variant="meta" className="mt-0.5">
                       {fmtDate(c.publish_date)}{c.publish_time ? ` · ${c.publish_time}` : ''}
                     </Text>
@@ -303,7 +304,7 @@ export function CampanhaPublicaPage() {
                     <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <Text variant="itemTitle" truncate>{c.title || '(sem título)'}</Text>
+                    <Text variant="itemTitle" className="line-clamp-2">{c.title || '(sem título)'}</Text>
                     {(c.posted_at || c.publish_date) && (
                       <Text variant="meta" className="mt-0.5">
                         Publicado {fmtDate(c.posted_at ?? c.publish_date)}
@@ -348,7 +349,7 @@ export function CampanhaPublicaPage() {
 
         {/* ── Métricas ── */}
         {hasMetrics && (
-          <section className="mb-10">
+          <section className="order-first mb-10 md:order-none">
             <SectionTitle>Resultados</SectionTitle>
 
             {/* KPI grid */}
@@ -371,7 +372,7 @@ export function CampanhaPublicaPage() {
                     <div
                       key={pl.nome}
                       className={cn(
-                        'grid grid-cols-2 items-center gap-x-4 gap-y-3 px-6 py-3.5 md:grid-cols-[140px_repeat(4,minmax(0,1fr))] md:gap-2',
+                        'grid grid-cols-2 items-center gap-x-4 gap-y-3 px-4 py-3.5 md:grid-cols-[140px_repeat(4,minmax(0,1fr))] md:gap-2 md:px-6',
                         idx < metricsByPlatform.length - 1 && 'border-b border-[var(--border-color)]',
                       )}
                     >
@@ -399,14 +400,14 @@ export function CampanhaPublicaPage() {
                       <div
                         key={c.id}
                         className={cn(
-                          'px-6 py-4',
+                          'px-4 py-4 md:px-6',
                           idx < conteudos.length - 1 && 'border-b border-[var(--border-color)]',
                         )}
                       >
                         <div className="mb-2.5 flex items-center justify-between gap-3">
                           <div className="flex min-w-0 items-center gap-2">
                             <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
-                            <Text variant="itemTitle" truncate>{c.title || '(sem título)'}</Text>
+                            <Text variant="itemTitle" className="line-clamp-2">{c.title || '(sem título)'}</Text>
                           </div>
                           {c.link && (
                             <a
@@ -414,7 +415,7 @@ export function CampanhaPublicaPage() {
                               target="_blank"
                               rel="noopener noreferrer"
                               className={cn(
-                                'flex shrink-0 items-center gap-1 t-label text-[var(--accent-blue)] no-underline',
+                                'flex shrink-0 items-center gap-1 t-label text-[var(--text-primary)] underline underline-offset-2',
                                 FOCUS_INTERACTIVE,
                               )}
                             >
@@ -452,6 +453,7 @@ export function CampanhaPublicaPage() {
             )}
           </section>
         )}
+        </div>
 
         {/* ── Notes ── */}
         {projeto.notes && (

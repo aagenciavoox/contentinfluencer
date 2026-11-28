@@ -5,13 +5,11 @@ import { cn } from '../../../lib/utils';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { QueryViewState, type QueryViewStatus } from '../../../components/ui/QueryViewState';
 import { MobileFilterSelect, MobileFilterSheet } from '../../components/MobileFilterSheet';
-import { Badge } from '../../../components/ui/Badge';
 import { FilterChips } from '../../../components/ui/FilterChips';
 import { MobileSearchBar } from '../../components/MobileSearchBar';
 import { AppButton } from '../../../components/ui/AppButton';
 import { EMPTY } from '../../../lib/uiCopy';
 import { Text } from '../../../components/ui/Text';
-import { ValorVazio } from '../../../components/ui/ValorVazio';
 import { CoverFallback } from '../../../features/library/components/CoverFallback';
 import { LibrarySectionTabs } from '../../../features/library/components/LibrarySectionTabs';
 import type { BibliotecaCapaFilter } from '../../../features/library/components/LibraryToolbar';
@@ -66,13 +64,17 @@ function isDoneStatus(status: StatusLeitura) {
   return status === 'Concluído' || status === 'Lido' || status === 'Assistido' || status === 'Abandonado';
 }
 
-function MobileCoverThumb({
+function MobileCoverCard({
   item,
+  isPrimary,
   onOpen,
+  onTogglePrimary,
   onCoverChange,
 }: {
   item: BibliotecaItem;
+  isPrimary: boolean;
   onOpen: () => void;
+  onTogglePrimary: () => void;
   onCoverChange: (capaUrl: string) => void;
 }) {
   const { user } = useAuth();
@@ -80,6 +82,7 @@ function MobileCoverThumb({
   const [broken, setBroken] = useState(false);
   const [uploading, setUploading] = useState(false);
   const typeLabel = TYPE_LABELS[item.tipo];
+  const hasCover = Boolean(item.capaUrl && !broken);
 
   const handleUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -114,39 +117,79 @@ function MobileCoverThumb({
   };
 
   return (
-    <div className="relative">
-      {/* Atalho de toque: o botão do título, logo abaixo, abre o mesmo item e já tem nome. */}
-      <button type="button" onClick={onOpen} tabIndex={-1} aria-hidden="true" className="block w-full text-left active:opacity-90">
-        {item.capaUrl && !broken ? (
+    <article className="relative aspect-[2/3] overflow-hidden rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-secondary)]">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={item.titulo}
+        className="block h-full w-full text-left active:opacity-95 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+      >
+        {hasCover ? (
           <img
             src={item.capaUrl}
-            alt=""
-            className="aspect-[3/4] max-h-28 w-full object-cover"
+            alt={item.titulo}
+            className="h-full w-full object-cover"
             onError={() => setBroken(true)}
           />
         ) : (
-          <div className="aspect-[3/4] max-h-28 w-full overflow-hidden">
-            <CoverFallback title={item.titulo} typeLabel={typeLabel} compact />
+          <div className="h-full w-full overflow-hidden">
+            <CoverFallback title={item.titulo} typeLabel={typeLabel} />
           </div>
         )}
       </button>
+
       <button
         type="button"
-        onClick={() => fileInputRef.current?.click()}
-        disabled={uploading}
-        className="absolute bottom-1 right-1 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--overlay-scrim)] text-white focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-        aria-label={`Trocar capa de ${item.titulo}`}
+        aria-pressed={isPrimary}
+        aria-label={isPrimary ? `${item.titulo} é o livro atual` : `Fixar ${item.titulo} como livro atual`}
+        onClick={event => {
+          event.stopPropagation();
+          onTogglePrimary();
+        }}
+        className="absolute right-1.5 top-1.5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
       >
-        {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImagePlus className="h-4 w-4" aria-hidden />}
+        <span
+          className={cn(
+            'inline-flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-xs transition-colors',
+            isPrimary ? 'bg-[var(--overlay-scrim)]' : 'bg-[var(--overlay-scrim)]',
+          )}
+        >
+          <Pin
+            className={cn(
+              'h-4 w-4 transition-colors',
+              isPrimary
+                ? 'fill-[var(--brand-accent-strong)] text-[var(--brand-accent-strong)]'
+                : 'text-white',
+            )}
+            aria-hidden
+          />
+        </span>
       </button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
-        className="hidden"
-        onChange={event => void handleUpload(event.target.files?.[0])}
-      />
-    </div>
+
+      {!hasCover ? (
+        <>
+          <button
+            type="button"
+            onClick={event => {
+              event.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+            disabled={uploading}
+            className="absolute bottom-1.5 right-1.5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--overlay-scrim)] text-white focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+            aria-label={`Enviar capa de ${item.titulo}`}
+          >
+            {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImagePlus className="h-4 w-4" aria-hidden />}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            onChange={event => void handleUpload(event.target.files?.[0])}
+          />
+        </>
+      ) : null}
+    </article>
   );
 }
 
@@ -155,7 +198,6 @@ export function LibraryMobileScreen({
   libraryTotal = 0,
   mobilePrimaryBookId,
   getItemMeta,
-  countContents,
   onOpenItem,
   onOpenCreate,
   onTogglePrimary,
@@ -257,6 +299,7 @@ export function LibraryMobileScreen({
         <FilterChips<LibraryMobileTab>
           ariaLabel="Filtrar por momento"
           size="sm"
+          layout="scroll"
           options={[
             { id: 'current', label: 'Em andamento', count: tabCounts.current },
             { id: 'wishlist', label: 'Próximos', count: tabCounts.wishlist },
@@ -270,20 +313,16 @@ export function LibraryMobileScreen({
       <MobileSearchBar
         value={search}
         onChange={setSearch}
-        placeholder="Buscar título, autoria ou tag"
+        placeholder="Buscar livros ou autores"
         onFilterClick={() => setIsFilterSheetOpen(true)}
         filterLabel="Abrir filtros da biblioteca"
-        rounded="tight"
-        trailing={
-          <AppButton
-            variant="primary"
-            size="lg"
-            iconOnly
-            aria-label="Nova obra"
-            onClick={onOpenCreate}
-            leftIcon={<Plus className="h-4 w-4" />}
-          />
+        activeFilterCount={
+          (typeFilter !== 'all' ? 1 : 0)
+          + (statusFilter !== 'all' ? 1 : 0)
+          + (filtroCapa !== 'Todos' ? 1 : 0)
         }
+        filterIndicator="dot"
+        rounded="tight"
       />
 
       <QueryViewState
@@ -317,66 +356,16 @@ export function LibraryMobileScreen({
         ) : (
         <>
           <div className="grid grid-cols-2 gap-3">
-            {visibleItems.map((item) => {
-              const metadata = getItemMeta(item.id);
-              const relatedContents = countContents(item.id);
-              const isPrimary = mobilePrimaryBookId === item.id;
-
-              return (
-                <article
-                  key={item.id}
-                  className="flex flex-col overflow-hidden rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-secondary)]"
-                >
-                  <MobileCoverThumb
-                    item={item}
-                    onOpen={() => onOpenItem(item.id)}
-                    onCoverChange={capaUrl => onCoverChange(item, capaUrl)}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenItem(item.id)}
-                    className="block w-full text-left active:opacity-90"
-                  >
-                    <div className="stack-xs p-3">
-                      <Text variant="itemTitle" as="p" className="line-clamp-2 leading-snug text-[var(--text-primary)]">
-                        {item.titulo}
-                      </Text>
-                      <Text variant="meta" as="p" className="line-clamp-1 text-[var(--text-secondary)]">
-                        {item.autorDiretor?.trim() ? item.autorDiretor : <ValorVazio />}
-                      </Text>
-
-                      <div className="flex min-w-0 flex-wrap gap-1">
-                        <Badge variant="neutral">{TYPE_LABELS[item.tipo]}</Badge>
-                        {relatedContents > 0 ? (
-                          <Badge variant="neutral">
-                            {relatedContents} {relatedContents === 1 ? 'roteiro' : 'roteiros'}
-                          </Badge>
-                        ) : null}
-                        {metadata.tagsPersonalizadas?.[0] ? (
-                          <Badge variant="neutral" className="max-w-full truncate">{metadata.tagsPersonalizadas[0]}</Badge>
-                        ) : null}
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="border-t border-[var(--border-color)] p-1.5">
-                    <AppButton
-                      variant="secondary"
-                      size="xs"
-                      fullWidth
-                      aria-pressed={isPrimary}
-                      aria-label={isPrimary ? `${item.titulo} é o livro atual` : `Definir ${item.titulo} como livro atual`}
-                      onClick={() => onTogglePrimary(item.id)}
-                      leftIcon={<Pin className={cn('h-3.5 w-3.5', isPrimary && 'fill-current')} aria-hidden />}
-                      className={cn(isPrimary && 'border-[var(--text-primary)]')}
-                    >
-                      {isPrimary ? 'Livro atual' : 'Fixar'}
-                    </AppButton>
-                  </div>
-                </article>
-              );
-            })}
+            {visibleItems.map((item) => (
+              <MobileCoverCard
+                key={item.id}
+                item={item}
+                isPrimary={mobilePrimaryBookId === item.id}
+                onOpen={() => onOpenItem(item.id)}
+                onTogglePrimary={() => onTogglePrimary(item.id)}
+                onCoverChange={capaUrl => onCoverChange(item, capaUrl)}
+              />
+            ))}
           </div>
 
           {totalPages > 1 ? (
@@ -412,6 +401,7 @@ export function LibraryMobileScreen({
         open={isFilterSheetOpen}
         title="Filtrar biblioteca"
         onClose={() => setIsFilterSheetOpen(false)}
+        resultCount={filteredItems.length}
         onClear={() => {
           setTypeFilter('all');
           setStatusFilter('all');

@@ -1,11 +1,15 @@
 import { TextCount } from '../../../../components/ui/TextCount';
 import { useId, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useAppContext } from '../../../../context/AppContext';
 import { useAuth } from '../../../../context/AuthContext';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { Dialog } from '../../../../components/overlays/Dialog';
+import { OverlayBody } from '../../../../components/overlays/OverlayBody';
+import { OverlayFooter } from '../../../../components/overlays/OverlayFooter';
+import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../../components/ui/AppButton';
+import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
 import { FilterChips } from '../../../../components/ui/FilterChips';
 import { Text } from '../../../../components/ui/Text';
@@ -110,6 +114,90 @@ function AnnotationComposerForm({
     if (!onSubmitted) keepWriting();
     onSubmitted?.();
   };
+
+  const isSheetMode = !framed;
+
+  if (isSheetMode) {
+    return (
+      <>
+        <OverlayBody className="stack-md px-4 py-3">
+          <div className="stack-xs">
+            <label htmlFor={`${fieldId}-texto`} className="t-body-strong text-[var(--text-primary)]">
+              Texto
+            </label>
+            <textarea
+              ref={textareaRef}
+              id={`${fieldId}-texto`}
+              lang={EDITING_LANG}
+              value={novaAnotacao}
+              readOnly={saving}
+              aria-busy={saving}
+              onChange={event => updateDraft({ texto: event.target.value })}
+              placeholder="Escreva aqui..."
+              rows={4}
+              maxLength={ANNOTATION_MAX_LENGTH}
+              aria-describedby={`${fieldId}-contador`}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                if (event.metaKey || event.ctrlKey || (!isMobile && !event.shiftKey)) {
+                  event.preventDefault();
+                  handleAddAnotacao();
+                }
+              }}
+              className={cn(fieldClass, 'min-h-28 resize-y leading-relaxed')}
+            />
+            <TextCount id={`${fieldId}-contador`} value={novaAnotacao} limit={ANNOTATION_MAX_LENGTH} className="ml-auto" />
+          </div>
+
+          <SelectField
+            block
+            prefix="Tipo:"
+            ariaLabel="Tipo da anotação"
+            value={novoTipo}
+            onChange={tipo => updateDraft({ tipo: tipo as AnnotationDraft['tipo'] })}
+            options={ANNOTATION_TYPES.map(tipo => ({ value: tipo, label: tipo }))}
+          />
+
+          <input
+            id={`${fieldId}-ref`}
+            type="text"
+            aria-label="Capítulo ou página (opcional)"
+            lang={EDITING_LANG}
+            value={novoCapitulo}
+            readOnly={saving}
+            onChange={event => updateDraft({ capituloRef: event.target.value })}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !isMobile && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                handleAddAnotacao();
+              }
+            }}
+            placeholder="Capítulo ou página (opcional)"
+            className={fieldClass}
+          />
+
+          {saveError ? <Text variant="secondary" role="alert" className="text-[var(--text-primary)]">{saveError}</Text> : null}
+          {novaAnotacao || novoCapitulo ? (
+            <Text variant="meta" role="status">
+              {draftStored ? 'Rascunho guardado neste aparelho.' : 'Não foi possível guardar o rascunho neste aparelho. Mantenha esta tela aberta até salvar.'}
+            </Text>
+          ) : null}
+        </OverlayBody>
+        <OverlayFooter className="pb-safe">
+          <AppButton
+            variant="primary"
+            size="lg"
+            fullWidth
+            onClick={handleAddAnotacao}
+            disabled={saving || !novaAnotacao.trim()}
+            aria-busy={saving}
+          >
+            {saving ? 'Salvando…' : saveError ? 'Tentar novamente' : 'Adicionar anotação'}
+          </AppButton>
+        </OverlayFooter>
+      </>
+    );
+  }
 
   const form = (
     <div className="stack-lg">
@@ -227,34 +315,18 @@ export function BookAnnotationComposerSheet({
       ariaLabel="Nova anotação"
       fitVisualViewport
     >
-      <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2">
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--border-color)] px-1 pb-4">
-          <div>
-            <Text variant="itemTitle" as="p" className="text-[var(--text-primary)] opacity-45">{book.titulo}</Text>
-            <Text variant="label" as="span" className="mt-1 block text-[var(--text-tertiary)]">
-              Anotações
-            </Text>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-2 text-[var(--text-primary)] opacity-35 transition-opacity hover:opacity-70"
-            aria-label="Fechar nova anotação"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pt-4">
-          <BookAnnotationComposer
-            key={book.id}
-            book={book}
-            framed={false}
-            referencePlaceholder={referencePlaceholder}
-            onSubmitted={onClose}
-          />
-        </div>
-      </div>
+      <OverlayHeader
+        title="Nova anotação"
+        subtitle={book.titulo}
+        onClose={onClose}
+      />
+      <BookAnnotationComposer
+        key={book.id}
+        book={book}
+        framed={false}
+        referencePlaceholder={referencePlaceholder}
+        onSubmitted={onClose}
+      />
     </Dialog>
   );
 }

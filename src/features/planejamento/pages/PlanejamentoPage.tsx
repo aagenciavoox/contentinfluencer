@@ -1051,7 +1051,7 @@ export function PlanejamentoPage() {
       />
 
       {/* Esc, fundo e alça no modo edição só saem da edição: o post-it continua aberto. */}
-      <Dialog open={Boolean(openPostIt)} onClose={closePostIt} desktopMaxW="max-w-lg" ariaLabel="Post-it">
+      <Dialog open={Boolean(openPostIt)} onClose={closePostIt} desktopMaxW="max-w-lg" ariaLabel="Post-it" fitVisualViewport>
         {openPostIt ? (
           <div className="flex h-full min-h-0 flex-col bg-[var(--bg-elevated)]">
             <OverlayHeader
@@ -1298,7 +1298,7 @@ export function PlanejamentoPage() {
         ) : null}
       </Dialog>
 
-      <Dialog open={moveId !== null} onClose={fecharMover} desktopMaxW="max-w-sm" zIndex="z-[140]" ariaLabel={moveId?.startsWith('content:') ? 'Mover publicação' : 'Mover post-it'}>
+      <Dialog open={moveId !== null} onClose={fecharMover} desktopMaxW="max-w-sm" zIndex="z-[140]" ariaLabel={moveId?.startsWith('content:') ? 'Mover publicação' : 'Mover post-it'} fitVisualViewport>
         <div className="flex h-full min-h-0 flex-col bg-[var(--bg-elevated)]">
           <OverlayHeader title={moveId?.startsWith('content:') ? 'Mover publicação' : 'Mover post-it'} onClose={fecharMover} />
           <OverlayBody>

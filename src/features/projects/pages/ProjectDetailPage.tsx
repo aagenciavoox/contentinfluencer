@@ -59,6 +59,7 @@ import {
   type ProjetoTipoFormulario,
 } from '../lib/evento';
 import type { BibliotecaItem, ProjetoLivro } from '../../../lib/database';
+import { notifySaveFeedback } from '../../../lib/saveFeedback';
 import { PROJECT_STATUS_LABEL } from './ProjectsPage';
 
 type EventoDialogState =
@@ -224,6 +225,21 @@ export function ProjectDetailPage() {
     });
   };
 
+  const shareUrl = projeto.shareToken ? `${window.location.origin}/share/${projeto.shareToken}` : null;
+
+  const handleCopyShareLink = () => {
+    if (!shareUrl) return;
+    navigator.clipboard.writeText(shareUrl).then(
+      () => notifySaveFeedback({ status: 'success', message: 'Link da campanha copiado.' }),
+      () => notifySaveFeedback({ status: 'error', message: 'Não foi possível copiar o link.' }),
+    );
+  };
+
+  const handleOpenSharePage = () => {
+    if (!shareUrl) return;
+    window.open(shareUrl, '_blank', 'noopener,noreferrer');
+  };
+
   const confirmModal = (
     <ConfirmModal
       open={!!confirm}
@@ -339,6 +355,8 @@ export function ProjectDetailPage() {
           onSaveEdit={saveEdit}
           onCancelEdit={() => setIsEditing(false)}
           onDeleteProjeto={handleDeleteProjeto}
+          onCopyShareLink={shareUrl ? handleCopyShareLink : undefined}
+          onOpenSharePage={shareUrl ? handleOpenSharePage : undefined}
           onCreateEvent={date => setEventoDialog({mode: 'create', date})}
           onOpenEvent={item => setEventoDialog({mode: 'edit', item})}
           tiposSalvos={tiposPersonalizadosUsados(state.projetos)}
@@ -411,6 +429,8 @@ export function ProjectDetailPage() {
                 label="Mais opções do projeto"
                 items={[
                   { id: 'edit', label: 'Editar', onClick: startEditing },
+                  { id: 'share-copy', label: 'Copiar link da campanha', onClick: handleCopyShareLink, disabled: !shareUrl },
+                  { id: 'share-open', label: 'Abrir página da campanha', onClick: handleOpenSharePage, disabled: !shareUrl },
                   { id: 'delete', label: 'Excluir', onClick: handleDeleteProjeto, tone: 'danger' },
                 ]}
               />

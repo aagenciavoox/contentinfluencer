@@ -10,6 +10,8 @@ interface MobileSearchBarProps {
   onFilterClick?: () => void;
   filterLabel?: string;
   activeFilterCount?: number;
+  /** `count` (padrão) mostra o número; `dot` mostra um ponto discreto no canto. */
+  filterIndicator?: 'count' | 'dot';
   rounded?: 'default' | 'tight';
   trailing?: ReactNode;
 }
@@ -21,6 +23,7 @@ export function MobileSearchBar({
   onFilterClick,
   filterLabel = 'Abrir filtros',
   activeFilterCount = 0,
+  filterIndicator = 'count',
   rounded = 'default',
   trailing,
 }: MobileSearchBarProps) {
@@ -52,7 +55,7 @@ export function MobileSearchBar({
           onClick={onFilterClick}
           className={cn(
             'relative flex h-11 w-11 shrink-0 items-center justify-center border bg-[var(--bg-elevated)] active:scale-95 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-            hasActiveFilters
+            hasActiveFilters && filterIndicator === 'count'
               ? 'border-[var(--brand-accent-strong)] text-[var(--brand-accent-strong)]'
               : 'border-[var(--border-color)] text-[var(--text-primary)]',
             radius,
@@ -60,12 +63,19 @@ export function MobileSearchBar({
         >
           <SlidersHorizontal className="h-4 w-4" aria-hidden />
           {hasActiveFilters ? (
-            <span
-              aria-hidden
-              className="t-label pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand-accent-strong)] px-1 tabular-nums text-[var(--brand-on-accent)]"
-            >
-              {activeFilterCount}
-            </span>
+            filterIndicator === 'dot' ? (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--brand-accent-strong)]"
+              />
+            ) : (
+              <span
+                aria-hidden
+                className="t-label pointer-events-none absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand-accent-strong)] px-1 tabular-nums text-[var(--brand-on-accent)]"
+              >
+                {activeFilterCount}
+              </span>
+            )
           ) : null}
         </button>
       ) : null}

@@ -43,7 +43,7 @@ export function Dialog({
     <OverlayRoot
       open={open}
       onClose={onClose}
-      placement="center"
+      placement={isMobile ? 'bottom' : 'center'}
       zIndex={zIndex}
       mobileEdgePadding={isMobile}
       fitVisualViewport={isMobile && fitVisualViewport}

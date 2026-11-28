@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { BottomSheetModal } from '../../../../components/feedback/modals/BottomSheetModal';
 import { OverlayBody } from '../../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../../components/overlays/OverlayFooter';
@@ -9,6 +9,7 @@ import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import { ToolbarSearchInput } from '../../../../components/ui/ToolbarSearchInput';
+import { MobileSearchBar } from '../../../../mobile/components/MobileSearchBar';
 import type { EstadoMarcacao } from '../../lib/selecaoEpisodios';
 import {
   ETAPAS_DO_FILTRO,
@@ -167,19 +168,23 @@ export function SeriesListaToolbar(props: Props) {
   );
 
   if (celular) {
+    const filtrosPainelAtivos =
+      (filtros.etapa !== 'todas' ? 1 : 0)
+      + (filtros.quadro !== 'todos' ? 1 : 0)
+      + (filtros.conta !== 'todas' ? 1 : 0)
+      + (filtros.temporada !== 'todas' ? 1 : 0);
+
     return (
       <div className="stack-sm py-2">
-        <div className="flex items-center gap-2">
-          <ToolbarSearchInput
-            value={filtros.busca}
-            onChange={valor => onFiltros({ busca: valor })}
-            placeholder="Buscar episódio"
-            className="min-w-0 flex-1"
-          />
-          <AppButton variant="secondary" leftIcon={<SlidersHorizontal className="h-4 w-4" />} onClick={() => setPainel(true)}>
-            Filtrar e organizar
-          </AppButton>
-        </div>
+        <MobileSearchBar
+          value={filtros.busca}
+          onChange={valor => onFiltros({ busca: valor })}
+          placeholder="Buscar episódio"
+          onFilterClick={() => setPainel(true)}
+          filterLabel="Filtrar e organizar"
+          activeFilterCount={filtrosPainelAtivos}
+          rounded="tight"
+        />
         {resumoMobile}
         <BottomSheetModal open={painel} onClose={() => setPainel(false)} desktopMaxW="max-w-md" ariaLabel="Filtrar e organizar">
           <OverlayHeader title="Filtrar e organizar" onClose={() => setPainel(false)} />

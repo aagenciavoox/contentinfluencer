@@ -9,6 +9,7 @@ import { PageLayout } from '../../../layouts/page/PageLayout';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { Ajuda } from '../../../components/ui/Ajuda';
 import { useAppContext } from '../../../context/AppContext';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import type { Platform } from '../../../lib/database';
 import { contasAtivas, iconeDaConta, ordenarContas, rotuloConta } from '../../contas/lib/contas';
 import { DirecaoEditorialPanel } from '../components/DirecaoEditorialPanel';
@@ -33,6 +34,7 @@ type AbaVisivel = 'geral' | string;
 
 export function EditorialPage() {
   const { state } = useAppContext();
+  const isMobile = useIsMobile();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [formularioConta, setFormularioConta] = useState<Platform | 'nova' | null>(null);
@@ -141,8 +143,8 @@ export function EditorialPage() {
               rolarParaSecao(secao.id);
             }}
             className={ativa
-              ? 'shrink-0 py-1 t-label text-[var(--brand-accent-text)] transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'
-              : 'shrink-0 py-1 t-label text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'}
+              ? `inline-flex shrink-0 items-center py-1 t-label pointer-coarse:min-h-11 ${isMobile ? 'border-b-2 border-[var(--text-primary)] text-[var(--text-primary)]' : 'text-[var(--brand-accent-text)]'} transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]`
+              : 'inline-flex shrink-0 items-center py-1 t-label pointer-coarse:min-h-11 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'}
           >
             {secao.label}
           </a>

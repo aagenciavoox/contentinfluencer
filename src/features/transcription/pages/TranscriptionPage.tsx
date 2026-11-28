@@ -118,6 +118,7 @@ export function TranscriptionPage() {
           </Text>
           <FilterChips<TranscriptLanguage>
             ariaLabel="Idioma falado nos vídeos"
+            layout={isMobile ? 'scroll' : 'wrap'}
             options={LANGUAGES}
             value={language}
             onChange={setLanguage}
@@ -152,7 +153,7 @@ export function TranscriptionPage() {
                     Baixar todas (.txt)
                   </AppButton>
                 ) : null}
-                <AppButton variant="ghost" size="sm" onClick={() => transcriptionQueue.clearDone()}>
+                <AppButton variant="secondary" size="sm" onClick={() => transcriptionQueue.clearDone()}>
                   Limpar prontas
                 </AppButton>
               </div>

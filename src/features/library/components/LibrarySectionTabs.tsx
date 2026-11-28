@@ -35,12 +35,12 @@ export function LibrarySectionTabs({ className }: LibrarySectionTabsProps) {
   };
 
   return (
-    <div className={cn('mobile-h-scroll', className)}>
+    <div className={cn('mobile-h-scroll w-full md:w-fit', className)}>
       <SegmentTabs
         options={OPTIONS}
         value={activeSection}
         onChange={handleChange}
-        className="w-max min-w-max md:w-fit [&_.segment-tabs-item]:shrink-0 md:[&_.segment-tabs-item]:flex-none"
+        className="w-full md:w-fit [&_.segment-tabs-item]:flex-1 md:[&_.segment-tabs-item]:flex-none"
       />
     </div>
   );

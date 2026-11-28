@@ -90,7 +90,7 @@ export function OverlayRoot({
 
   const placementClasses = {
     center: 'items-center justify-center',
-    bottom: 'items-end md:items-center',
+    bottom: 'items-end justify-center',
     end: 'items-stretch justify-end',
   };
 

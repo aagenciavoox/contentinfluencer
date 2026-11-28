@@ -35,6 +35,18 @@ const criacao = getMobileRouteMeta('/criacao');
 assert.equal(criacao.hideHeader, undefined);
 assert.equal(criacao.hideBottomNav, undefined);
 
+const criacaoArquivados = getMobileRouteMeta('/criacao', '?tab=arquivados');
+assert.equal(criacaoArquivados.title, 'Arquivados');
+assert.equal(criacaoArquivados.mode, 'back');
+assert.equal(criacaoArquivados.backTo, '/criacao');
+assert.equal(criacaoArquivados.titleVariant, 'compact-center');
+
+const criacaoLixeira = getMobileRouteMeta('/criacao', '?tab=lixeira');
+assert.equal(criacaoLixeira.title, 'Lixeira');
+assert.equal(criacaoLixeira.mode, 'back');
+assert.equal(criacaoLixeira.backTo, '/criacao');
+assert.equal(criacaoLixeira.titleVariant, 'compact-center');
+
 const legendas = getMobileRouteMeta('/criacao/legendas');
 assert.equal(legendas.title, 'Legendas');
 assert.equal(legendas.mode, 'back');
@@ -51,20 +63,31 @@ const editorial = getMobileRouteMeta('/editorial', '?aba=funil');
 assert.equal(editorial.title, 'Editorial');
 assert.equal(editorial.titleVariant, 'compact-center');
 
+const editorialPilarNovo = getMobileRouteMeta('/editorial/pilares/nova');
+assert.equal(editorialPilarNovo.title, 'Novo pilar');
+assert.equal(editorialPilarNovo.backTo, '/editorial?aba=direcao');
+assert.equal(editorialPilarNovo.hideBottomNav, true);
+
 const editorialPilar = getMobileRouteMeta('/editorial/pilares/pilar-1');
 assert.equal(editorialPilar.title, 'Editar pilar');
 assert.equal(editorialPilar.backTo, '/editorial?aba=direcao');
+assert.equal(editorialPilar.hideBottomNav, true);
 
 const editorialSerie = getMobileRouteMeta('/editorial/series/nova');
 assert.equal(editorialSerie.title, 'Criar série');
 assert.equal(editorialSerie.backTo, '/series');
+assert.equal(editorialSerie.hideBottomNav, true);
+assert.equal(getMobileRouteMeta('/series/nova').hideBottomNav, true);
 assert.equal(getMobileRouteMeta('/series/serie-1').title, 'Série');
 assert.equal(getMobileRouteMeta('/series/serie-1').backTo, '/series');
 assert.equal(getMobileRouteMeta('/series/serie-1/editar').backTo, '/series/serie-1');
+assert.equal(getMobileRouteMeta('/series/serie-1/editar').hideBottomNav, true);
 assert.equal(getMobileRouteMeta('/series/novo').title, 'Criar série');
+assert.equal(getMobileRouteMeta('/series/novo').hideBottomNav, true);
 assert.equal(getMobileRouteMeta('/series/serie-1/criacao-em-massa').backTo, '/series/serie-1');
 assert.equal(getMobileRouteMeta('/series/serie-1/quadros/novo').title, 'Criar quadro');
 assert.equal(getMobileRouteMeta('/series/serie-1/quadros/novo').backTo, '/series/serie-1?aba=quadros');
+assert.equal(getMobileRouteMeta('/series/serie-1/quadros/novo').hideBottomNav, true);
 assert.equal(getMobileRouteMeta('/series/serie-1/temporadas/t-1').backTo, '/series/serie-1');
 
 // Menu do celular: as abas não têm botão à esquerda; o que abre pela tela Menu volta para ela.
@@ -76,6 +99,7 @@ assert.equal(getMobileRouteMeta('/biblioteca/analise').title, 'Biblioteca');
 assert.equal(getMobileRouteMeta('/biblioteca/analise').mode, undefined);
 assert.equal(getMobileRouteMeta('/biblioteca/anotacoes').title, 'Biblioteca');
 assert.equal(getMobileRouteMeta('/biblioteca/anotacoes').mode, undefined);
+assert.equal(getMobileRouteMeta('/biblioteca/livro-1').hideHeader, true);
 assert.equal(getMobileRouteMeta('/gravacao').mode, undefined);
 
 const recordingBlock = getMobileRouteMeta('/gravacao/bloco-123');

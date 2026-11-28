@@ -8,12 +8,14 @@ import { MoreMenu } from '../../../components/ui/MoreMenu';
 import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { returnTo } from '../../../lib/navigation/goBack';
 import { PageLayout } from '../../../layouts/page/PageLayout';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import type { Pilar } from '../../../lib/database';
 import { CONFIRM } from '../../../lib/uiCopy';
+import { MobileStickyActionBar } from '../../../mobile/components/MobileStickyActionBar';
 import { contasAtivas } from '../../contas/lib/contas';
 import {
   patchSerieAoVincularPilar,
@@ -30,31 +32,38 @@ function PilarEditHeaderActions({
   pilarId,
   onDelete,
   chrome,
+  apenasMenu = false,
 }: {
   isCreate: boolean;
   pilarId?: string;
   onDelete?: () => void;
   chrome: PilarEditChromeState | null;
+  apenasMenu?: boolean;
 }) {
+  const menu = !isCreate && onDelete ? (
+    <MoreMenu
+      items={[
+        ...(!isCreate && pilarId ? [{
+          label: 'Copiar ID',
+          onClick: () => { void navigator.clipboard.writeText(pilarId); },
+        }] : []),
+        {
+          label: CONFIRM.excluirPilar.confirmLabel,
+          tone: 'danger' as const,
+          onClick: onDelete,
+        },
+      ]}
+    />
+  ) : null;
+
+  if (apenasMenu) {
+    return menu ? <div className="flex items-center justify-end">{menu}</div> : null;
+  }
   if (!chrome) return null;
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {!isCreate && onDelete ? (
-        <MoreMenu
-          items={[
-            ...(!isCreate && pilarId ? [{
-              label: 'Copiar ID',
-              onClick: () => { void navigator.clipboard.writeText(pilarId); },
-            }] : []),
-            {
-              label: CONFIRM.excluirPilar.confirmLabel,
-              tone: 'danger' as const,
-              onClick: onDelete,
-            },
-          ]}
-        />
-      ) : null}
+      {menu}
       <AppButton variant="secondary" size="sm" onClick={chrome.handleCancel}>
         Cancelar
       </AppButton>
@@ -74,6 +83,7 @@ export function PillarEditPage() {
   const { state, dispatch } = useAppContext();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const { pilarId } = useParams<{ pilarId: string }>();
   const [chrome, setChrome] = useState<PilarEditChromeState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -196,6 +206,16 @@ export function PillarEditPage() {
     />
   );
 
+  const mobileHeaderActions = !isCreate ? (
+    <PilarEditHeaderActions
+      isCreate={isCreate}
+      pilarId={pilarId}
+      onDelete={() => setConfirmDelete(true)}
+      chrome={chrome}
+      apenasMenu
+    />
+  ) : undefined;
+
   return (
     <>
       <PageLayout
@@ -210,10 +230,26 @@ export function PillarEditPage() {
             actions={headerActions}
           />
         }
-        mobileHeader={headerActions}
+        mobileHeader={mobileHeaderActions}
       >
-        <div className="w-full">{formElement}</div>
+        <div className={isMobile ? 'w-full pb-24' : 'w-full'}>{formElement}</div>
       </PageLayout>
+
+      {isMobile && chrome ? (
+        <MobileStickyActionBar
+          aboveBottomNav={false}
+          ariaLabel="Ações do pilar"
+          secondaryAction={{
+            label: 'Cancelar',
+            onClick: chrome.handleCancel,
+          }}
+          primaryAction={{
+            label: 'Salvar',
+            onClick: chrome.handleSave,
+            disabled: !chrome.canSave,
+          }}
+        />
+      ) : null}
 
       <ConfirmModal
         open={confirmDelete}

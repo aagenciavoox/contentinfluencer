@@ -1,6 +1,4 @@
-import { ArrowLeft, BookmarkPlus, Calendar, ListPlus, Plus } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { interceptBackLink } from '../../../../lib/navigation/goBack';
+import { BookmarkPlus, Calendar, ListPlus, Plus } from 'lucide-react';
 import { statusDaSerie } from '../../lib/statusSerie';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
@@ -72,8 +70,6 @@ export function SeriesDetailHeader({
   const capa = capaHttp(serie.capaUrl);
   const iniciais = nome.slice(0, 2).toUpperCase();
   const cadencia = textoDaCadencia(serie, tipo).replace(/^Cadência: /, '');
-  const navigate = useNavigate();
-  const volta = temporada ? `/series/${serie.id}` : pai ? `/series/${pai.id}` : '/series';
   const depoisDaVolta = temporada ? nome : pai?.name?.trim() || '';
   const menuMobile: MoreMenuItem[] = [
     { label: tipo === 'quadro' ? 'Editar quadro' : 'Editar série', onClick: onConfigure },
@@ -85,30 +81,13 @@ export function SeriesDetailHeader({
   if (celular) {
     return (
       <div className="w-full stack-lg">
-        <nav className="flex flex-wrap items-center gap-1.5 text-[var(--text-secondary)]" aria-label="Caminho">
-          <Link
-            to={volta}
-            onClick={event => interceptBackLink(event, navigate, volta)}
-            className="flex items-center gap-1 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] hover:underline"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <Text variant="secondary" as="span">Voltar</Text>
-          </Link>
-          {depoisDaVolta ? (
-            <>
-              <span className="text-[var(--text-tertiary)]" aria-hidden>/</span>
-              <Text variant="secondary" as="span">{depoisDaVolta}</Text>
-            </>
-          ) : null}
-        </nav>
-
         <div className="flex flex-col gap-4">
-          <div className="flex min-w-0 flex-1 items-start gap-4">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
             {capa ? (
-              <img src={capa} alt="" className="h-28 w-44 shrink-0 rounded-[var(--radius-card)] object-cover" />
+              <img src={capa} alt="" className="h-16 w-16 shrink-0 rounded-[var(--radius-card)] object-cover" />
             ) : (
               <div
-                className="flex h-28 w-44 shrink-0 items-center justify-center rounded-[var(--radius-card)]"
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-card)]"
                 style={{ backgroundColor: `${serie.cor || '#e11d48'}18`, color: serie.cor || '#e11d48' }}
                 aria-hidden="true"
               >
@@ -116,6 +95,11 @@ export function SeriesDetailHeader({
               </div>
             )}
             <div className="min-w-0 flex-1 stack-sm">
+              {depoisDaVolta ? (
+                <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                  {depoisDaVolta}
+                </Text>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Text variant="pageTitle" as="h1" className="text-[var(--text-primary)]">{titulo}</Text>
                 {tipo !== 'serie' ? <Badge variant="neutral">{TIPO_AGRUPAMENTO_LABEL[tipo]}</Badge> : null}

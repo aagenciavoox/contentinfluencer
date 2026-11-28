@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronLeft,
   Columns3,
   FileText,
   LayoutGrid,
@@ -1266,6 +1265,8 @@ export function CreationHubPage() {
       open={mobileFiltersOpen}
       title="Filtrar criações"
       onClose={() => setMobileFiltersOpen(false)}
+      onClear={clearMobileFilters}
+      resultCount={pageData.totalItems}
     >
       {filterDefinitions.map(filter => (
         <label key={filter.id} className="block stack-sm">
@@ -1297,16 +1298,14 @@ export function CreationHubPage() {
         <Text variant="label" as="span">Visualização</Text>
         <SelectField
           ariaLabel="Visualização"
-          value={requestedView}
+          value={viewMode}
           onChange={value => setViewMode(value as CreationViewMode)}
-          options={CREATION_VIEW_MODE_VALUES.map(value => ({value, label: CREATION_VIEW_MODE_LABELS[value]}))}
+          options={CREATION_VIEW_MODE_VALUES
+            .filter(value => value !== 'kanban')
+            .map(value => ({value, label: CREATION_VIEW_MODE_LABELS[value]}))}
           block
         />
       </label>
-
-      <AppButton variant="primary" size="lg" fullWidth onClick={clearMobileFilters}>
-        Limpar filtros
-      </AppButton>
     </MobileFilterSheet>
   );
 
@@ -1367,14 +1366,6 @@ export function CreationHubPage() {
         )}
         mobileHeader={isStorageTab ? (
           <div className="stack-sm">
-            <button
-              type="button"
-              onClick={leaveStorage}
-              className="inline-flex min-h-11 items-center gap-1 self-start text-[var(--text-secondary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden />
-              <Text variant="secondary" as="span">Criação</Text>
-            </button>
             <Text variant="sectionTitle" as="h2">{activeTab}</Text>
             <Text variant="secondary">{storageSubtitle}</Text>
             {activeTab === 'Lixeira' ? trashActions : null}

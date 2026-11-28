@@ -1,21 +1,25 @@
 import { useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
   Download,
+  PenLine,
   Pencil,
   Plus,
   Star,
+  X,
 } from 'lucide-react';
 import type { Anotacao, BibliotecaItem } from '../../../lib/database';
-import { Drawer } from '../../../components/overlays/Drawer';
+import { Dialog } from '../../../components/overlays/Dialog';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../components/overlays/OverlayFooter';
 import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Badge } from '../../../components/ui/Badge';
-import { FilterChips } from '../../../components/ui/FilterChips';
+import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { SelectField } from '../../../components/ui/SelectField';
 import { TagSelect } from '../../../components/ui/TagSelect';
 import { Text } from '../../../components/ui/Text';
@@ -28,8 +32,8 @@ import { CoverUploadField } from '../../../features/library/components/CoverUplo
 import { BookReadingPanel } from '../../../features/library/components/BookReadingPanel';
 import type { AvaliacaoCriterios, CriterioAvaliacao } from '../../../features/library/lib/avaliacaoCriterios';
 import { EmptyState } from '../../../components/ui/EmptyState';
+import { MobileFilterSelect, MobileFilterSheet } from '../../components/MobileFilterSheet';
 import { MobileSectionHeader } from '../../components/MobileSectionHeader';
-import { MobileSegmentTabs } from '../../components/MobileSegmentTabs';
 import { MobileSearchBar } from '../../components/MobileSearchBar';
 
 export type BookDetailTab = 'info' | 'anotacoes' | 'conteudos';
@@ -116,8 +120,32 @@ export function BookDetailMobileScreen({
   roteirosCount,
   roteirosContent,
 }: BookDetailMobileScreenProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [editInfoOpen, setEditInfoOpen] = useState(false);
+  const [readingOpen, setReadingOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [buscaAnotacao, setBuscaAnotacao] = useState('');
+
+  const handleBack = () => {
+    const from = (location.state as { from?: string } | null)?.from;
+    if (from) {
+      navigate(from);
+      return;
+    }
+    navigate('/biblioteca');
+  };
+
+  const bookMenuItems: MoreMenuItem[] = [
+    { id: 'edit', label: 'Editar obra', onClick: () => setEditInfoOpen(true) },
+    ...(tab !== 'anotacoes' ? [{ id: 'anotacoes', label: `Anotações (${livro.anotacoes.length})`, onClick: () => onTabChange('anotacoes') }] : []),
+    ...(tab !== 'info' ? [{ id: 'info', label: 'Ficha e progresso', onClick: () => onTabChange('info') }] : []),
+    ...(tab !== 'conteudos' ? [{ id: 'conteudos', label: `Roteiros (${roteirosCount})`, onClick: () => onTabChange('conteudos') }] : []),
+    { id: 'word', label: baixandoWord ? 'Gerando Word…' : 'Baixar anotações em Word', onClick: onDownloadWord, disabled: baixandoWord },
+    { id: 'delete', label: 'Excluir da biblioteca', onClick: onRequestDelete, tone: 'danger' },
+  ];
+
+  const subtitleParts = [livro.autorDiretor?.trim(), infoLocal.statusLeitura].filter(Boolean);
 
   const termoAnotacao = buscaAnotacao.trim().toLocaleLowerCase('pt-BR');
   const anotacoesVisiveis = termoAnotacao
@@ -126,6 +154,10 @@ export function BookDetailMobileScreen({
         || (anotacao.capituloRef ?? '').toLocaleLowerCase('pt-BR').includes(termoAnotacao)
       ))
     : anotacoesFiltradas;
+
+  const notasResumo = anotacoesVisiveis.length === livro.anotacoes.length
+    ? `${livro.anotacoes.length} ${livro.anotacoes.length === 1 ? 'nota' : 'notas'}`
+    : `${anotacoesVisiveis.length} de ${livro.anotacoes.length} notas`;
 
   const progressPercent =
     typeof infoLocal.totalPaginas === 'number' && infoLocal.totalPaginas > 0
@@ -147,68 +179,67 @@ export function BookDetailMobileScreen({
   };
 
   return (
-    <div className="stack-md">
-      <Surface variant="outlined" padding="sm" className="bg-[var(--bg-secondary)]">
-        <div className="flex gap-3">
-          <div className="h-16 w-11 shrink-0 overflow-hidden rounded-[var(--radius-input)] bg-[var(--bg-hover)]">
-            {infoLocal.capaUrl ? (
-              <img
-                src={infoLocal.capaUrl}
-                alt=""
-                className="h-full w-full object-cover"
-                onError={(event) => {
-                  const target = event.currentTarget;
-                  target.style.display = 'none';
-                  const fallback = target.nextElementSibling;
-                  if (fallback instanceof HTMLElement) fallback.hidden = false;
-                }}
-              />
-            ) : null}
-            <div hidden={Boolean(infoLocal.capaUrl)} className="h-full w-full">
-              <CoverFallback title={infoLocal.titulo || livro.titulo} typeLabel={itemTypeLabel} compact />
-            </div>
-          </div>
+    <div
+      className="stack-md px-4"
+      // O shell zera o recuo lateral quando a rota esconde o header global.
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)' }}
+    >
+      {/* Cabeçalho compacto da obra (substitui MobileHeaderIOS via hideHeader) */}
+      <header className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={handleBack}
+          aria-label="Voltar para biblioteca"
+          className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        >
+          <ChevronLeft className="h-5 w-5" aria-hidden />
+        </button>
 
-          <div className="min-w-0 flex-1 stack-xs">
-            {/* O título da obra já está no cabeçalho; aqui ficam autoria, tipo, status e nota. */}
-            <Text variant="secondary" as="p" className="text-[var(--text-secondary)]">
-              {livro.autorDiretor?.trim() ? livro.autorDiretor : <ValorVazio />}
-            </Text>
-            <div className="flex flex-wrap gap-1.5">
-              <Badge variant="neutral">{itemTypeLabel}</Badge>
-              <Badge variant="neutral">{livro.status}</Badge>
-            </div>
-            {livro.avaliacao ? (
-              <div className="flex gap-0.5" role="img" aria-label={`Avaliação: ${livro.avaliacao} de 5`}>
-                {Array.from({ length: 5 }).map((_, index) => (
-                  <Star
-                    key={index}
-                    className={cn(
-                      'h-3 w-3',
-                      index < livro.avaliacao!
-                        ? 'fill-[var(--warning)] text-[var(--warning)]'
-                        : 'text-[var(--border-strong)]'
-                    )}
-                  />
-                ))}
-              </div>
-            ) : null}
+        <div className="h-12 w-8 shrink-0 overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-hover)] shadow-xs">
+          {infoLocal.capaUrl ? (
+            <img
+              src={infoLocal.capaUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={(event) => {
+                const target = event.currentTarget;
+                target.style.display = 'none';
+                const fallback = target.nextElementSibling;
+                if (fallback instanceof HTMLElement) fallback.hidden = false;
+              }}
+            />
+          ) : null}
+          <div hidden={Boolean(infoLocal.capaUrl)} className="h-full w-full">
+            <CoverFallback title={infoLocal.titulo || livro.titulo} typeLabel={itemTypeLabel} compact />
           </div>
         </div>
-      </Surface>
 
-      <MobileSegmentTabs
-        rounded="tight"
-        fullWidth
-        ariaLabel="Seções da obra"
-        tabs={[
-          { value: 'info', label: 'Info' },
-          { value: 'anotacoes', label: 'Anotações', count: livro.anotacoes.length },
-          { value: 'conteudos', label: 'Roteiros', count: roteirosCount },
-        ]}
-        value={tab}
-        onChange={onTabChange}
-      />
+        <div className="min-w-0 flex-1">
+          <Text variant="sectionTitle" as="h1" className="truncate">
+            {infoLocal.titulo || livro.titulo}
+          </Text>
+          {subtitleParts.length > 0 ? (
+            <Text variant="meta" as="p" className="truncate text-[var(--text-secondary)]">
+              {subtitleParts.join(' · ')}
+            </Text>
+          ) : null}
+        </div>
+
+        <MoreMenu align="right" label="Opções da obra" items={bookMenuItems} />
+      </header>
+
+      {tab !== 'anotacoes' ? (
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={() => onTabChange('anotacoes')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3.5 py-2 t-label text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+          >
+            <ChevronLeft className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden />
+            <span>Voltar para anotações</span>
+          </button>
+        </div>
+      ) : null}
 
       {tab === 'info' ? (
         <div className="stack-md">
@@ -302,62 +333,82 @@ export function BookDetailMobileScreen({
 
       {tab === 'anotacoes' ? (
         <div className="stack-sm">
-          {leituraNasAnotacoes ? (
-            <details className="group overflow-hidden rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-secondary)]">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-                <div className="flex min-w-0 items-center gap-2">
-                  <Text variant="bodyStrong" as="span">Leitura e avaliação</Text>
-                  <Badge variant="neutral">{infoLocal.statusLeitura}</Badge>
-                </div>
-                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180" aria-hidden />
-              </summary>
-              <div className="border-t border-[var(--border-color)] p-3">
-                <BookReadingPanel
-                  status={infoLocal.statusLeitura}
-                  statusOptions={statusLeituraOptions}
-                  onStatusChange={onStatusChange}
-                  criterios={infoLocal.avaliacaoCriterios}
-                  onCriterioChange={onCriterioChange}
-                  className="border-0 bg-transparent p-0"
-                />
-              </div>
-            </details>
-          ) : null}
-
-          <div className="mobile-sticky-below-header sticky z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2 stack-xs">
-            <div className="flex items-center gap-2">
-              {livro.anotacoes.length > 0 ? (
-                <div className="min-w-0 flex-1">
-                  <MobileSearchBar
-                    value={buscaAnotacao}
-                    onChange={setBuscaAnotacao}
-                    placeholder="Buscar nas anotações"
-                    rounded="tight"
-                  />
-                </div>
-              ) : null}
-              <AppButton
-                variant="primary"
-                size="sm"
-                fullWidth={livro.anotacoes.length === 0}
-                onClick={onOpenAnnotationComposer}
-                leftIcon={<Plus className="h-4 w-4" aria-hidden />}
-                className="shrink-0"
-              >
-                {livro.anotacoes.length === 0 ? 'Adicionar anotação' : 'Nova'}
-              </AppButton>
+          {/* Título da seção + CTA Nova nota */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <Text variant="sectionTitle" as="h2">Anotações</Text>
+              <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                {notasResumo}
+              </Text>
             </div>
+            <AppButton
+              variant="primary"
+              size="sm"
+              onClick={onOpenAnnotationComposer}
+              leftIcon={<PenLine className="h-4 w-4" aria-hidden />}
+              className="shrink-0"
+            >
+              Nova nota
+            </AppButton>
           </div>
 
-          {/* Uma fileira só, rolando para o lado (antes quebrava em duas linhas). */}
-          <FilterChips<AnotacaoFiltro>
-            ariaLabel="Filtrar anotações"
-            size="sm"
-            layout="scroll"
-            options={filterOptions.map(option => ({ id: option, label: option }))}
-            value={filtroTipo}
-            onChange={onFiltroTipoChange}
-          />
+          {/* Pílula recolhível Leitura e avaliação */}
+          {leituraNasAnotacoes ? (
+            <div className="stack-xs">
+              <button
+                type="button"
+                aria-expanded={readingOpen}
+                onClick={() => setReadingOpen(open => !open)}
+                className="inline-flex min-h-11 self-start items-center gap-2 rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3.5 py-2 t-label text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              >
+                <BookOpen className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden />
+                <span>Leitura e avaliação</span>
+                <ChevronDown
+                  className={cn('h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform', readingOpen && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+              {readingOpen ? (
+                <Surface variant="outlined" padding="sm" className="bg-[var(--bg-secondary)]">
+                  <BookReadingPanel
+                    status={infoLocal.statusLeitura}
+                    statusOptions={statusLeituraOptions}
+                    onStatusChange={onStatusChange}
+                    criterios={infoLocal.avaliacaoCriterios}
+                    onCriterioChange={onCriterioChange}
+                    className="border-0 bg-transparent p-0"
+                  />
+                </Surface>
+              ) : null}
+            </div>
+          ) : null}
+
+          {livro.anotacoes.length > 0 ? (
+            <MobileSearchBar
+              value={buscaAnotacao}
+              onChange={setBuscaAnotacao}
+              placeholder="Buscar nas anotações"
+              onFilterClick={() => setFilterSheetOpen(true)}
+              filterLabel="Filtrar anotações"
+              activeFilterCount={filtroTipo !== 'Todos' ? 1 : 0}
+              filterIndicator="dot"
+              rounded="tight"
+            />
+          ) : null}
+
+          {filtroTipo !== 'Todos' ? (
+            <div className="flex items-center">
+              <button
+                type="button"
+                onClick={() => onFiltroTipoChange('Todos')}
+                aria-label={`Remover filtro ${filtroTipo}`}
+                className="inline-flex min-h-9 pointer-coarse:min-h-11 items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3 py-1.5 t-label text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              >
+                <span>{filtroTipo}</span>
+                <X className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" aria-hidden />
+              </button>
+            </div>
+          ) : null}
 
           {anotacoesVisiveis.length === 0 && livro.anotacoes.length > 0 ? (
             <EmptyState compact
@@ -399,21 +450,40 @@ export function BookDetailMobileScreen({
                   onDelete={() => onDeleteAnotacao(anotacao.id)}
                   actionsClassName="opacity-100"
                   compactActions
+                  hideTypeBadge
                 />
               ))}
             </div>
           )}
+
+          <MobileFilterSheet
+            open={filterSheetOpen}
+            title="Filtrar anotações"
+            onClose={() => setFilterSheetOpen(false)}
+            resultCount={anotacoesVisiveis.length}
+            onClear={filtroTipo !== 'Todos' ? () => {
+              onFiltroTipoChange('Todos');
+              setFilterSheetOpen(false);
+            } : undefined}
+            clearLabel="Limpar filtro"
+          >
+            <MobileFilterSelect
+              label="Tipo"
+              value={filtroTipo}
+              onChange={value => onFiltroTipoChange(value as AnotacaoFiltro)}
+              options={filterOptions.map(option => ({ value: option, label: option }))}
+            />
+          </MobileFilterSheet>
         </div>
       ) : null}
 
       {tab === 'conteudos' ? roteirosContent : null}
 
-      <Drawer
+      <Dialog
         open={editInfoOpen}
         onClose={() => setEditInfoOpen(false)}
-        widthClassName="w-full max-w-none"
-        zIndex="z-[110]"
         ariaLabel="Editar obra"
+        fitVisualViewport
       >
         <OverlayHeader title="Editar obra" onClose={() => setEditInfoOpen(false)} />
         <OverlayBody className="stack-md p-4 pb-safe">
@@ -536,7 +606,7 @@ export function BookDetailMobileScreen({
             {infoSalvo ? 'Salvo' : 'Salvar'}
           </AppButton>
         </OverlayFooter>
-      </Drawer>
+      </Dialog>
     </div>
   );
 }

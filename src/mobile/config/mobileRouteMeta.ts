@@ -60,6 +60,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
       mode: 'back',
       backTo: '/biblioteca',
       titleVariant: 'compact-center',
+      hideHeader: true,
     };
   }
 
@@ -100,6 +101,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
       mode: 'back',
       backTo: '/editorial?aba=direcao',
       titleVariant: 'compact-center',
+      hideBottomNav: true,
     };
   }
 
@@ -109,6 +111,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
       mode: 'back',
       backTo: '/editorial?aba=direcao',
       titleVariant: 'compact-center',
+      hideBottomNav: true,
     };
   }
 
@@ -118,6 +121,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
       mode: 'back',
       backTo: '/series',
       titleVariant: 'compact-center',
+      hideBottomNav: true,
     };
   }
 
@@ -165,6 +169,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
       mode: 'back',
       backTo: serieId ? `/series/${serieId}` : '/series',
       titleVariant: 'compact-center',
+      hideBottomNav: true,
     };
   }
 
@@ -175,6 +180,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
       mode: 'back',
       backTo: serieId ? `/series/${serieId}?aba=quadros` : '/series',
       titleVariant: 'compact-center',
+      hideBottomNav: true,
     };
   }
 
@@ -238,11 +244,29 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
         title: 'Hoje',
         hideHeader: true,
       };
-    case '/criacao':
+    case '/criacao': {
+      const tab = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search).get('tab');
+      if (tab === 'arquivados') {
+        return {
+          title: 'Arquivados',
+          mode: 'back',
+          backTo: '/criacao',
+          titleVariant: 'compact-center',
+        };
+      }
+      if (tab === 'lixeira') {
+        return {
+          title: 'Lixeira',
+          mode: 'back',
+          backTo: '/criacao',
+          titleVariant: 'compact-center',
+        };
+      }
       return {
         title: 'Criação',
         titleVariant: 'compact-center',
       };
+    }
     case '/criacao/legendas':
       return {
         title: 'Legendas',

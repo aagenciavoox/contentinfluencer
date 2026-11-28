@@ -9,6 +9,7 @@ import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { returnTo } from '../../../lib/navigation/goBack';
 import { PageLayout } from '../../../layouts/page/PageLayout';
@@ -16,6 +17,7 @@ import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import type { Serie, SerieTipoAgrupamento } from '../../../lib/database';
 import { cn } from '../../../lib/utils';
 import { CONFIRM } from '../../../lib/uiCopy';
+import { MobileStickyActionBar } from '../../../mobile/components/MobileStickyActionBar';
 import {
   aplicarFuncaoPublicada,
   conteudosParaAplicarFuncao,
@@ -114,6 +116,7 @@ export function SeriesEditPage() {
   const { state, dispatch } = useAppContext();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const { serieId } = useParams<{ serieId: string }>();
   const [searchParams] = useSearchParams();
   const [chrome, setChrome] = useState<SerieEditChromeState | null>(null);
@@ -210,8 +213,8 @@ export function SeriesEditPage() {
               rolarParaSecao(secao.id);
             }}
             className={ativa
-              ? 'shrink-0 py-1 t-label text-[var(--brand-accent-text)] transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'
-              : 'shrink-0 py-1 t-label text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'}
+              ? 'inline-flex shrink-0 items-center py-1 pointer-coarse:min-h-11 t-label text-[var(--brand-accent-text)] transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'
+              : 'inline-flex shrink-0 items-center py-1 pointer-coarse:min-h-11 t-label text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'}
           >
             {secao.label}
           </a>
@@ -422,7 +425,7 @@ export function SeriesEditPage() {
           />
         }
         navigation={atalhosSecoes}
-        mobileHeader={(
+        mobileHeader={pageMeta || !isCreate ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {pageMeta ? (
               <Text variant="meta" className="min-w-0 flex-1 text-[var(--text-secondary)]">
@@ -437,12 +440,13 @@ export function SeriesEditPage() {
               onRascunho={handleRascunho}
               onDelete={() => setConfirmDelete(true)}
               chrome={chrome}
+              apenasMenu
             />
           </div>
-        )}
+        ) : undefined}
         mobileToolbar={atalhosSecoes}
       >
-        <div className="w-full stack-lg">
+        <div className={cn('w-full stack-lg', isMobile && 'pb-24')}>
           {isCreate && !criandoQuadro ? (
             <Surface variant="outlined" padding="lg" className="stack-sm">
               <Text variant="label" as="div" className="text-[var(--text-secondary)] uppercase">
@@ -505,6 +509,21 @@ export function SeriesEditPage() {
           {formElement}
         </div>
       </PageLayout>
+      {isMobile && chrome ? (
+        <MobileStickyActionBar
+          aboveBottomNav={false}
+          ariaLabel="Ações da série"
+          secondaryAction={{
+            label: 'Cancelar',
+            onClick: chrome.handleCancel,
+          }}
+          primaryAction={{
+            label: isCreate ? 'Criar' : 'Salvar',
+            onClick: chrome.handleSave,
+            disabled: !chrome.canSave,
+          }}
+        />
+      ) : null}
       {modalAtivacao}
 
       <ConfirmModal

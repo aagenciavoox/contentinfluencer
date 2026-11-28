@@ -36,7 +36,7 @@ export function BottomSheet({
     <OverlayRoot
       open={open}
       onClose={onClose}
-      placement={touchPrimary ? 'center' : 'bottom'}
+      placement="bottom"
       zIndex={zIndex}
       showMobileHandle={touchPrimary}
       ariaLabel={ariaLabel}
@@ -54,11 +54,11 @@ export function BottomSheet({
           : undefined
       }
       panelClassName={cn(
-        'relative flex w-full flex-col overflow-hidden border border-[var(--border-color)] bg-[var(--bg-secondary)] rounded-[var(--radius-overlay)]',
-        touchPrimary && 'min-h-0 max-h-[90dvh]',
+        'relative flex w-full flex-col overflow-hidden border border-[var(--border-color)] bg-[var(--bg-secondary)]',
+        touchPrimary && 'min-h-0 max-h-[90dvh] rounded-[var(--radius-overlay)]',
         !touchPrimary &&
           cn(
-            'absolute top-1/2 left-1/2 w-[95%] max-h-[90vh] -translate-x-1/2 -translate-y-1/2',
+            'absolute top-1/2 left-1/2 w-[95%] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-overlay)]',
             desktopMaxW
           )
       )}

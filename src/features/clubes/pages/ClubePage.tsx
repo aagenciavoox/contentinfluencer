@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { BottomSheetModal } from '../../../components/feedback/modals/BottomSheetModal';
+import { Dialog } from '../../../components/overlays/Dialog';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../components/overlays/OverlayFooter';
 import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
@@ -55,6 +56,35 @@ function diaCurto(valor: string | null | undefined): string | null {
   if (!valor || !/^\d{4}-\d{2}-\d{2}/.test(valor)) return null;
   const [ano, mes, dia] = valor.slice(0, 10).split('-');
   return `${dia}/${mes}/${ano}`;
+}
+
+function ClubeInputDialog({
+  celular,
+  open,
+  onClose,
+  desktopMaxW,
+  ariaLabel,
+  children,
+}: {
+  celular: boolean;
+  open: boolean;
+  onClose: () => void;
+  desktopMaxW?: string;
+  ariaLabel?: string;
+  children: ReactNode;
+}) {
+  if (celular) {
+    return (
+      <Dialog open={open} onClose={onClose} desktopMaxW={desktopMaxW} ariaLabel={ariaLabel} fitVisualViewport>
+        {children}
+      </Dialog>
+    );
+  }
+  return (
+    <BottomSheetModal open={open} onClose={onClose} desktopMaxW={desktopMaxW} ariaLabel={ariaLabel}>
+      {children}
+    </BottomSheetModal>
+  );
 }
 
 export function ClubePage() {
@@ -706,7 +736,13 @@ export function ClubePage() {
         ) : null}
       </div>
 
-      <BottomSheetModal open={pastaDialogo !== undefined} onClose={() => setPastaDialogo(undefined)} desktopMaxW="max-w-md">
+      <ClubeInputDialog
+        celular={celular}
+        open={pastaDialogo !== undefined}
+        onClose={() => setPastaDialogo(undefined)}
+        desktopMaxW="max-w-md"
+        ariaLabel={pastaDialogo ? 'Renomear pasta' : 'Nova pasta'}
+      >
         <OverlayHeader onClose={() => setPastaDialogo(undefined)}>
           <Text variant="sectionTitle">{pastaDialogo ? 'Renomear pasta' : 'Nova pasta'}</Text>
         </OverlayHeader>
@@ -727,9 +763,15 @@ export function ClubePage() {
           <AppButton variant="secondary" onClick={() => setPastaDialogo(undefined)}>Cancelar</AppButton>
           <AppButton variant="primary" onClick={salvarPasta} disabled={!nomePasta.trim()}>Salvar</AppButton>
         </OverlayFooter>
-      </BottomSheetModal>
+      </ClubeInputDialog>
 
-      <BottomSheetModal open={serieDialogo !== undefined} onClose={() => setSerieDialogo(undefined)} desktopMaxW="max-w-md">
+      <ClubeInputDialog
+        celular={celular}
+        open={serieDialogo !== undefined}
+        onClose={() => setSerieDialogo(undefined)}
+        desktopMaxW="max-w-md"
+        ariaLabel="Nova série vinculada"
+      >
         <OverlayHeader onClose={() => setSerieDialogo(undefined)}>
           <Text variant="sectionTitle">Nova série vinculada</Text>
           <Text variant="meta" className="mt-1 text-[var(--text-secondary)]">
@@ -765,9 +807,15 @@ export function ClubePage() {
           <AppButton variant="secondary" onClick={() => setSerieDialogo(undefined)}>Cancelar</AppButton>
           <AppButton variant="primary" onClick={() => { void criarSerie(); }} disabled={!nomeSerie.trim()}>Criar</AppButton>
         </OverlayFooter>
-      </BottomSheetModal>
+      </ClubeInputDialog>
 
-      <BottomSheetModal open={vincularDialogo !== undefined} onClose={() => setVincularDialogo(undefined)} desktopMaxW="max-w-lg">
+      <ClubeInputDialog
+        celular={celular}
+        open={vincularDialogo !== undefined}
+        onClose={() => setVincularDialogo(undefined)}
+        desktopMaxW="max-w-lg"
+        ariaLabel="Vincular série"
+      >
         <OverlayHeader onClose={() => setVincularDialogo(undefined)}>
           <Text variant="sectionTitle">Vincular série</Text>
           <Text variant="meta" className="mt-1 text-[var(--text-secondary)]">
@@ -818,9 +866,15 @@ export function ClubePage() {
             </ul>
           )}
         </OverlayBody>
-      </BottomSheetModal>
+      </ClubeInputDialog>
 
-      <BottomSheetModal open={puxarAberto} onClose={() => setPuxarAberto(false)} desktopMaxW="max-w-lg">
+      <ClubeInputDialog
+        celular={celular}
+        open={puxarAberto}
+        onClose={() => setPuxarAberto(false)}
+        desktopMaxW="max-w-lg"
+        ariaLabel="Puxar roteiro"
+      >
         <OverlayHeader onClose={() => setPuxarAberto(false)}>
           <Text variant="sectionTitle">Puxar roteiro</Text>
           <Text variant="meta" className="mt-1 text-[var(--text-secondary)]">
@@ -857,7 +911,7 @@ export function ClubePage() {
             </ul>
           )}
         </OverlayBody>
-      </BottomSheetModal>
+      </ClubeInputDialog>
 
       {editarAberto ? (
         <ClubeFormDialog

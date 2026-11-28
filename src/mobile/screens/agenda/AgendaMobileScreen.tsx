@@ -18,7 +18,7 @@ import {
   subMonths,
 } from 'date-fns';
 import {ptBR} from 'date-fns/locale';
-import {SEMANA} from '../../../lib/semana';
+import {INICIO_DA_SEMANA, SEMANA} from '../../../lib/semana';
 import {
   ChevronDown,
   ChevronLeft,
@@ -96,6 +96,21 @@ interface AgendaTimelineEntry {
   /** Roteiro com a edição (ou o design) pronta, ainda sem programar nem postar. */
   editado?: boolean;
 }
+
+const DIAS_SEMANA_BASE = [
+  {curto: 'Dom', completo: 'Domingo'},
+  {curto: 'Seg', completo: 'Segunda-feira'},
+  {curto: 'Ter', completo: 'Terça-feira'},
+  {curto: 'Qua', completo: 'Quarta-feira'},
+  {curto: 'Qui', completo: 'Quinta-feira'},
+  {curto: 'Sex', completo: 'Sexta-feira'},
+  {curto: 'Sáb', completo: 'Sábado'},
+] as const;
+
+const DIAS_SEMANA = [
+  ...DIAS_SEMANA_BASE.slice(INICIO_DA_SEMANA),
+  ...DIAS_SEMANA_BASE.slice(0, INICIO_DA_SEMANA),
+];
 
 const KIND_LABELS: Record<AgendaTimelineKind, string> = {
   agenda: 'Agenda',
@@ -469,9 +484,9 @@ export function AgendaMobileScreen({
 
         {/* Day-of-week labels */}
         <div className="grid grid-cols-7 border-t border-[var(--border-color)] bg-[var(--bg-hover)]/30">
-          {['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((label, i) => (
-            <div key={i} className="py-1.5 text-center t-label text-[var(--text-tertiary)]">
-              {label}
+          {DIAS_SEMANA.map(dia => (
+            <div key={dia.curto} aria-label={dia.completo} className="py-1.5 text-center t-label text-[var(--text-tertiary)]">
+              {dia.curto}
             </div>
           ))}
         </div>
