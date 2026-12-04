@@ -41,12 +41,19 @@ export function MoreMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const focusOnOpenRef = useRef(false);
   const menuId = useId();
   // Menu em portal: cards e painéis com `overflow` não o cortam, e ele abre para cima perto do fim da tela.
   const position = useAnchoredPosition(open, triggerRef, menuRef, {
     align: align === 'right' ? 'end' : 'start',
     matchWidth: false,
   });
+
+  useEffect(() => {
+    if (!open || !position || !focusOnOpenRef.current) return;
+    focusOnOpenRef.current = false;
+    menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, [open, position]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,7 +65,9 @@ export function MoreMenu({
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      if (menuRef.current?.contains(document.activeElement)) triggerRef.current?.focus({ preventScroll: true });
+      setOpen(false);
     };
 
     document.addEventListener('mousedown', handlePointerDown);
@@ -80,6 +89,7 @@ export function MoreMenu({
         type="button"
         onClick={event => {
           event.stopPropagation();
+          focusOnOpenRef.current = event.detail === 0 && !open;
           setOpen(previous => !previous);
         }}
         className={cn(
@@ -124,6 +134,7 @@ export function MoreMenu({
               )}
               onClick={event => {
                 event.stopPropagation();
+                if (event.detail === 0) triggerRef.current?.focus({ preventScroll: true });
                 setOpen(false);
                 item.onClick();
               }}

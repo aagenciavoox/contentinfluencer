@@ -1,8 +1,9 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Clock, FileText, Film, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { FileText, GripVertical, Plus } from 'lucide-react';
 import { RichTextEditor } from '../../../../components/editors/RichTextEditor';
 import { ConfirmModal } from '../../../../components/feedback/modals/ConfirmModal';
 import { AppButton } from '../../../../components/ui/AppButton';
+import { MoreMenu } from '../../../../components/ui/MoreMenu';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import { useAppContext } from '../../../../context/AppContext';
@@ -12,16 +13,15 @@ import {
   anexarBlocos,
   atualizarBloco,
   blocoTemConteudo,
-  metricasDosBlocos,
   moverBloco,
   removerBloco,
   reordenarBloco,
-  type MetricaBloco,
   type YoutubeBloco,
 } from '../../lib/youtubeBlocos';
-import { formatSpokenRange, YOUTUBE_SECTION_MODEL } from '../../lib/youtubeScript';
+import { countSpokenWords, YOUTUBE_SECTION_MODEL } from '../../lib/youtubeScript';
 import { roteiroTypographyStyle } from '../../lib/roteiroTypography';
 import { useRoteiroTypography } from '../../lib/useRoteiroTypography';
+import './YoutubeColunasEditor.css';
 
 interface YoutubeColunasEditorProps {
   blocos: readonly YoutubeBloco[];
@@ -31,7 +31,7 @@ interface YoutubeColunasEditorProps {
   saveState?: 'idle' | 'saving' | 'saved' | 'error';
 }
 
-/** Visão em colunas do YouTube longo, só no computador: cartões de bloco em largura total. */
+/** Visão em colunas do YouTube longo no computador. */
 export function YoutubeColunasEditor({
   blocos,
   onChange,
@@ -51,8 +51,11 @@ export function YoutubeColunasEditor({
   const modelos = state.templates.filter(
     template => template.ativo && (template.type ?? 'roteiro') === 'roteiro' && template.estrutura.length > 0,
   );
-  const metricas = useMemo(() => metricasDosBlocos(blocos), [blocos]);
-  const fala = formatSpokenRange(metricas.totalPalavras);
+  const palavras = useMemo(
+    () => blocos.reduce((total, bloco) => total + countSpokenWords(bloco.roteiro), 0),
+    [blocos],
+  );
+  const typographyStyle = roteiroTypographyStyle(typography);
   const apagar = blocos.find(bloco => bloco.id === apagarId) ?? null;
 
   const aplicar = (secoes: { nome: string; texto?: string | null }[]) => {
@@ -73,142 +76,119 @@ export function YoutubeColunasEditor({
   };
 
   return (
-    <section className="stack-md" aria-labelledby={listaId}>
-      {/* Cabeçalho da seção Blocos */}
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-baseline gap-2.5 min-w-0">
+    <section className="youtube-colunas stack-md" aria-labelledby={listaId}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
           <Text id={listaId} variant="sectionTitle" as="h2">
             Blocos
           </Text>
           <Text variant="meta" as="span" className="text-[var(--text-tertiary)] tabular-nums">
-            {blocos.length} {blocos.length === 1 ? 'unidade estruturada' : 'unidades estruturadas'}
+            {blocos.length}
           </Text>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-          <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
-          <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-            Fala estimada: <strong className="text-[var(--text-primary)]">{fala}</strong>. As referências não entram nessa conta.
-          </Text>
-        </div>
+        <Text variant="meta" as="p" className="tabular-nums text-[var(--text-secondary)]">
+          {palavras} {palavras === 1 ? 'palavra' : 'palavras'}
+        </Text>
       </div>
 
-      {/* Guia das 3 colunas no desktop (1/4, 2/4, 1/4) */}
-      <div className="hidden px-4 lg:grid lg:grid-cols-12 lg:gap-4" aria-hidden>
-        <div className="lg:col-span-3">
-          <Text variant="eyebrow" as="span" className="text-[var(--text-tertiary)]">
-            Nome do bloco
-          </Text>
-        </div>
-        <div className="lg:col-span-6">
-          <Text variant="eyebrow" as="span" className="text-[var(--text-tertiary)]">
-            Roteiro / Narração
-          </Text>
-        </div>
-        <div className="lg:col-span-3">
-          <Text variant="eyebrow" as="span" className="text-[var(--text-tertiary)]">
-            Referências e notas
-          </Text>
-        </div>
-      </div>
+      {blocos.length > 0 ? (
+        <Surface variant="outlined" padding="none">
+          <div
+            className="youtube-colunas-grid youtube-colunas-header sticky top-0 z-20 rounded-t-[var(--radius-card)] border-b border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-2"
+            aria-hidden
+          >
+            <Text variant="label" as="span">Bloco</Text>
+            <Text variant="label" as="span">Narração</Text>
+            <Text variant="label" as="span">Referências e notas</Text>
+          </div>
+          <ol className="divide-y divide-[var(--border-subtle)]">
+            {blocos.map((bloco, index) => (
+              <li key={bloco.id}>
+                <BlocoLinha
+                  bloco={bloco}
+                  index={index}
+                  total={blocos.length}
+                  documentTitle={documentTitle}
+                  authorName={authorName}
+                  saveState={saveState}
+                  typographyStyle={typographyStyle}
+                  canDrop={draggingId !== null && draggingId !== bloco.id}
+                  isDragging={draggingId === bloco.id}
+                  isDragOver={dragOverId === bloco.id && draggingId !== bloco.id}
+                  onDragStart={() => setDraggingId(bloco.id)}
+                  onDragOver={() => setDragOverId(bloco.id)}
+                  onDragLeave={() => setDragOverId(atual => (atual === bloco.id ? null : atual))}
+                  onDrop={() => soltarSobre(bloco.id)}
+                  onDragEnd={finalizarDrag}
+                  onChange={patch => onChange(atualizarBloco(blocos, bloco.id, patch))}
+                  onMove={delta => onChange(moverBloco(blocos, bloco.id, delta))}
+                  onDelete={() => {
+                    if (blocoTemConteudo(bloco)) setApagarId(bloco.id);
+                    else onChange(removerBloco(blocos, bloco.id));
+                  }}
+                />
+              </li>
+            ))}
+          </ol>
+        </Surface>
+      ) : null}
 
-      {/* Lista de cartões de bloco */}
-      <ol className="stack-md">
-        {blocos.map((bloco, index) => (
-          <li key={bloco.id}>
-            <BlocoLinha
-              bloco={bloco}
-              index={index}
-              total={blocos.length}
-              metrica={metricas.porId[bloco.id]}
-              documentTitle={documentTitle}
-              authorName={authorName}
-              saveState={saveState}
-              typographyStyle={roteiroTypographyStyle(typography)}
-              isDragging={draggingId === bloco.id}
-              isDragOver={dragOverId === bloco.id && draggingId !== bloco.id}
-              onDragStart={() => setDraggingId(bloco.id)}
-              onDragOver={() => setDragOverId(bloco.id)}
-              onDragLeave={() => setDragOverId(atual => (atual === bloco.id ? null : atual))}
-              onDrop={() => soltarSobre(bloco.id)}
-              onDragEnd={finalizarDrag}
-              onChange={patch => onChange(atualizarBloco(blocos, bloco.id, patch))}
-              onMove={delta => onChange(moverBloco(blocos, bloco.id, delta))}
-              onDelete={() => {
-                if (blocoTemConteudo(bloco)) setApagarId(bloco.id);
-                else onChange(removerBloco(blocos, bloco.id));
-              }}
-            />
-          </li>
-        ))}
-      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        <AppButton
+          type="button"
+          variant="secondary"
+          size="sm"
+          leftIcon={<Plus className="h-4 w-4" />}
+          onClick={() => onChange(anexarBlocos(blocos, [{ nome: '' }]))}
+        >
+          Adicionar bloco
+        </AppButton>
 
-      {/* Barra inferior: ações + total de palavras */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
           <AppButton
             type="button"
             variant="secondary"
             size="sm"
-            leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => onChange(anexarBlocos(blocos, [{ nome: '' }]))}
+            aria-expanded={modeloAberto}
+            aria-haspopup="menu"
+            leftIcon={<FileText className="h-4 w-4" />}
+            onClick={() => setModeloAberto(aberto => !aberto)}
           >
-            Adicionar bloco
+            Usar modelo
           </AppButton>
-
-          <div className="relative">
-            <AppButton
-              type="button"
-              variant="secondary"
-              size="sm"
-              aria-expanded={modeloAberto}
-              aria-haspopup="menu"
-              leftIcon={<FileText className="h-4 w-4" />}
-              onClick={() => setModeloAberto(aberto => !aberto)}
+          {modeloAberto ? (
+            <div
+              role="menu"
+              aria-label="Modelos de estrutura"
+              className="absolute left-0 z-30 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-dropdown)]"
             >
-              Usar modelo
-            </AppButton>
-            {modeloAberto ? (
-              <div
-                role="menu"
-                aria-label="Modelos de estrutura"
-                className="absolute left-0 z-30 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-dropdown)]"
-              >
-                <Text variant="meta" as="p" className="px-2.5 pb-1 pt-1.5 text-[var(--text-tertiary)]">
-                  Entra no fim
-                </Text>
+              <Text variant="meta" as="p" className="px-2.5 pb-1 pt-1.5 text-[var(--text-tertiary)]">
+                Entra no fim
+              </Text>
+              <ModeloOpcao
+                titulo="Vídeo do YouTube"
+                detalhe={YOUTUBE_SECTION_MODEL.join(' · ')}
+                onSelect={() => aplicar(YOUTUBE_SECTION_MODEL.map(nome => ({ nome })))}
+              />
+              {modelos.map(modelo => (
                 <ModeloOpcao
-                  titulo="Vídeo do YouTube"
-                  detalhe={YOUTUBE_SECTION_MODEL.join(' · ')}
-                  onSelect={() => aplicar(YOUTUBE_SECTION_MODEL.map(nome => ({ nome })))}
+                  key={modelo.id}
+                  titulo={modelo.nome}
+                  detalhe={modelo.estrutura.map(bloco => bloco.label).join(' · ')}
+                  onSelect={() =>
+                    aplicar(
+                      modelo.estrutura.map(bloco => ({
+                        nome: bloco.label,
+                        texto: bloco.conteudo || bloco.placeholder || '',
+                      })),
+                    )
+                  }
                 />
-                {modelos.map(modelo => (
-                  <ModeloOpcao
-                    key={modelo.id}
-                    titulo={modelo.nome}
-                    detalhe={modelo.estrutura.map(bloco => bloco.label).join(' · ')}
-                    onSelect={() =>
-                      aplicar(
-                        modelo.estrutura.map(bloco => ({
-                          nome: bloco.label,
-                          texto: bloco.conteudo || bloco.placeholder || '',
-                        })),
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            ) : null}
-          </div>
+              ))}
+            </div>
+          ) : null}
         </div>
-
-        <Text variant="meta" as="p" className="tabular-nums text-[var(--text-tertiary)]">
-          Total de palavras:{' '}
-          <strong className="text-[var(--text-secondary)]">
-            {metricas.totalPalavras} {metricas.totalPalavras === 1 ? 'palavra' : 'palavras'}
-          </strong>
-          {metricas.totalDuracaoCurta ? ` (${metricas.totalDuracaoCurta} de fala estimada)` : ''}
-        </Text>
       </div>
 
       <ConfirmModal
@@ -234,11 +214,11 @@ function BlocoLinha({
   bloco,
   index,
   total,
-  metrica,
   documentTitle,
   authorName,
   saveState,
   typographyStyle,
+  canDrop,
   isDragging,
   isDragOver,
   onDragStart,
@@ -253,11 +233,11 @@ function BlocoLinha({
   bloco: YoutubeBloco;
   index: number;
   total: number;
-  metrica?: MetricaBloco;
   documentTitle: string;
   authorName: string;
   saveState?: 'idle' | 'saving' | 'saved' | 'error';
   typographyStyle: ReturnType<typeof roteiroTypographyStyle>;
+  canDrop: boolean;
   isDragging: boolean;
   isDragOver: boolean;
   onDragStart: () => void;
@@ -272,127 +252,59 @@ function BlocoLinha({
   const nomeId = useId();
   const referenciasId = useId();
   const roteiroWrapRef = useRef<HTMLDivElement | null>(null);
-  const [dragArmado, setDragArmado] = useState(false);
-
-  const numero = index + 1;
-  const nomeLimpo = bloco.nome.trim();
-  const rotulo = nomeLimpo || `Bloco ${numero}`;
-  const tituloCabecalho = nomeLimpo ? `Bloco ${numero}: ${nomeLimpo}` : `Bloco ${numero}`;
-  const palavras = metrica?.palavras ?? 0;
+  const rotulo = bloco.nome.trim() || `Bloco ${index + 1}`;
 
   const focarRoteiro = () => {
     roteiroWrapRef.current?.querySelector<HTMLElement>('.ProseMirror[contenteditable="true"]')?.focus();
   };
 
   return (
-    <Surface
-      as="article"
-      variant="outlined"
-      padding="none"
-      draggable={dragArmado}
-      onDragStart={event => {
-        if (!dragArmado) {
-          event.preventDefault();
-          return;
-        }
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', bloco.id);
-        onDragStart();
-      }}
+    <article
       onDragOver={event => {
+        if (!canDrop) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
         onDragOver();
       }}
       onDragLeave={event => {
+        if (!canDrop) return;
         const next = event.relatedTarget;
         if (next instanceof Node && event.currentTarget.contains(next)) return;
         onDragLeave();
       }}
       onDrop={event => {
+        if (!canDrop) return;
         event.preventDefault();
-        setDragArmado(false);
         onDrop();
       }}
-      onDragEnd={() => {
-        setDragArmado(false);
-        onDragEnd();
-      }}
       className={cn(
-        'w-full overflow-visible bg-[var(--bg-elevated)] transition-colors',
+        'youtube-colunas-grid items-start px-4 py-4 transition-colors',
         isDragging && 'opacity-50',
-        isDragOver && 'border-[var(--brand-accent-strong)]',
+        isDragOver && 'bg-[var(--bg-hover)] outline outline-1 -outline-offset-1 outline-[var(--brand-accent-strong)]',
       )}
       aria-label={rotulo}
     >
-      {/* Barra superior do cartão */}
-      <div className="flex items-center justify-between gap-2 rounded-t-[var(--radius-card)] border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 stack-xs">
+        <label htmlFor={nomeId} className="youtube-colunas-field-label">
+          <Text variant="label" as="span">Bloco</Text>
+        </label>
+        <div className="flex min-w-0 items-start gap-1">
           <span
-            role="presentation"
+            draggable
+            aria-hidden
             title="Arraste para reordenar"
-            onPointerDown={() => setDragArmado(true)}
-            onPointerUp={() => setDragArmado(false)}
-            onPointerCancel={() => setDragArmado(false)}
-            className="inline-flex h-7 w-6 shrink-0 cursor-grab items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:cursor-grabbing"
+            onDragStart={event => {
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', bloco.id);
+              const linha = event.currentTarget.closest('article');
+              if (linha) event.dataTransfer.setDragImage(linha, 16, 16);
+              onDragStart();
+            }}
+            onDragEnd={onDragEnd}
+            className="inline-flex h-8 w-5 shrink-0 cursor-grab items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:cursor-grabbing"
           >
             <GripVertical className="h-4 w-4" aria-hidden />
           </span>
-          <Text variant="itemTitle" as="h3" className="truncate text-[var(--text-primary)]">
-            {tituloCabecalho}
-          </Text>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <AppButton
-            type="button"
-            variant="ghost"
-            size="xs"
-            iconOnly
-            aria-label={`Mover ${rotulo} para cima`}
-            title="Mover para cima"
-            disabled={index === 0}
-            onClick={() => onMove(-1)}
-          >
-            <ArrowUp className="h-4 w-4" />
-          </AppButton>
-          <AppButton
-            type="button"
-            variant="ghost"
-            size="xs"
-            iconOnly
-            aria-label={`Mover ${rotulo} para baixo`}
-            title="Mover para baixo"
-            disabled={index === total - 1}
-            onClick={() => onMove(1)}
-          >
-            <ArrowDown className="h-4 w-4" />
-          </AppButton>
-          <span className="mx-1 h-4 w-px bg-[var(--border-color)]" aria-hidden />
-          <AppButton
-            type="button"
-            variant="ghost"
-            size="xs"
-            iconOnly
-            aria-label={`Excluir ${rotulo}`}
-            title="Excluir bloco"
-            onClick={onDelete}
-            className="hover:text-[var(--danger)]"
-          >
-            <Trash2 className="h-4 w-4" />
-          </AppButton>
-        </div>
-      </div>
-
-      {/* Corpo em 3 colunas (1/4 · 2/4 · 1/4) */}
-      <div className="grid grid-cols-1 items-start gap-4 p-4 lg:grid-cols-12">
-        {/* 1/4: Nome do bloco + janela acumulada */}
-        <div className="min-w-0 stack-xs lg:col-span-3">
-          <label htmlFor={nomeId} className="lg:sr-only">
-            <Text variant="eyebrow" as="span" className="text-[var(--text-tertiary)]">
-              Nome do bloco
-            </Text>
-          </label>
           <textarea
             id={nomeId}
             value={bloco.nome}
@@ -402,77 +314,56 @@ function BlocoLinha({
               event.preventDefault();
               focarRoteiro();
             }}
-            placeholder="Nome ou intenção do bloco..."
-            rows={4}
-            className="w-full resize-none rounded-[var(--radius-input)] border border-transparent bg-[var(--bg-primary)] px-3 py-2.5 t-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)] focus-visible:shadow-[var(--focus-ring)]"
+            placeholder="Nome do bloco"
+            rows={2}
+            className="input min-w-0 flex-1 resize-none field-sizing-content"
           />
-          {metrica?.janelaTempo ? (
-            <Text variant="meta" as="span" className="px-1 font-mono tabular-nums text-[var(--text-tertiary)]">
-              {metrica.janelaTempo}
-            </Text>
-          ) : null}
-        </div>
-
-        {/* 2/4: Roteiro / Narração (RichTextEditor real) */}
-        <div ref={roteiroWrapRef} className="min-w-0 stack-xs lg:col-span-6">
-          <Text variant="eyebrow" as="p" id={`${nomeId}-roteiro`} className="text-[var(--text-tertiary)] lg:sr-only">
-            Roteiro / Narração
-          </Text>
-          <div
-            className="roteiro-typography overflow-hidden rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-primary)] transition-colors focus-within:border-[var(--border-strong)] focus-within:bg-[var(--bg-elevated)]"
-            style={typographyStyle}
-          >
-            <RichTextEditor
-              documentId={bloco.id}
-              variant="workspace"
-              formatBar="writing"
-              meter="none"
-              content={bloco.roteiro}
-              onChange={roteiro => onChange({ roteiro })}
-              placeholder="Tópicos ou o que vai ser falado…"
-              authorName={authorName}
-              documentTitle={`${documentTitle} · ${rotulo}`}
-              saveState={saveState}
-              className="min-h-0 rounded-none border-0 bg-transparent shadow-none"
-              editorViewportClassName="px-3 py-2.5"
-              editorCanvasClassName="min-h-[8rem]"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <Text variant="meta" as="span" className="tabular-nums text-[var(--text-tertiary)]">
-              {palavras > 0
-                ? `${palavras} ${palavras === 1 ? 'palavra' : 'palavras'} · ${metrica?.duracaoCurta ?? ''} de fala`
-                : 'Sem fala escrita ainda'}
-            </Text>
-          </div>
-        </div>
-
-        {/* 1/4: Referências e notas */}
-        <div className="min-w-0 stack-xs lg:col-span-3">
-          <label htmlFor={referenciasId} className="lg:sr-only">
-            <Text variant="eyebrow" as="span" className="text-[var(--text-tertiary)]">
-              Referências e notas
-            </Text>
-          </label>
-          <div className="rounded-[var(--radius-input)] border border-transparent bg-[var(--bg-primary)] p-3 transition-colors focus-within:border-[var(--border-strong)] focus-within:bg-[var(--bg-elevated)] stack-xs">
-            <div className="flex items-center gap-1.5">
-              <Film className="h-3.5 w-3.5 shrink-0 text-[var(--brand-accent-text)]" aria-hidden />
-              <Text variant="label" as="span" className="text-[var(--text-secondary)]">
-                Referências e notas
-              </Text>
-            </div>
-            <textarea
-              id={referenciasId}
-              value={bloco.referencias}
-              onChange={event => onChange({ referencias: event.target.value })}
-              placeholder="Links de imagem, som, música, b-roll…"
-              rows={5}
-              className="min-h-[6.5rem] w-full resize-y bg-transparent t-secondary leading-relaxed text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-tertiary)] focus:text-[var(--text-primary)]"
-            />
-          </div>
+          <MoreMenu
+            label={`Opções de ${rotulo}`}
+            size="sm"
+            className="shrink-0"
+            items={[
+              { label: 'Mover para cima', onClick: () => onMove(-1), disabled: index === 0 },
+              { label: 'Mover para baixo', onClick: () => onMove(1), disabled: index === total - 1 },
+              { label: 'Excluir bloco', tone: 'danger', onClick: onDelete },
+            ]}
+          />
         </div>
       </div>
-    </Surface>
+
+      <div ref={roteiroWrapRef} className="min-w-0 stack-xs">
+        <Text variant="label" as="p" className="youtube-colunas-field-label">Narração</Text>
+        <div className="roteiro-typography" style={typographyStyle}>
+          <RichTextEditor
+            documentId={bloco.id}
+            variant="embedded"
+            formatBar="writing"
+            meter="none"
+            content={bloco.roteiro}
+            onChange={roteiro => onChange({ roteiro })}
+            placeholder="Tópicos ou o que vai ser falado…"
+            authorName={authorName}
+            documentTitle={`${documentTitle} · ${rotulo}`}
+            editorLabel={`Narração — ${rotulo}`}
+            saveState={saveState}
+          />
+        </div>
+      </div>
+
+      <div className="youtube-colunas-notes min-w-0 stack-xs">
+        <label htmlFor={referenciasId} className="youtube-colunas-field-label">
+          <Text variant="label" as="span">Referências e notas</Text>
+        </label>
+        <textarea
+          id={referenciasId}
+          value={bloco.referencias}
+          onChange={event => onChange({ referencias: event.target.value })}
+          placeholder="Links de imagem, som, música, b-roll…"
+          rows={3}
+          className="input w-full resize-y field-sizing-content"
+        />
+      </div>
+    </article>
   );
 }
 

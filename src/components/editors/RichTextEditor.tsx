@@ -81,9 +81,10 @@ export interface RichTextEditorProps {
   onUpdateAnnotation?: (id: string, comment: string, color?: string) => void;
   authorName?: string;
   documentTitle?: string;
+  editorLabel?: string;
   compactMobileComposer?: boolean;
   autoFocus?: boolean;
-  variant?: 'default' | 'workspace';
+  variant?: 'default' | 'workspace' | 'embedded';
   formatBar?: 'full' | 'writing';
   /** `spoken-range`: modo YouTube, faixa de minutos sem contar os blocos "Na tela". */
   meter?: 'reading' | 'spoken' | 'spoken-range' | 'none';
@@ -570,14 +571,15 @@ function RichTextEditorInstance({
   content, onChange, contentRevision, placeholder, className, editorViewportClassName,
   editorCanvasClassName, onAddAnnotation, annotations = EMPTY_ANNOTATIONS,
   onRemoveAnnotation, onUpdateAnnotation, onPatchAnnotation, authorName = 'Você',
-  documentTitle = 'Novo roteiro', compactMobileComposer = false, autoFocus = false,
+  documentTitle = 'Novo roteiro', editorLabel = documentTitle, compactMobileComposer = false, autoFocus = false,
   variant = 'default', formatBar = 'full', meter = 'reading', toolbarStart, toolbarEnd,
   typographySlot, saveState = 'idle', saveAction, onRetrySave, fullscreenAside, focusStart,
   onFullscreenChange, notesPanelOpen = false, onNotesPanelChange,
   draftEditor = null, focusedPane = 'script', onFocusedPaneChange, onRegisterInsertHandler, onEditorReady,
 }: RichTextEditorProps) {
   const isMobile = useIsMobile();
-  const isWorkspace = variant === 'workspace';
+  const isWorkspace = variant !== 'default';
+  const isEmbedded = variant === 'embedded';
   const writingBar = formatBar === 'writing';
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -661,6 +663,7 @@ function RichTextEditorInstance({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey) return;
+      if (isEmbedded && !fullscreenRef.current && !shellRef.current?.contains(document.activeElement)) return;
       if (event.key === '\\' || event.code === 'Backslash') {
         event.preventDefault();
         setFullscreen(!fullscreenRef.current);
@@ -673,7 +676,7 @@ function RichTextEditorInstance({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [notesPanelOpen, onNotesPanelChange, setFullscreen]);
+  }, [isEmbedded, notesPanelOpen, onNotesPanelChange, setFullscreen]);
 
   useEffect(() => {
     if (!showDraftPane) return;
@@ -731,7 +734,7 @@ function RichTextEditorInstance({
     editorProps: {
       attributes: {
         class: 'tiptap min-h-[inherit] max-w-none text-base text-[var(--text-primary)] focus:outline-none md:text-[inherit]',
-        role: 'textbox', 'aria-multiline': 'true', 'aria-label': documentTitle,
+        role: 'textbox', 'aria-multiline': 'true', 'aria-label': editorLabel,
         lang: EDITING_LANG, spellcheck: 'true',
       },
       handlePaste: (view, event) => {
@@ -774,10 +777,10 @@ function RichTextEditorInstance({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    editor.view.dom.setAttribute('aria-label', documentTitle);
+    editor.view.dom.setAttribute('aria-label', editorLabel);
     // Atualiza o placeholder sem reconstruir a instância ou perder o histórico.
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
-  }, [documentTitle, editor, placeholder]);
+  }, [editorLabel, editor, placeholder]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -1083,6 +1086,8 @@ function RichTextEditorInstance({
     : saveState === 'saving' ? 'Salvando…'
       : localDirty || saveState === 'dirty' ? 'Alterações não salvas'
         : saveState === 'saved' ? 'Salvo' : null;
+  const showFooter = (!compactMobileComposer || isFullscreen)
+    && (!isEmbedded || isFullscreen || (status !== null && status !== 'Salvo') || Boolean(saveAction));
   const saveStatus = (
     <Text variant="meta" as="span" className="inline-flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
       <span role="status" aria-live="polite" aria-atomic="true">{status}</span>
@@ -1138,8 +1143,9 @@ function RichTextEditorInstance({
         isFullscreen
           ? 'fixed inset-0 z-[180] h-dvh w-screen overflow-hidden'
           : compactMobileComposer ? 'relative min-h-[50dvh] bg-transparent'
-            : isWorkspace ? 'relative h-full min-h-0 rounded-[var(--radius-card)] border border-[var(--border-color)]'
-              : 'relative min-h-[400px] rounded-[var(--radius-card)] border border-[var(--border-color)]',
+            : isEmbedded ? 'group/editor relative rounded-[var(--radius-input)] border border-[var(--border-input)] bg-[var(--bg-primary)] focus-within:border-[var(--border-strong)]'
+              : isWorkspace ? 'relative h-full min-h-0 rounded-[var(--radius-card)] border border-[var(--border-color)]'
+                : 'relative min-h-[400px] rounded-[var(--radius-card)] border border-[var(--border-color)]',
         className,
       )}>
       {isFullscreen ? <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-2 pt-safe md:px-6">
@@ -1212,7 +1218,8 @@ function RichTextEditorInstance({
           writingBar
             ? 'border-b border-[var(--border-color)] bg-[var(--bg-elevated)]'
             : 'border-b border-[var(--border-color)] bg-[var(--bg-elevated)]',
-          !isFullscreen && isWorkspace && 'sticky top-0')}>
+          !isFullscreen && isEmbedded && 'hidden rounded-t-[var(--radius-input)] group-focus-within/editor:flex has-[[aria-expanded=true]]:flex',
+          !isFullscreen && isWorkspace && !isEmbedded && 'sticky top-0')}>
         <div className="min-w-0 flex-1">
           <EditorToolbar
             editor={activeToolbarEditor}
@@ -1313,6 +1320,7 @@ function RichTextEditorInstance({
             !isFullscreen && writingBar && isWorkspace ? 'overflow-visible' : 'min-h-0 overflow-y-auto',
             compactMobileComposer && !isFullscreen ? 'bg-transparent p-0'
               : 'bg-[var(--bg-elevated)]',
+            isEmbedded && !isFullscreen && 'bg-transparent',
             editorViewportClassName,
           )}
           onScroll={event => { scriptScrollRef.current = event.currentTarget.scrollTop; }}
@@ -1325,11 +1333,13 @@ function RichTextEditorInstance({
                 ? 'max-w-[76rem] gap-8 px-4 py-6 md:px-8'
                 : 'max-w-[56rem] justify-center px-4 py-6 md:max-w-[64rem] md:px-10',
             compactMobileComposer && !isFullscreen && 'px-0 py-2',
+            isEmbedded && !isFullscreen && 'p-0 md:p-0',
           )}>
             <div ref={editorContainerRef} onPointerDown={handleEditorPointerDown} className={cn(
               'script-sheet relative min-w-0 flex-1 cursor-text bg-[var(--bg-elevated)]',
               isFullscreen && !showDraftPane ? 'mx-auto min-h-[calc(100dvh-16rem)] max-w-[52rem] px-6 py-8 pb-24 md:max-w-[56rem] md:px-10 md:py-10'
                 : compactMobileComposer && !isFullscreen ? 'min-h-[50dvh] bg-transparent px-0 py-2 pb-24'
+                  : isEmbedded && !isFullscreen ? 'min-h-20 bg-transparent px-3 py-2 [overflow-wrap:anywhere]'
                   : isWorkspace ? cn(
                     'min-h-[12rem]',
                     writingBar && 'min-h-[calc(100dvh-18rem)]',
@@ -1380,7 +1390,7 @@ function RichTextEditorInstance({
       </div>
       </div>
 
-      {(!compactMobileComposer || isFullscreen) ? <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-2.5 t-meta text-[var(--text-secondary)]">
+      {showFooter ? <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-2.5 t-meta text-[var(--text-secondary)]">
         {meter !== 'none' ? <span className="ml-auto inline-flex items-baseline gap-1"><TextCount as="span" count={wordCount} mode="words" />{meter === 'spoken-range' ? <span aria-hidden className="px-1 text-[var(--border-strong)]">|</span> : ' · '}{durationLabel}</span> : <span />}
         <div className="flex min-w-0 flex-wrap items-center gap-3">{!isFullscreen ? saveStatus : null}{saveAction}</div>
       </div> : status && status !== 'Salvo' ? <div className="flex flex-wrap items-center justify-end gap-3 px-4 pb-20 pt-3">{saveStatus}{saveAction}</div> : null}
