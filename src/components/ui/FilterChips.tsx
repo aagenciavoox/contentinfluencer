@@ -103,7 +103,7 @@ export function FilterChips<T extends string>({
               if (!active) onChange(option.id);
             }}
             className={cn(
-              'filter-chip focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)]',
+              'filter-chip focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
               size === 'sm' ? 'filter-chip--sm min-h-8' : 'min-h-9',
               'pointer-coarse:min-h-11',
               scroll && 'shrink-0 whitespace-nowrap',

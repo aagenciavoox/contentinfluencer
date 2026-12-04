@@ -85,7 +85,7 @@ export function ItensDaSaudeDialog({ lista, onClose }: { lista: ListaDaSaude | n
               </div>
             ) : null}
             {itens.length === 0 ? (
-              <Text variant="meta" className="text-[var(--text-secondary)]">Nenhum conteúdo aqui.</Text>
+              <Text variant="meta" className="text-[var(--text-secondary)]">Nenhum roteiro aqui.</Text>
             ) : (
               <ul className="stack-sm">
                 {itens.map(item => {

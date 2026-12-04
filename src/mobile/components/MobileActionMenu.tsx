@@ -192,7 +192,7 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
                 if (info.offset.y > 72 || info.velocity.y > 600) onClose();
               }}
               className="fixed inset-x-0 bottom-0 z-[110] rounded-t-[var(--radius-overlay)] border border-b-0 border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-[var(--shadow-modal)]"
-              style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 4.5rem)' }}
+              style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--space-md))' }}
             >
               <div className="relative flex h-14 items-start justify-center pt-3">
                 <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />

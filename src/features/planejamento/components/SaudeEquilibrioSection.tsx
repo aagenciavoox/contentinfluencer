@@ -239,7 +239,7 @@ export function SaudeEquilibrioSection({
 
             {!objetivos || objetivos.total === 0 ? (
               <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                Nenhum conteúdo previsto no período.
+                Nenhum roteiro previsto no período.
               </Text>
             ) : (
               <div className="stack-sm">

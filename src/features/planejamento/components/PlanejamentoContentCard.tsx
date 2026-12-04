@@ -239,7 +239,7 @@ export function PlanejamentoContentCard({
       publicadoParcial
         ? `${contasRealizadas} de ${totalContas} publicado`
         : atrasado
-          ? 'Atrasado'
+          ? 'Pode ser retomado'
           : programado
             ? 'Programado'
             : rotuloEtapa

@@ -53,7 +53,15 @@ export function MobileHeaderIOS({
         className="border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_92%,transparent)] px-4 backdrop-blur-xl"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
-        <div className="flex h-14 max-h-14 items-center gap-2">
+        {/* Escondido, só a faixa da área segura continua na tela. A fileira some e sai do toque:
+            antes a metade de baixo dos botões ficava visível sob o relógio e não respondia. */}
+        <div
+          className={cn(
+            'flex h-14 max-h-14 items-center gap-2 transition-opacity duration-200 motion-reduce:transition-none',
+            isHidden && 'pointer-events-none opacity-0',
+          )}
+          inert={isHidden}
+        >
           {mode === 'back' ? (
             <button
               type="button"

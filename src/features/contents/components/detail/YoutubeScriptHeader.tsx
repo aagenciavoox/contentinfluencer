@@ -73,7 +73,7 @@ export function YoutubeScriptHeader({
             }}
             placeholder="Sem título"
             autoComplete="off"
-            className="w-full min-w-0 rounded-none border-0 bg-transparent py-0.5 t-item-title text-[length:var(--font-size-page-title-desktop)] leading-snug tracking-tight text-[var(--text-primary)] shadow-none outline-none placeholder:text-[var(--text-tertiary)] focus:border-0 focus:shadow-none"
+            className="w-full min-w-0 rounded-[var(--radius-input)] border-0 bg-transparent py-0.5 t-item-title text-[length:var(--font-size-page-title-desktop)] leading-snug tracking-tight text-[var(--text-primary)] shadow-none outline-none placeholder:text-[var(--text-tertiary)] focus:border-0 focus-visible:shadow-[var(--focus-ring)]"
           />
         </div>
 
@@ -126,7 +126,7 @@ export function YoutubeScriptHeader({
               rows={2}
               aria-label="Proposta do vídeo"
               placeholder="Em uma frase: o que quem assistir vai levar deste vídeo"
-              className="w-full resize-none rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2 t-body text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+              className="w-full resize-none rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2 t-body text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus-visible:shadow-[var(--focus-ring)]"
             />
             <TextCount value={proposta} limit={PROPOSTA_MAX} />
           </div>

@@ -71,7 +71,7 @@ export function useCopyScript({
   const shortLabel = copied
     ? 'Copiado'
     : hasHydrationError
-      ? 'Tentar de novo'
+      ? 'Tentar novamente'
       : isLoading
         ? 'Carregando…'
         : isEmpty

@@ -133,7 +133,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 
   return (
     <AnimatePresence>
-      <div className={`fixed inset-0 z-[100] flex ${isMobile ? 'items-stretch' : 'items-start justify-center pt-[15vh] px-4'}`}>
+      <div className={`fixed inset-0 z-[110] flex ${isMobile ? 'items-stretch' : 'items-start justify-center pt-[15vh] px-4'}`}>
         <motion.div 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -168,7 +168,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
               className="input-plain flex-1 h-14 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] px-3"
             />
             {!showKeyboardHints ? (
-              <button type="button" onClick={onClose} aria-label="Fechar busca" className="p-2 bg-[var(--bg-hover)] rounded-[var(--radius-card)]">
+              <button type="button" onClick={onClose} aria-label="Fechar busca" className="inline-flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--bg-hover)] rounded-[var(--radius-card)] touch-manipulation">
                 <X className="w-5 h-5" />
               </button>
             ) : (
@@ -179,7 +179,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
           </div>
 
           {/* Results */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2 custom-scrollbar">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] custom-scrollbar">
             {filteredResults.length > 0 ? (
               <div className="space-y-1">
                 {filteredResults.map((item, index) => (
@@ -196,7 +196,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
                     } ${isMobile ? 'active:bg-[var(--bg-hover)]' : ''}`}
                   >
                     <div className={`p-3 rounded-[var(--radius-card)] ${
-                      index === selectedIndex ? 'bg-[var(--bg-secondary)] text-[var(--accent-blue)]' : 'bg-[var(--bg-hover)] text-[var(--text-tertiary)]'
+                      index === selectedIndex ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)]' : 'bg-[var(--bg-hover)] text-[var(--text-tertiary)]'
                     }`}>
                       {item.icon}
                     </div>

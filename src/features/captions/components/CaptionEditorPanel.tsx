@@ -484,7 +484,7 @@ export function CaptionEditorPanel({
               >
                 <span
                   aria-hidden
-                  title={pubPronta ? 'Legenda preenchida' : 'Legenda pendente'}
+                  title={pubPronta ? 'Legenda preenchida' : 'Legenda em aberto'}
                   className={cn(
                     'h-2 w-2 shrink-0 rounded-full',
                     pubPronta ? 'bg-[var(--success)]' : 'bg-[var(--warning)]',

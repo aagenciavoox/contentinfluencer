@@ -1,5 +1,5 @@
 import type { ReactNode, UIEvent } from 'react';
-import { useCallback, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -50,9 +50,39 @@ export function MobileAppShell({
     if (scroller) scroller.scrollTop = 0;
   }, [containerRef, pathname]);
 
+  // Só o <main> rola. Ao focar um campo, o iOS ainda empurra a página inteira para cima e,
+  // no iOS 26, às vezes não a devolve quando o teclado fecha: o cabeçalho e a barra inferior
+  // ficam desenhados num lugar e respondendo ao toque em outro. Depois que o teclado fecha,
+  // a página volta para o topo. Não roda durante a digitação.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    let timer = 0;
+    const isEditing = () => {
+      const active = document.activeElement;
+      return active instanceof HTMLElement
+        && (active.isContentEditable || active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT');
+    };
+    const resetPageScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (isEditing()) return;
+        if (window.scrollY !== 0 || (viewport && viewport.offsetTop !== 0)) window.scrollTo(0, 0);
+      }, 120);
+    };
+    document.addEventListener('focusout', resetPageScroll);
+    viewport?.addEventListener('resize', resetPageScroll);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('focusout', resetPageScroll);
+      viewport?.removeEventListener('resize', resetPageScroll);
+    };
+  }, []);
+
   return (
     <div className={cn('relative flex h-dvh flex-col overflow-hidden bg-[var(--bg-primary)]', className)}>
-      {hideHeader ? null : header}
+      {/* Sem o cabeçalho global, a faixa da área segura do topo fica coberta: o conteúdo que rola
+          não passa por baixo do relógio. Sem área segura (barra de status opaca), mede 0. */}
+      {hideHeader ? <div aria-hidden className="mobile-status-bar-backdrop" /> : header}
 
       <div
         aria-hidden
@@ -96,12 +126,18 @@ export function MobileAppShell({
           // .mobile-shell-scroll--header no index.css, junto com o scroll-padding-top.
           hideHeader ? 'px-0 pt-0' : 'mobile-shell-scroll--header px-4',
         )}
-        style={{
-          transform: isActive ? `translateY(${pullDistance}px)` : undefined,
-          transition: isActive && !isRefreshing ? 'none' : 'transform 180ms ease-out',
-        }}
       >
-        <div className="min-h-full">{children}</div>
+        {/* O deslocamento do puxar-para-atualizar fica no filho, não no <main>: transform no <main>
+            tirava do lugar tudo o que é fixed lá dentro (botão flutuante, barra de ações). */}
+        <div
+          className="min-h-full"
+          style={{
+            transform: isActive ? `translateY(${pullDistance}px)` : undefined,
+            transition: isActive && !isRefreshing ? 'none' : 'transform 180ms ease-out',
+          }}
+        >
+          {children}
+        </div>
         {/* Espaço real para a barra inferior não cobrir o último item da tela. */}
         {hideBottomNav ? null : <div aria-hidden className="mobile-shell-bottom-spacer" />}
       </main>

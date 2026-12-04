@@ -196,7 +196,7 @@ export function FilterBar({
               options={filter.options}
               ariaLabel={filter.label}
               triggerClassName={cn(
-                'filter-bar-select relative h-9 w-full pr-8 focus-visible:shadow-[var(--shadow-focus)]',
+                'filter-bar-select relative h-9 w-full pr-8 focus-visible:shadow-[var(--focus-ring)]',
                 active ? 'filter-bar-select-active' : 'bg-[var(--bg-hover)]',
               )}
             >
@@ -263,7 +263,7 @@ export function FilterBar({
                 onChange={onSortChange}
                 options={sortOptions}
                 ariaLabel="Ordenar"
-                triggerClassName="filter-bar-select relative min-w-[140px] max-w-full pr-10 focus-visible:shadow-[var(--shadow-focus)]"
+                triggerClassName="filter-bar-select relative min-w-[140px] max-w-full pr-10 focus-visible:shadow-[var(--focus-ring)]"
               >
                 <span className="min-w-0 flex-1 truncate">{selectedLabel(sortOptions, sortValue, 'Ordenar')}</span>
                 <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" aria-hidden="true" />

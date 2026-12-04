@@ -354,6 +354,23 @@ html.mobile-app-shell #root {
   height: 100%;
 }
 
+/* Fundo do <html> no celular = fundo da barra inferior. Se o iOS deixar alguma faixa da tela
+   fora da área do app (bug do PWA instalado no iOS 26), ela aparece da cor da barra, colada nela,
+   e não como uma segunda barra de outra cor. O shell cobre todo o resto com --bg-primary. */
+html.mobile-app-shell {
+  background: var(--bg-elevated);
+}
+
+/* Faixa da área segura do topo nas telas sem o cabeçalho global (Hoje, obra da Biblioteca). */
+.mobile-status-bar-backdrop {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 70;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg-primary);
+}
+
 html.mobile-app-shell .desktop-header-frame,
 html.mobile-app-shell .desktop-header-frame-wide,
 html.mobile-app-shell .desktop-header-frame-book,
@@ -581,7 +598,7 @@ select:focus,
 .input:focus,
 .input-inline:focus {
   border-color: color-mix(in srgb, var(--accent), var(--border-strong) 50%);
-  box-shadow: var(--shadow-focus);
+  box-shadow: var(--focus-ring);
 }
 
 input[aria-invalid="true"]:not(.filter-bar-search-input):not(.input-plain):not([type="search"]),
@@ -2001,7 +2018,7 @@ textarea.property-input {
 
 .filter-bar-search:focus-within {
   border-color: color-mix(in srgb, var(--accent), var(--border-strong) 50%);
-  box-shadow: var(--shadow-focus);
+  box-shadow: var(--focus-ring);
 }
 
 .filter-bar-search--fluid,
@@ -2120,7 +2137,7 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .filter-bar-select:focus {
   border-color: var(--border-strong);
-  box-shadow: var(--shadow-focus);
+  box-shadow: var(--focus-ring);
 }
 
 .filter-bar-select-active {

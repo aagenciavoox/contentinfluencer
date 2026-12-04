@@ -148,8 +148,8 @@ export function PlanejamentoWeekGrid({
                       size="xs"
                       iconOnly
                       className="w-full min-w-0 gap-1 px-0"
-                      title="Puxar conteúdo da Criação"
-                      aria-label={`Puxar conteúdo em ${weekdayLabel(day).toLowerCase()}, ${format(day, 'd')}`}
+                      title="Puxar da Criação"
+                      aria-label={`Puxar da Criação em ${weekdayLabel(day).toLowerCase()}, ${format(day, 'd')}`}
                       onClick={() => onPuxarConteudo(key)}
                     >
                       <span className="inline-flex min-w-0 items-center gap-1">

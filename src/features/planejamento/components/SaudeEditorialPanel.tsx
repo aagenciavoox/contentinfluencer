@@ -461,7 +461,7 @@ export function SaudeEditorialPanel({
 
     const ritmoSubtitulo = [
       `${preenchidos} ${preenchidos === 1 ? 'peça' : 'peças'}`,
-      gravacao > 0 ? `${gravacao} ${gravacao === 1 ? 'gravação pendente' : 'gravações pendentes'}` : null,
+      gravacao > 0 ? `${gravacao} ${gravacao === 1 ? 'gravação em aberto' : 'gravações em aberto'}` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -497,7 +497,7 @@ export function SaudeEditorialPanel({
     const seriesStatus = nenhumaAcompanhada
       ? 'Sem metas'
       : seriesComPendencias.length > 0
-        ? `${seriesComPendencias.length} ${seriesComPendencias.length === 1 ? 'pendente' : 'pendentes'}`
+        ? `${seriesComPendencias.length} em aberto`
         : semFrequencia
           ? 'Sem ritmo'
           : 'Em dia';

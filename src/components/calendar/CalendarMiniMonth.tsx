@@ -108,8 +108,8 @@ export function CalendarMiniMonth({
                 'flex h-7 w-full items-center justify-center rounded-full t-label transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                 !inMonth && 'text-[var(--text-tertiary)] opacity-45',
                 inMonth && !isToday && !isSelected && 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]',
-                isSelected && !isToday && 'bg-[color-mix(in_srgb,var(--accent-blue),transparent_82%)] text-[var(--accent-blue)]',
-                isToday && 'bg-[var(--accent-blue)] text-[var(--text-on-accent-color)]',
+                isSelected && !isToday && 'bg-[var(--bg-hover)] text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]',
+                isToday && 'bg-[var(--accent)] text-[var(--bg-primary)]',
               )}
             >
               {format(day, 'd')}

@@ -82,7 +82,7 @@ function collapsedRailClass(active: boolean) {
     'group relative flex h-11 w-11 items-center justify-center rounded-[var(--radius-input)] transition-colors duration-150',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue)]',
     active
-      ? 'bg-[var(--brand-accent-soft)] text-[var(--brand-accent)]'
+      ? 'bg-[var(--brand-accent-soft)] text-[var(--brand-accent-text)]'
       : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
   );
 }
@@ -213,7 +213,7 @@ export function Sidebar() {
             nested && !isCollapsed && 'app-sidebar__item--nested py-1',
             isActive
               ? isCollapsed
-                ? 'bg-[var(--brand-accent-soft)] text-[var(--brand-accent)]'
+                ? 'bg-[var(--brand-accent-soft)] text-[var(--brand-accent-text)]'
                 : 'bg-[var(--bg-hover)] text-[var(--text-primary)] before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-0.5 before:rounded-full before:bg-[var(--brand-accent)]'
               : isCollapsed
                 ? 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -235,7 +235,7 @@ export function Sidebar() {
                   : cn(
                       'stroke-[1.75]',
                       isActive
-                        ? 'text-[var(--brand-accent)]'
+                        ? 'text-[var(--brand-accent-text)]'
                         : 'text-[var(--text-tertiary)] group-hover:text-[var(--text-secondary)]'
                     )
               )}
@@ -442,7 +442,7 @@ export function Sidebar() {
           >
             <Settings className={cn(
               'h-5 w-5',
-              settingsNavCurrent ? 'text-[var(--brand-accent)]' : 'text-[var(--text-tertiary)]'
+              settingsNavCurrent ? 'text-[var(--brand-accent-text)]' : 'text-[var(--text-tertiary)]'
             )} />
             <span className="flex-1 t-body-strong">Configurações</span>
             <ChevronRight className="h-4 w-4 text-[var(--text-tertiary)]" />

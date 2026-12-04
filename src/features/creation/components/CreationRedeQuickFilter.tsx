@@ -32,7 +32,7 @@ export function CreationRedeQuickFilter({redes, value, onChange, compacto = fals
           aria-label={`Filtrar por ${nome}`}
           onClick={() => onChange(alternarRedeNoFiltro(value, rede))}
           className={cn(
-            'inline-flex h-[var(--control-height)] w-[var(--control-height)] shrink-0 items-center justify-center rounded-[var(--radius-input)] border transition-colors focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)] pointer-coarse:h-11 pointer-coarse:w-11',
+            'inline-flex h-[var(--control-height)] w-[var(--control-height)] shrink-0 items-center justify-center rounded-[var(--radius-input)] border transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:w-11',
             marcada
               ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--bg-secondary)]'
               : 'border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]',

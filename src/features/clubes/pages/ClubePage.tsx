@@ -691,7 +691,7 @@ export function ClubePage() {
             {vazia ? (
               <div className="border-t border-[var(--border-color)] p-4 sm:p-6">
                 <div className="rounded-[var(--radius-input)] bg-[var(--surface-subtle)] p-6 text-center">
-                  <Text variant="secondary" as="p" className="italic">Nenhum conteúdo ainda.</Text>
+                  <Text variant="secondary" as="p" className="text-[var(--text-secondary)]">Nenhum roteiro ainda.</Text>
                 </div>
               </div>
             ) : null}

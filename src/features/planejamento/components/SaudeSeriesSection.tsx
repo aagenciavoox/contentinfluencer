@@ -48,7 +48,7 @@ function situacaoDaLinha(
   }
 
   const situacao = situacaoDoRecorte(linha.intervalos, hojeIso);
-  if (situacao === 'abaixo') return { rotulo: 'Pendente', tone: 'erro' };
+  if (situacao === 'abaixo') return { rotulo: 'Em aberto', tone: 'aviso' };
   if (futurosExcesso.length > 0 || temEscopoAtencao) return { rotulo: 'Excesso', tone: 'aviso' };
   if (situacao === 'no-prazo') return { rotulo: 'No prazo', tone: 'aviso' };
   if (situacao === 'pausada') return { rotulo: 'Pausada', tone: 'neutro' };

@@ -474,7 +474,7 @@ export function SeriesEditPage() {
                       className={cn(
                         'flex flex-col gap-1 rounded-[var(--radius-input)] border p-3.5 text-left transition-all',
                         selecionado
-                          ? 'border-[var(--brand-accent)] bg-[var(--surface-subtle)] shadow-sm'
+                          ? 'border-[var(--text-primary)] bg-[var(--surface-subtle)]'
                           : 'border-[var(--border-color)] bg-[var(--bg-primary)] hover:border-[var(--border-strong)]',
                       )}
                     >
@@ -482,7 +482,7 @@ export function SeriesEditPage() {
                         <Text
                           variant="itemTitle"
                           as="span"
-                          className={selecionado ? 'text-[var(--brand-accent)]' : 'text-[var(--text-primary)]'}
+                          className="text-[var(--text-primary)]"
                         >
                           {item.label}
                         </Text>
@@ -490,11 +490,11 @@ export function SeriesEditPage() {
                           className={cn(
                             'flex h-4 w-4 items-center justify-center rounded-full border transition-colors',
                             selecionado
-                              ? 'border-[var(--brand-accent)] bg-[var(--brand-accent)] text-[var(--brand-on-accent)]'
+                              ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-primary)]'
                               : 'border-[var(--border-strong)] bg-transparent',
                           )}
                         >
-                          {selecionado ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-on-accent)]" /> : null}
+                          {selecionado ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--bg-primary)]" /> : null}
                         </span>
                       </div>
                       <Text variant="meta" as="span" className="text-[var(--text-secondary)]">

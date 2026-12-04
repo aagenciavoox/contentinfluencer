@@ -109,9 +109,9 @@ export function CalendarTimelineView({
                     className={cn(
                       'flex h-8 w-8 items-center justify-center rounded-full ',
                       isToday
-                        ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent-color)]'
+                        ? 'bg-[var(--accent)] text-[var(--bg-primary)]'
                         : isSelected
-                          ? 'bg-[color-mix(in_srgb,var(--accent-blue),transparent_82%)] text-[var(--accent-blue)]'
+                          ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]'
                           : 'text-[var(--text-primary)]',
                     )}
                   >

@@ -1176,7 +1176,7 @@ export function CreationHubPage() {
 
   const selectionMenu = activeTab === 'Lixeira' ? null : (
     <CreationOverflowMenu
-      exportLabel={`Exportar ${exportCopy.plural}`}
+      exportLabel={`Baixar ${exportCopy.plural} em Word`}
       exportEnabled={exportableContents.length > 0}
       exportMode={exportMode}
       onToggleExport={toggleExportMode}

@@ -639,8 +639,8 @@ export function SeriesScriptsPage() {
           ) : grupos.length === 0 ? (
             <EmptyState
               compact
-              title={temporada ? 'Nenhum conteúdo nesta temporada' : 'Nenhum conteúdo ainda'}
-              description="Crie um conteúdo ou prepare vários de uma vez."
+              title={temporada ? 'Nenhum roteiro nesta temporada' : 'Nenhum roteiro ainda'}
+              description="Crie um roteiro ou prepare vários de uma vez."
               action={(
                 <AppButton variant="secondary" onClick={() => setNovoEm({ serieId: serie.id, temporadaId: temporadaId ?? null })}>
                   Novo episódio

@@ -956,7 +956,7 @@ function CalendarWeekView({
                 isToday
                   ? 'bg-[var(--text-primary)] text-[var(--bg-primary)]'
                   : active
-                    ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent-color)]'
+                    ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]'
                     : ''
               )}>
                 {format(day, 'd')}

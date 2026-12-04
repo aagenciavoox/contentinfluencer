@@ -27,7 +27,11 @@
     <!-- PWA / iOS home screen -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- default, não black-translucent: no iOS 26 instalado, black-translucent deixa a área do app
+         mais curta que a tela (faixa vazia embaixo da barra inferior) e põe relógio branco sobre o
+         fundo claro. Com default o app começa abaixo da barra de status e vai até a borda de baixo.
+         O iOS guarda este valor na instalação: para valer, remova o app da tela de início e adicione de novo. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Criaki" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
 

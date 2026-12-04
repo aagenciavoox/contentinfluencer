@@ -268,7 +268,7 @@ export function SeriesBulkDrawer({
       setRascunho({ blocos: [] });
       notifySaveFeedback({
         status: 'success',
-        message: pendentes.length === 1 ? 'Conteúdo criado' : `${pendentes.length} conteúdos criados`,
+        message: pendentes.length === 1 ? 'Roteiro criado' : `${pendentes.length} roteiros criados`,
       });
       onClose();
     } catch (err) {
@@ -276,7 +276,7 @@ export function SeriesBulkDrawer({
       atualizar(atual => ({ ...atual, blocos: marcarCriados(atual.blocos, feitos) }));
       const faltam = pendentes.length - feitos.size;
       if (feitos.size > 0) {
-        setParcial(`${plural(feitos.size, 'conteúdo criado', 'conteúdos criados')}. ${plural(faltam, 'ficou de fora', 'ficaram de fora')}. Tentar de novo cria só ${faltam === 1 ? 'o que falta' : 'os que faltam'}, sem duplicar.`);
+        setParcial(`${plural(feitos.size, 'roteiro criado', 'roteiros criados')}. ${plural(faltam, 'ficou de fora', 'ficaram de fora')}. Tentar novamente cria só ${faltam === 1 ? 'o que falta' : 'os que faltam'}, sem duplicar.`);
       }
       setErro(getErrorMessage(err, 'criar os conteúdos'));
     } finally {
@@ -418,7 +418,7 @@ export function SeriesBulkDrawer({
           <div className="min-w-0 stack-xs" aria-live="polite">
             <Text variant="body" as="p">
                 {resumo.conteudos === 0
-                  ? 'Nenhum conteúdo pronto para criar'
+                  ? 'Nenhum roteiro pronto para criar'
                   : [
                     plural(resumo.conteudos, 'conteúdo', 'conteúdos'),
                     comum.modo === 'ideia'

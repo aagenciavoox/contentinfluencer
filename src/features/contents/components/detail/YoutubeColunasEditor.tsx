@@ -404,7 +404,7 @@ function BlocoLinha({
             }}
             placeholder="Nome ou intenção do bloco..."
             rows={4}
-            className="w-full resize-none rounded-[var(--radius-input)] border border-transparent bg-[var(--bg-primary)] px-3 py-2.5 t-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)]"
+            className="w-full resize-none rounded-[var(--radius-input)] border border-transparent bg-[var(--bg-primary)] px-3 py-2.5 t-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)] focus-visible:shadow-[var(--focus-ring)]"
           />
           {metrica?.janelaTempo ? (
             <Text variant="meta" as="span" className="px-1 font-mono tabular-nums text-[var(--text-tertiary)]">

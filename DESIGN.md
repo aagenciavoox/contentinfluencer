@@ -252,7 +252,7 @@ Contagens vão num selo (`CountBadge` ou `count` do `AppButton`), nunca entre pa
 - Valores que dependem uns dos outros usam um editor com Salvar, como Ritmo e Proporção.
 - `CampoTexto` grava ao sair e usa o aviso do AppContext (`notifySaveFeedback`).
 - Erro técnico fica no log. A tela mostra uma frase compreensível e uma ação possível.
-- Repetir a tentativa se chama “Tentar de novo”. O editor diz “Não salvou”. Contas, sem rede, diz “Sem conexão”.
+- Repetir a tentativa se chama “Tentar novamente”. O editor diz “Não salvou”. Contas, sem rede, diz “Sem conexão”.
 - Restaurar, excluir, limpar a lixeira, mover e baixar também orientam a tentar de novo.
 - Confirmação curta não leva ponto. “Salvo” vale para gravar. Restaurar, excluir e ações parecidas mantêm o verbo da ação. Recarregar o app confirma “App atualizado”.
 

@@ -50,10 +50,10 @@ interface PublishingSectionProps {
 type SaidaDaConta = {id: string; status: 'nao_publicada' | 'removida'; rotulo: string};
 
 const campoClass =
-  'w-full rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-3 t-body-strong text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--text-primary)]/30 md:rounded-[var(--radius-card)]';
+  'w-full rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-3 t-body-strong text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--text-primary)]/30 focus-visible:shadow-[var(--focus-ring)] md:rounded-[var(--radius-card)]';
 
 const campoDiscretoClass =
-  'h-8 rounded-[var(--radius-input)] border border-transparent bg-transparent px-2 t-meta text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--bg-hover)] focus:border-[var(--border-color)] focus:bg-[var(--bg-elevated)]';
+  'h-8 pointer-coarse:h-11 rounded-[var(--radius-input)] border border-transparent bg-transparent px-2 t-meta text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--bg-hover)] focus:border-[var(--border-color)] focus:bg-[var(--bg-elevated)] focus-visible:shadow-[var(--focus-ring)]';
 
 function updatePlatformDate(
   plataformas: ContentPlataforma[],

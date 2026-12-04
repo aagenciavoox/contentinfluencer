@@ -93,7 +93,7 @@ export function CopyCaptionToAccountsModal({
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleSelect(pub.id)}
-                      className="rounded-[var(--radius-sm)] border border-[var(--border-input)] text-[var(--brand-accent)] focus:ring-[var(--focus-ring)]"
+                      className="rounded-[var(--radius-sm)] border border-[var(--border-input)] accent-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                     />
                     <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${dotClass}`} />
                     <Text variant="bodyStrong" as="span" className="truncate">{nome}</Text>
@@ -108,7 +108,7 @@ export function CopyCaptionToAccountsModal({
                   type="checkbox"
                   checked={copyText}
                   onChange={e => setCopyText(e.target.checked)}
-                  className="rounded-[var(--radius-sm)] border border-[var(--border-input)] text-[var(--brand-accent)] focus:ring-[var(--focus-ring)]"
+                  className="rounded-[var(--radius-sm)] border border-[var(--border-input)] accent-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                 />
                 <Text variant="secondary" as="span">Copiar texto da legenda</Text>
               </label>
@@ -117,7 +117,7 @@ export function CopyCaptionToAccountsModal({
                   type="checkbox"
                   checked={copyTags}
                   onChange={e => setCopyTags(e.target.checked)}
-                  className="rounded-[var(--radius-sm)] border border-[var(--border-input)] text-[var(--brand-accent)] focus:ring-[var(--focus-ring)]"
+                  className="rounded-[var(--radius-sm)] border border-[var(--border-input)] accent-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                 />
                 <Text variant="secondary" as="span">Copiar bloco de hashtags</Text>
               </label>

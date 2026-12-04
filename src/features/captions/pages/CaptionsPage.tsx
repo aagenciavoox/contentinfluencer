@@ -30,7 +30,7 @@ import {
 const STATUS_OPTIONS: { id: CaptionListFilter; label: string }[] = [
   { id: 'todas', label: 'Todas' },
   { id: 'preenchidas', label: 'Preenchidas' },
-  { id: 'em-branco', label: 'Em branco / Pendentes' },
+  { id: 'em-branco', label: 'Em branco' },
 ];
 
 export function CaptionsPage() {

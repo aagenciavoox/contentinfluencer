@@ -30,7 +30,7 @@ describe('fluxos visíveis da Saúde', () => {
     assert.match(desktop, /Episódio de sexta/);
     const inicioDia = desktop.indexOf('Ações de 06/11');
     const criar = desktop.indexOf('Criar post-it em sex, 6', inicioDia);
-    const puxar = desktop.indexOf('Puxar conteúdo em sex, 6', inicioDia);
+    const puxar = desktop.indexOf('Puxar da Criação em sex, 6', inicioDia);
     const episodio = desktop.indexOf('Episódio de sexta', inicioDia);
     assert.ok(inicioDia >= 0 && criar > inicioDia && puxar > criar && episodio > puxar, 'as duas ações aparecem antes dos cards do dia');
     assert.match(mobile, /Episódio de sexta/);

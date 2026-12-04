@@ -92,7 +92,7 @@ export function PropertyDatePicker({
         className={cn(
           variant === 'property' ? 'property-input text-left' : '',
           variant === 'field' &&
-            'w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2 text-left t-body text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent-blue)] disabled:opacity-60',
+            'w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2 text-left t-body text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent-blue)] focus-visible:shadow-[var(--focus-ring)] disabled:opacity-60',
           variant === 'property' && !selectedDate && 'property-row-value--empty',
           className,
         )}

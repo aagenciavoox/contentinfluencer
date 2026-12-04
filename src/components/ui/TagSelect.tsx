@@ -275,7 +275,7 @@ export function TagSelect({
               ? 'min-h-[var(--control-height-mobile)] py-0 pr-10 md:min-h-[var(--control-height)]'
               : 'min-h-10 py-2',
             showInput ? 'cursor-text' : 'cursor-pointer',
-            open && 'border-[var(--border-strong)] ring-2 ring-[var(--shadow-focus)]',
+            open && 'border-[var(--border-strong)] shadow-[var(--focus-ring)]',
             disabled && 'cursor-not-allowed opacity-60',
             controlClassName
           )}

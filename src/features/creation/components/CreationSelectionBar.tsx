@@ -77,7 +77,7 @@ export function CreationSelectionBar({
     { id: 'status', label: 'Mudar etapa', onClick: onChangeStatus, disabled: nothingSelected },
     { id: 'series', label: 'Mudar série', onClick: onChangeSeries, disabled: nothingSelected },
     { id: 'pillar', label: 'Mudar pilar', onClick: onChangePillar, disabled: nothingSelected },
-    { id: 'export', label: isExporting ? 'Gerando Word…' : 'Exportar em Word', onClick: onExport, disabled: nothingSelected || isExporting },
+    { id: 'export', label: isExporting ? 'Gerando Word…' : 'Baixar em Word', onClick: onExport, disabled: nothingSelected || isExporting },
     { id: 'delete', label: 'Mover para a lixeira', onClick: onDelete, tone: 'danger', disabled: nothingSelected },
   ];
 

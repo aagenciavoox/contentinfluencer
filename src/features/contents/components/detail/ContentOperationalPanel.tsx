@@ -53,7 +53,7 @@ const NOTES_MAX = 500;
 type AsideSectionId = 'properties' | 'schedule' | 'notes';
 
 const quietFieldClass =
-  'w-full rounded-[var(--radius-input)] border border-transparent bg-transparent px-3 py-2 t-body text-[var(--text-primary)] outline-none transition-colors hover:bg-[var(--bg-hover)] focus:border-[var(--border-color)] focus:bg-[var(--bg-elevated)]';
+  'w-full rounded-[var(--radius-input)] border border-transparent bg-transparent px-3 py-2 t-body text-[var(--text-primary)] outline-none transition-colors hover:bg-[var(--bg-hover)] focus:border-[var(--border-color)] focus:bg-[var(--bg-elevated)] focus-visible:shadow-[var(--focus-ring)]';
 
 function toIsoDate(dateOnly: string | null) {
   return dateOnly ? `${dateOnly}T12:00:00.000Z` : null;

@@ -313,7 +313,7 @@ export function RecordingBlockCard({
                   ? `${completedCount} de ${totalCount} ${totalCount === 1 ? 'gravado' : 'gravados'}`
                   : visualState === 'recording'
                     ? `${readyCount} ${readyCount === 1 ? 'roteiro restante' : 'roteiros restantes'}`
-                    : `${readyCount} ${readyCount === 1 ? 'roteiro pendente' : 'roteiros pendentes'}`}
+                    : `${readyCount} ${readyCount === 1 ? 'roteiro em aberto' : 'roteiros em aberto'}`}
               </Text>
             </div>
           </div>
