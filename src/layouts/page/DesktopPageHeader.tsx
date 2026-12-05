@@ -26,6 +26,8 @@ interface DesktopPageHeaderProps {
   titleAside?: ReactNode;
   /** Primary action button aligned to the far right. */
   actions?: ReactNode;
+  /** Moves the actions below the title when there is too little space for both. */
+  wrapActions?: boolean;
   className?: string;
   /** Parent section/page label for back navigation (e.g. '< Configurações', '< Criação'). */
   backLabel?: string;
@@ -45,6 +47,7 @@ export function DesktopPageHeader({
   metaNote,
   titleAside,
   actions,
+  wrapActions = false,
   className,
   backLabel,
   backTo,
@@ -86,8 +89,12 @@ export function DesktopPageHeader({
         </div>
       ) : null}
 
-      <div className={cn('desktop-page-header-row flex items-start justify-between gap-6 min-h-[var(--control-height)]', rowAlign === 'center' && 'items-center')}>
-        <div className="min-w-0 flex-1">
+      <div className={cn(
+        'desktop-page-header-row flex items-start justify-between gap-6 min-h-[var(--control-height)]',
+        rowAlign === 'center' && 'items-center',
+        wrapActions && 'flex-wrap',
+      )}>
+        <div className={cn('min-w-0', wrapActions ? 'grow basis-[min(100%,28rem)]' : 'flex-1')}>
           <div className={cn('min-w-0', titleAside && 'flex items-center gap-3')}>
             {titleContent ?? (
               titleVariant === 'display' ? (
@@ -116,7 +123,10 @@ export function DesktopPageHeader({
         </div>
 
         {actionItems.length > 0 ? (
-          <div className="flex shrink-0 items-center justify-end gap-2">
+          <div className={cn(
+            'flex shrink-0 items-center justify-end gap-2',
+            wrapActions && 'ml-auto w-max max-w-full flex-wrap',
+          )}>
             {actionItems}
           </div>
         ) : null}

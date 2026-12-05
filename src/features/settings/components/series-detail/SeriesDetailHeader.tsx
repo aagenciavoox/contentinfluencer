@@ -164,13 +164,13 @@ export function SeriesDetailHeader({
       )}
       <div className="min-w-0 flex-1 stack-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <Text variant="pageTitle" as="h1" className="text-[var(--text-primary)]">{titulo}</Text>
+          <Text variant="pageTitle" as="h1" className="min-w-0 break-words text-[var(--text-primary)]">{titulo}</Text>
           {tipo !== 'serie' ? <Badge variant="neutral">{TIPO_AGRUPAMENTO_LABEL[tipo]}</Badge> : null}
           <Badge variant={selo.variant}>{selo.rotulo}</Badge>
           {pilarNome ? <Badge variant="neutral">{pilarNome}</Badge> : null}
         </div>
         {descricao ? (
-          <Text variant="secondary" as="p" className="max-w-3xl">{descricao}</Text>
+          <Text variant="secondary" as="p" className="max-w-3xl break-words">{descricao}</Text>
         ) : null}
         <span className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Calendar className="h-4 w-4 shrink-0" aria-hidden />
@@ -218,6 +218,7 @@ export function SeriesDetailHeader({
         backTo="/series"
         titleContent={identidade}
         actions={acoes}
+        wrapActions
       />
       <div className="flex flex-wrap items-baseline gap-3 border-t border-[var(--border-color)] pt-[var(--space-md)]">
         <Text variant="sectionTitle" as="h2">Episódios</Text>
