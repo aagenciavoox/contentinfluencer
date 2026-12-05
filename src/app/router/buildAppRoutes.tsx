@@ -191,6 +191,7 @@ export function buildAppRoutes(): RouteObject[] {
                 { path: '/menu', element: <MenuMobileScreen /> },
                 { path: '/configuracoes', element: <Settings /> },
                 { path: '/configuracoes/perfil', element: <PerfilSettings /> },
+                { path: '/configuracoes/guia-de-marca', element: <Navigate to="/editorial?aba=guia-de-marca" replace /> },
                 { path: '/configuracoes/pilares', element: <Navigate to="/editorial?aba=direcao" replace /> },
                 { path: '/configuracoes/pilares/nova', element: <Navigate to="/editorial/pilares/nova" replace /> },
                 {

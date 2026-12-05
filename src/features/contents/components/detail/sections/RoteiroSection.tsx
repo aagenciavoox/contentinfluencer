@@ -17,7 +17,7 @@ import {blocosDesdeRoteiro, blocosParaHtml, htmlParaBlocos, type YoutubeBloco} f
 import {
   CONTENT_STATUS,
   getStatusOptions,
-  normalizeContentStatus,
+  statusWithReviewStage,
   type ContentPrimaryAction,
   type ContentPrimaryActionId,
 } from '../../../lib/contentPipeline';
@@ -25,6 +25,7 @@ import {ContentPrimaryActionButton} from '../ContentDetailHeader';
 import {CarouselSlidesEditor} from '../CarouselSlidesEditor';
 import {ContentTemaChips} from '../../ContentTemaChips';
 import {ContentManageWorkspace} from '../ContentManageWorkspace';
+import {isReviewStageEnabled} from '../../../../settings/lib/reviewStage';
 import {ContentOperationalPanel} from '../ContentOperationalPanel';
 import {ContentScriptWorkspace} from '../ContentScriptWorkspace';
 import {PlatformCopyEditor} from '../PlatformCopyEditor';
@@ -521,6 +522,7 @@ export function RoteiroSection({
               {workspacePane === 'write' ? (
                 <EtapaSelect
                   status={draft.status}
+                  reviewStageEnabled={isReviewStageEnabled(state.preferences)}
                   disabled={isPosted}
                   onChange={status => onChange({status})}
                 />
@@ -848,15 +850,17 @@ function PaneToggleButton({
 /** "Etapa: Roteiro" como seletor. Só as etapas vizinhas podem ser escolhidas, como em Gestão. */
 function EtapaSelect({
   status,
+  reviewStageEnabled,
   disabled,
   onChange,
 }: {
   status: string;
+  reviewStageEnabled: boolean;
   disabled: boolean;
   onChange: (status: string) => void;
 }) {
-  const atual = normalizeContentStatus(status);
-  const etapas = getStatusOptions(status);
+  const atual = statusWithReviewStage(status, reviewStageEnabled);
+  const etapas = getStatusOptions(status, reviewStageEnabled);
   return (
     <SelectField
       ariaLabel="Etapa"

@@ -62,6 +62,10 @@ import { SelectField } from '../../../components/ui/SelectField';
 import { getErrorDetail, notifySaveFeedback } from '../../../lib/saveFeedback';
 import { BookReadingPanel, STATUS_AVALIAVEL } from '../components/BookReadingPanel';
 import { BookSummary } from '../components/BookSummary';
+import { AvisosDeLeitura } from '../components/AvisosDeLeitura';
+import { metaNoDetalheDoLivro } from '../lib/metasLeitura';
+import { useToday } from '../../dashboard/hooks/useToday';
+import { localDateKey } from '../../dashboard/lib/dayPulse';
 import { MoreMenu } from '../../../components/ui/MoreMenu';
 import { isAllowedDetailBackPath, type DetailBackState } from '../../../lib/navigation/detailBack';
 import { STATUS_BY_TYPE, datasAoMudarStatus, statusDotColor } from '../lib/libraryStatus';
@@ -229,6 +233,7 @@ export function BookDetailPage() {
   const { state, dispatch } = useAppContext();
   const { user } = useAuth();
   const isMobile = useIsMobile();
+  const hoje = useToday();
 
   const livro = state.bibliotecaItems.find(b => b.id === id);
   const bibliotecaItemsRef = useRef(state.bibliotecaItems);
@@ -402,7 +407,7 @@ export function BookDetailPage() {
   });
   const campanhasDoLivro = state.projetos.filter(
     projeto =>
-      projeto.bibliotecaItemId === livro.id &&
+      (projeto.bibliotecaItemId === livro.id || projeto.livros?.some(vinculo => vinculo.bibliotecaItemId === livro.id)) &&
       (projeto.tipo === 'producao' || projeto.tipo === 'campanha')
   );
   const capitulosCobertos = metadata.capitulosCobertos || [];
@@ -667,8 +672,11 @@ export function BookDetailPage() {
 
   const handleSalvarCampanha = () => {
     if (!campForm.nome.trim()) return;
+    const projetoId = generateUUID();
+    const agora = new Date().toISOString();
+    const vincularLivro = livro.tipo === 'livro';
     const nova: Campaign = {
-      id: generateUUID(),
+      id: projetoId,
       userId: '',
       nome: campForm.nome.trim(),
       tipo: 'producao',
@@ -677,18 +685,27 @@ export function BookDetailPage() {
       dataFim: campForm.dataFim || null,
       avisoDias: null,
       metaConteudos: Number(campForm.metaConteudos) || 5,
-      bibliotecaItemId: livro.id,
+      bibliotecaItemId: vincularLivro ? null : livro.id,
       brand: null,
       brandColor: null,
       color: null,
       value: null,
       currency: 'BRL',
       notes: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: agora,
+      updatedAt: agora,
       deletedAt: null,
       etapas: [],
       contentIds: [],
+      livros: vincularLivro ? [{
+        id: generateUUID(),
+        projetoId,
+        userId: livro.userId,
+        nome: livro.titulo,
+        bibliotecaItemId: livro.id,
+        totalPaginas: livro.totalPaginas && livro.totalPaginas > 0 ? livro.totalPaginas : null,
+        createdAt: agora,
+      }] : [],
       driveUrl: null,
       shareToken: null,
     };
@@ -1122,12 +1139,22 @@ export function BookDetailPage() {
     />
   );
 
+  const metaDeLeitura = metaNoDetalheDoLivro(state.agendaItems, livro, localDateKey(hoje));
+  const projetoDaLeitura = state.agendaItems.find(evento => evento.id === metaDeLeitura?.eventoId)?.projetoId;
+  const avisoDeLeitura = metaDeLeitura && tab !== 'conteudos' ? (
+    <AvisosDeLeitura metas={[metaDeLeitura]} acao={metaDeLeitura.encerrada ? {
+      rotulo: projetoDaLeitura ? 'Abrir projeto' : 'Abrir calendário',
+      onClick: () => navigate(projetoDaLeitura ? `/projetos/${projetoDaLeitura}` : '/calendario'),
+    } : undefined} />
+  ) : null;
+
   if (isMobile) {
     return (
       <>
         <div className="min-h-full bg-[var(--bg-primary)]">
           <BookDetailMobileScreen
             livro={livro}
+            avisoDeLeitura={avisoDeLeitura}
             tab={tab}
             onTabChange={setTab}
             itemTypeLabel={itemTypeLabel}
@@ -1222,6 +1249,7 @@ export function BookDetailPage() {
         />
       }
     >
+      {avisoDeLeitura}
       <div className="hidden pt-2 md:block">
         {/* ════ ABA: INFO ════ */}
         {tab === 'info' && (

@@ -26,13 +26,16 @@ import {
   edicaoPatch,
   getStatusDetail,
   isTabLocked,
+  isWritingStatus,
   normalizeContentStatus,
   planStatusChange,
   recordedPatch,
+  statusWithReviewStage,
   seloDoBloco,
   type ContentDetailTab,
   type ContentPrimaryActionId,
 } from '../../lib/contentPipeline';
+import {isReviewStageEnabled} from '../../../settings/lib/reviewStage';
 import {designProntoPatch} from '../../lib/esteiraDisplay';
 import {ContentDetailHeader} from './ContentDetailHeader';
 import {ContentPipelineStepper} from './ContentPipelineStepper';
@@ -469,7 +472,11 @@ export function ContentDetailShell({
   const pilarEfetivoId = pilarDoConteudo(draft, state.series);
   const pillar = pilarEfetivoId ? state.pilares.find(item => item.id === pilarEfetivoId) || null : null;
   const serie = state.series.find(item => item.id === draft.seriesId) || null;
-  const primaryAction = getPrimaryAction(mergedContent, {block: blockSummary?.block});
+  const reviewStageEnabled = isReviewStageEnabled(state.preferences);
+  const primaryAction = getPrimaryAction(mergedContent, {
+    block: blockSummary?.block,
+    reviewStageEnabled,
+  });
   const postingAlerts = useMemo(
     () =>
       getPostingAlerts({
@@ -518,7 +525,7 @@ export function ContentDetailShell({
 
     try {
       const nextStatus =
-        options?.advanceToReady && draftNow.status === CONTENT_STATUS.ROTEIRO
+        options?.advanceToReady && isWritingStatus(draftNow.status)
           ? CONTENT_STATUS.PRODUCAO
           : updates?.status ?? draftNow.status;
 
@@ -767,6 +774,9 @@ export function ContentDetailShell({
         await persist({status: promoted.status, script: promoted.script});
         return;
       }
+      case 'mark_reviewed':
+        await persist({status: CONTENT_STATUS.REVISADO});
+        return;
       case 'advance_to_recording':
         await persist({}, {advanceToReady: true});
         return;
@@ -799,7 +809,9 @@ export function ContentDetailShell({
 
   const stageLabel: Record<string, string> = {
     IDEIA: 'Ideia',
-    ROTEIRO: 'Roteiro',
+    ROTEIRO: statusWithReviewStage(mergedContent.status, reviewStageEnabled) === CONTENT_STATUS.REVISADO
+      ? CONTENT_STATUS.REVISADO
+      : CONTENT_STATUS.ROTEIRO,
     PRODUCAO: 'Produção',
     EDICAO: 'Edição',
     POSTADO: 'Publicado',

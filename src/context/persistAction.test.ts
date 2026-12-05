@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DEFAULT_EDITORIAL_SETTINGS } from '../features/editorial/lib/editorialSettings.ts';
 import type { AppState } from '../app/providers/appState.ts';
-import type { Content } from '../lib/database.ts';
+import type { Content, ProjetoLivro } from '../lib/database.ts';
 import { persistAction, persistContentRecord, type PersistenceApi } from './persistAction.ts';
 
 function createMockApi(contentsById: Content[] = []) {
@@ -33,6 +33,7 @@ function createMockApi(contentsById: Content[] = []) {
     saveProjetoEtapas: record('saveProjetoEtapas'),
     saveProjetoConteudos: record('saveProjetoConteudos'),
     saveProjetoLivro: record('saveProjetoLivro'),
+    deleteProjetoLivro: record('deleteProjetoLivro'),
     deleteProjetoEtapa: record('deleteProjetoEtapa'),
     deleteProjeto: record('deleteProjeto'),
     savePilar: record('savePilar'),
@@ -76,6 +77,7 @@ function createMockApi(contentsById: Content[] = []) {
     saveTemplate: record('saveTemplate'),
     deleteTemplate: record('deleteTemplate'),
     savePreference: record('savePreference'),
+    deletePreference: record('deletePreference'),
     saveEditorial: record('saveEditorial'),
     saveEditorialVisao: record('saveEditorialVisao'),
     saveGoldenRule: record('saveGoldenRule'),
@@ -424,6 +426,30 @@ async function testTemaClaroEscuroFicaSalvo() {
   assert.deepEqual(calls, [{ name: 'savePreference', args: ['theme', 'dark'] }]);
 }
 
+async function testAlteracoesEmUmLivroDoProjeto() {
+  const { api, calls } = createMockApi();
+  const livro: ProjetoLivro = {
+    id: 'livro-1', projetoId: 'projeto-1', userId: '', nome: 'Duna',
+    bibliotecaItemId: 'biblioteca-1', createdAt: '2026-12-05T00:00:00.000Z',
+    totalPaginas: 600, metaPaginasDia: 30, dataInicio: '2026-12-05', dataFim: '2026-12-24',
+  };
+  const context = { userId: 'user-1', state: createState(), api };
+
+  await persistAction({ ...context, action: { type: 'SAVE_PROJETO_LIVRO', payload: livro, atualizarExistente: false } });
+  await persistAction({ ...context, action: {
+    type: 'SAVE_PROJETO_LIVRO', payload: { ...livro, metaPaginasDia: null }, atualizarExistente: true,
+  } });
+  await persistAction({ ...context, action: {
+    type: 'DELETE_PROJETO_LIVRO', payload: { projetoId: livro.projetoId, livroId: livro.id },
+  } });
+
+  assert.deepEqual(calls, [
+    { name: 'saveProjetoLivro', args: [{ ...livro, userId: 'user-1' }, false] },
+    { name: 'saveProjetoLivro', args: [{ ...livro, userId: 'user-1', metaPaginasDia: null }, true] },
+    { name: 'deleteProjetoLivro', args: [livro.projetoId, livro.id] },
+  ]);
+}
+
 const tests: Array<[string, () => Promise<void>]> = [
   ['persistContentRecord saves content and platforms together', testPersistContentRecordUsesContentAndPlatforms],
   ['persistAction promotes an idea with a stable canonical content id', testPersistActionPromoteIdeaUsesStableCanonicalContentId],
@@ -433,6 +459,7 @@ const tests: Array<[string, () => Promise<void>]> = [
   ['persistAction persists looks and cenarios through the unified adapter', testPersistActionWritesLooksAndCenarios],
   ['tema de roteiro persiste sem virar série', testTemaPersisteForaDaSerie],
   ['modo claro/escuro fica salvo nas preferências', testTemaClaroEscuroFicaSalvo],
+  ['plano de leitura persiste por livro e desvincula pelo projeto', testAlteracoesEmUmLivroDoProjeto],
 ];
 
 for (const [name, fn] of tests) {

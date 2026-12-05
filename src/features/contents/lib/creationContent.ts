@@ -9,6 +9,7 @@ import {
   normalizeContentStatus,
   PRODUCTION_TAGS,
   statusRank,
+  statusWithReviewStage,
   withProductionTag,
 } from './contentPipeline.ts';
 import {livroIdsEfetivos} from '../../../lib/livroIds.ts';
@@ -25,6 +26,7 @@ export const CREATION_TABS = [
   'Todos',
   'Ideias',
   'Roteiros',
+  'Revisados',
   'Produção',
   'Edição',
   'Publicados',
@@ -38,6 +40,7 @@ export type CreationViewMode = 'grid' | 'list' | 'kanban';
 
 export interface CreationFilters {
   tab: CreationTab;
+  reviewStageEnabled?: boolean;
   search?: string;
   pilarId?: string;
   seriesId?: string;
@@ -331,6 +334,7 @@ export function isArchivedCreation(
 export function filterContentsByCreationTab(
   contents: readonly Content[],
   tab: CreationTab,
+  reviewStageEnabled = false,
 ): Content[] {
   return contents.filter(content => {
     if (tab === 'Lixeira') return content.deletedAt != null;
@@ -338,7 +342,7 @@ export function filterContentsByCreationTab(
     if (tab === 'Arquivados') return content.archivedAt != null;
     if (content.archivedAt != null) return false;
 
-    const status = normalizeContentStatus(content.status);
+    const status = statusWithReviewStage(content.status, reviewStageEnabled);
     const posted = status === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
 
     switch (tab) {
@@ -346,6 +350,8 @@ export function filterContentsByCreationTab(
         return !posted && status === CONTENT_STATUS.IDEIA;
       case 'Roteiros':
         return !posted && status === CONTENT_STATUS.ROTEIRO;
+      case 'Revisados':
+        return !posted && status === CONTENT_STATUS.REVISADO;
       case 'Produção':
         return !posted && status === CONTENT_STATUS.PRODUCAO;
       case 'Edição':
@@ -365,7 +371,7 @@ export function filterCreationContents(
 ): Content[] {
   const normalizedSearch = filters.search?.trim().toLocaleLowerCase('pt-BR') ?? '';
 
-  return filterContentsByCreationTab(contents, filters.tab)
+  return filterContentsByCreationTab(contents, filters.tab, filters.reviewStageEnabled)
     .filter(content => !filters.pilarId || content.pilarId === filters.pilarId)
     .filter(content => contentPassaFiltroSerie(
       content.seriesId,
@@ -439,14 +445,16 @@ export function paginateCreationContents(
 
 export function getCreationTabCounts(
   contents: readonly Content[],
+  reviewStageEnabled = false,
 ): Record<CreationTab, number> {
   return CREATION_TABS.reduce<Record<CreationTab, number>>((counts, tab) => {
-    counts[tab] = filterContentsByCreationTab(contents, tab).length;
+    counts[tab] = filterContentsByCreationTab(contents, tab, reviewStageEnabled).length;
     return counts;
   }, {
     Todos: 0,
     Ideias: 0,
     Roteiros: 0,
+    Revisados: 0,
     Produção: 0,
     Edição: 0,
     Publicados: 0,

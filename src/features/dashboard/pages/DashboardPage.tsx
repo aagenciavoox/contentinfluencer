@@ -17,6 +17,8 @@ import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { buildDetailBackState } from '../../../lib/navigation/detailBack';
 import { createIdeaContent, createScriptWithPublications } from '../../contents/lib/creationContent';
 import { pilarEscolhidoDaBiblioteca } from '../../library/lib/pilarDeItemDaBiblioteca';
+import { metasAtivasDeLeitura } from '../../library/lib/metasLeitura';
+import { AvisosDeLeitura } from '../../library/components/AvisosDeLeitura';
 import { ScriptComposer } from '../../creation/components/ScriptComposer';
 import { aplicarEscolhasDaSerie } from '../../editorial/lib/escolhasSerie';
 import { getGentleExperienceSettings } from '../../settings/lib/gentleExperience';
@@ -154,6 +156,12 @@ export function DashboardPage() {
   const agendaToday = useMemo(
     () => moduleFlags.calendar ? getTodayAgenda(state.agendaItems, todayKey) : [],
     [state.agendaItems, todayKey, moduleFlags.calendar],
+  );
+  const metasLeituraHoje = useMemo(
+    () => moduleFlags.library && library.ready && agenda.ready
+      ? metasAtivasDeLeitura(agendaToday, state.bibliotecaItems, todayKey)
+      : [],
+    [moduleFlags.library, library.ready, agenda.ready, agendaToday, state.bibliotecaItems, todayKey],
   );
   const in7days = format(addDays(today, 7), 'yyyy-MM-dd');
   const urgentProjects = moduleFlags.projects && projects.ready && gentleExperience.realDeadlineHighlights
@@ -419,6 +427,12 @@ export function DashboardPage() {
       quickCaptureInputRef={quickCaptureInputRef}
     />
   );
+  const avisosLeitura = (
+    <AvisosDeLeitura
+      metas={metasLeituraHoje}
+      onAbrirLivro={livroId => navigate(`/biblioteca/${livroId}`, detailBackState)}
+    />
+  );
 
   const pause = gentleExperience.pauseMode ? (
     <Surface variant="outlined" padding="md" className="stack-sm">
@@ -440,6 +454,7 @@ export function DashboardPage() {
           onOpenProfile={() => navigate('/configuracoes/perfil')}
           onOpenSearch={() => chrome?.openSearch()}
         >
+          {avisosLeitura}
           {home}
         </DashboardMobileScreen>
         {scriptComposer}
@@ -488,6 +503,7 @@ export function DashboardPage() {
       }
     >
       {pause}
+      {avisosLeitura}
       {home}
       {scriptComposer}
     </PageLayout>

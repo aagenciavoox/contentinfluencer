@@ -10,6 +10,10 @@ export type SituacaoPublicacao =
   | 'nao_publicada'
   | 'removida';
 
+type PublicacaoComStatus = { status?: PublicacaoStatus | null };
+
+export type PublicacaoDoCiclo = PublicacaoComStatus & Parameters<typeof cicloDaPublicacao>[0];
+
 /** Lê o banco: agendada vira prevista. Valor desconhecido vira prevista. */
 export function normalizePublicacaoStatus(value: unknown): SituacaoPublicacao {
   if (value === 'publicada' || value === 'nao_publicada' || value === 'removida' || value === 'programada' || value === 'prevista') {
@@ -21,14 +25,14 @@ export function normalizePublicacaoStatus(value: unknown): SituacaoPublicacao {
 
 /** Contas ativas do ciclo: previstas, programadas ou publicadas. */
 export function publicacaoAtiva(
-  publicacao: Pick<ContentPlataforma, 'status'>,
+  publicacao: PublicacaoComStatus,
 ): boolean {
   const status = normalizePublicacaoStatus(publicacao.status);
   return status === 'prevista' || status === 'programada' || status === 'publicada';
 }
 
 export function publicacaoPublicada(
-  publicacao: Pick<ContentPlataforma, 'status'>,
+  publicacao: PublicacaoComStatus,
 ): boolean {
   return normalizePublicacaoStatus(publicacao.status) === 'publicada';
 }
@@ -42,9 +46,7 @@ export type ProgressoPublicacao = {
 };
 
 /** Contas ativas do ciclo mais recente (o repost abre um ciclo novo). */
-function ativasDoCicloAtual<P extends Pick<ContentPlataforma, 'status' | 'publicationKind' | 'ciclo'>>(
-  publicacoes: readonly P[],
-): P[] {
+function ativasDoCicloAtual(publicacoes: readonly PublicacaoDoCiclo[]): PublicacaoDoCiclo[] {
   let cicloAtual = 1;
   for (const item of publicacoes) {
     if (!publicacaoAtiva(item)) continue;
@@ -61,7 +63,7 @@ function ativasDoCicloAtual<P extends Pick<ContentPlataforma, 'status' | 'public
  * Ciclo sem contas ativas não fecha sozinho. Ciclo 1 legado = publicationKind !== repost.
  */
 export function progressoPublicacao(
-  publicacoes: readonly Pick<ContentPlataforma, 'status' | 'publicationKind' | 'ciclo'>[],
+  publicacoes: readonly PublicacaoDoCiclo[],
 ): ProgressoPublicacao {
   const ativas = ativasDoCicloAtual(publicacoes);
   const publicadas = ativas.filter(publicacaoPublicada).length;

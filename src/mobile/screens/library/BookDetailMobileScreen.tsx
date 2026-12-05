@@ -55,6 +55,7 @@ export interface BookInfoLocal {
 
 interface BookDetailMobileScreenProps {
   livro: BibliotecaItem;
+  avisoDeLeitura?: ReactNode;
   tab: BookDetailTab;
   onTabChange: (tab: BookDetailTab) => void;
   itemTypeLabel: string;
@@ -91,6 +92,7 @@ interface BookDetailMobileScreenProps {
 
 export function BookDetailMobileScreen({
   livro,
+  avisoDeLeitura,
   tab,
   onTabChange,
   itemTypeLabel,
@@ -227,6 +229,8 @@ export function BookDetailMobileScreen({
 
         <MoreMenu align="right" label="Opções da obra" items={bookMenuItems} />
       </header>
+
+      {avisoDeLeitura}
 
       {tab !== 'anotacoes' ? (
         <div className="flex items-center">

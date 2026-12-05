@@ -229,7 +229,8 @@ export function LibraryPage() {
 
   // Filtros, busca, ordem e página moram no endereço: voltar de uma obra devolve a mesma grade.
   const filtroTipo = tipoDaUrl(searchParams.get('tipo'));
-  const filtroFase: StatusFase | 'Todos' = faseDaUrl(searchParams.get('status')) ?? 'Todos';
+  const statusNaUrl = searchParams.get('status');
+  const filtroFase = statusNaUrl === null ? 'andamento' : faseDaUrl(statusNaUrl) ?? 'Todos';
   const filtroGenero = searchParams.get('genero') || 'Todos';
   const filtroCapa = capaDaUrl(searchParams.get('capa'));
   const searchTerm = searchParams.get('q') ?? '';
@@ -252,7 +253,7 @@ export function LibraryPage() {
   }, [setSearchParams]);
 
   const setFiltroTipo = (value: BibliotecaTipo | 'Todos') => updateParams({ tipo: value === 'Todos' ? null : value });
-  const setFiltroFase = (value: StatusFase | 'Todos') => updateParams({ status: value === 'Todos' ? null : faseParaUrl(value) });
+  const setFiltroFase = (value: StatusFase | 'Todos') => updateParams({ status: value === 'Todos' ? 'todos' : faseParaUrl(value) });
   const setFiltroGenero = (value: string) => updateParams({ genero: value === 'Todos' ? null : value });
   const setFiltroCapa = (value: BibliotecaCapaFilter) => updateParams({ capa: value === 'Todos' ? null : value });
   const setSearchTerm = (value: string) => updateParams({ q: value || null });
@@ -563,6 +564,8 @@ export function LibraryPage() {
 
   const filtrosAtivos = filtroTipo !== 'Todos' || filtroFase !== 'Todos' || filtroGenero !== 'Todos'
     || filtroCapa !== 'Todos' || searchTerm.trim() !== '';
+  const bibliotecaVazia = contagem ? contagem.obras === 0 : !filtrosAtivos && libraryTotal === 0;
+  const emptyCopy = bibliotecaVazia ? EMPTY.biblioteca : EMPTY.bibliotecaSemResultado;
   const contagemTexto = libraryQueryStatus !== 'ready'
     ? null
     : filtrosAtivos && contagem
@@ -708,10 +711,8 @@ export function LibraryPage() {
         skeletonCount={12}
         skeletonVariant="card"
         emptyIcon={<BookOpen className="h-8 w-8" />}
-        emptyTitle={libraryTotal === 0 ? EMPTY.biblioteca.title : EMPTY.bibliotecaSemResultado.title}
-        emptyDescription={
-          libraryTotal === 0 ? EMPTY.biblioteca.description : EMPTY.bibliotecaSemResultado.description
-        }
+        emptyTitle={emptyCopy.title}
+        emptyDescription={emptyCopy.description}
         errorMessage={libraryError}
         onRetry={() => void reloadLibrary()}
       >

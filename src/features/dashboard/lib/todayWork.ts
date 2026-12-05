@@ -1,6 +1,6 @@
 import type { Content, RecordingBlock } from '../../../lib/database.ts';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute.ts';
-import { CONTENT_STATUS, getDisplayStatus, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
+import { CONTENT_STATUS, getDisplayStatus, isWritingStatus, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { isActiveCreation, isPostedContent } from '../../contents/lib/contentWorkflow.ts';
 import { isBlockContentComplete } from '../../recording/lib/recordingWorkflow.ts';
 
@@ -19,7 +19,7 @@ export function getTodayWork(contents: Content[], blocks: RecordingBlock[], reco
   const inBlocks = new Set(recordingEnabled ? blocks.flatMap(block => block.contents.map(item => item.contentId)) : []);
   const writing = active.filter(content => {
     const status = normalizeContentStatus(content.status);
-    return status === CONTENT_STATUS.ROTEIRO
+    return isWritingStatus(status)
       || (status === CONTENT_STATUS.PRODUCAO && !inBlocks.has(content.id))
       || (status === CONTENT_STATUS.EDICAO && !content.edicaoConcluidaEm);
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];

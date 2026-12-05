@@ -12,6 +12,7 @@ interface OverlayHeaderProps {
   onClose?: () => void;
   /** Quando fornecido, substitui o conteúdo padrão de título e subtítulo. */
   children?: ReactNode;
+  rowAlign?: 'start' | 'center';
   className?: string;
 }
 
@@ -21,6 +22,7 @@ export function OverlayHeader({
   subtitle,
   onClose,
   children,
+  rowAlign = 'start',
   className,
 }: OverlayHeaderProps) {
   return (
@@ -30,7 +32,7 @@ export function OverlayHeader({
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-4">
+      <div className={cn('flex justify-between gap-4', rowAlign === 'center' ? 'items-center' : 'items-start')}>
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           {children ?? (
             <>

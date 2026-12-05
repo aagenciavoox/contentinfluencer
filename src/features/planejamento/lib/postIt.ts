@@ -1,7 +1,7 @@
 import type {Content, FuncaoEditorial, FuncaoPadraoSerie, RedeSocial} from '../../../lib/database.ts';
 import {mesmasRedes, normalizarRedesPostIt} from './redesPostIt.ts';
 import {generateUUID} from '../../../utils/uuid.ts';
-import {CONTENT_STATUS, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
+import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
 import {comModoDaEscolha} from '../../contents/lib/creationContent.ts';
 import {createContentDraft} from '../../contents/lib/createContentDraft.ts';
 import {type ContaRef, type RedeDoFiltro} from '../../contas/lib/contas.ts';
@@ -94,7 +94,7 @@ export function canPullContent(content: Content): boolean {
   if (content.deletedAt || content.archivedAt || content.postedAt) return false;
   const status = normalizeContentStatus(content.status);
   return status === CONTENT_STATUS.IDEIA
-    || status === CONTENT_STATUS.ROTEIRO
+    || isWritingStatus(status)
     || status === CONTENT_STATUS.PRODUCAO
     || status === CONTENT_STATUS.EDICAO;
 }
@@ -311,7 +311,7 @@ export function postItTransformOptions(
   if (!postIt.contentId || !content) return {ideia: true, roteiro: true};
   const status = normalizeContentStatus(content.status);
   if (status === CONTENT_STATUS.IDEIA) return {ideia: true, roteiro: true};
-  if (status === CONTENT_STATUS.ROTEIRO) return {ideia: false, roteiro: true};
+  if (isWritingStatus(status)) return {ideia: false, roteiro: true};
   return {ideia: false, roteiro: false};
 }
 
@@ -428,7 +428,7 @@ export function postItKind(
   if (status === CONTENT_STATUS.POSTADO || content.postedAt) return 'postado';
   if (status === CONTENT_STATUS.EDICAO) return 'edicao';
   if (status === CONTENT_STATUS.PRODUCAO) return 'producao';
-  if (status === CONTENT_STATUS.ROTEIRO) return 'roteiro';
+  if (isWritingStatus(status)) return 'roteiro';
   if (status === CONTENT_STATUS.IDEIA) return 'ideia';
   return 'vazio';
 }

@@ -5,6 +5,7 @@ import {contentReadableBody, isCarouselContent} from './carouselSlides.ts';
 export const CONTENT_STATUS = {
   IDEIA: 'Ideia',
   ROTEIRO: 'Roteiro',
+  REVISADO: 'Revisado',
   PRODUCAO: 'Produção',
   EDICAO: 'Edição',
   /** A chave ficou com o nome antigo; o valor gravado passou a ser "Publicado". */
@@ -37,9 +38,19 @@ export function normalizeContentStatus(status: string): string {
   return LEGACY_STATUS_TO_CANONICAL[status] ?? status;
 }
 
+export function isWritingStatus(status: string): boolean {
+  return status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO;
+}
+
+export function statusWithReviewStage(status: string, reviewStageEnabled: boolean): string {
+  const canonical = normalizeContentStatus(status);
+  return !reviewStageEnabled && canonical === CONTENT_STATUS.REVISADO ? CONTENT_STATUS.ROTEIRO : canonical;
+}
+
 export const STATUS_ORDER = [
   CONTENT_STATUS.IDEIA,
   CONTENT_STATUS.ROTEIRO,
+  CONTENT_STATUS.REVISADO,
   CONTENT_STATUS.PRODUCAO,
   CONTENT_STATUS.EDICAO,
   CONTENT_STATUS.POSTADO,
@@ -66,6 +77,7 @@ export type ContentDetailTab = 'roteiro' | 'gravacao' | 'publicacao';
 
 export type ContentPrimaryActionId =
   | 'promote_to_script'
+  | 'mark_reviewed'
   | 'advance_to_recording'
   | 'add_to_block'
   | 'go_to_execution'
@@ -97,6 +109,7 @@ export interface PostingAlert {
 
 export type StageOptions = {
   block?: RecordingBlock | null;
+  reviewStageEnabled?: boolean;
 };
 
 export function normalizeContentDetailTab(tab: string | null): ContentDetailTab {
@@ -110,8 +123,8 @@ export function getInitialTabForContext(tab: string | null): ContentDetailTab {
 }
 
 /** Dá para pular ou voltar etapas: todas ficam disponíveis, em qualquer tela. */
-export function getAllowedStatuses(_current: string): string[] {
-  return [...STATUS_ORDER];
+export function getAllowedStatuses(_current: string, reviewStageEnabled = false): string[] {
+  return STATUS_ORDER.filter(status => status !== CONTENT_STATUS.REVISADO || reviewStageEnabled);
 }
 
 export type OpcaoDeEtapa = {
@@ -124,13 +137,12 @@ export type OpcaoDeEtapa = {
 };
 
 /** Todas as etapas, na ordem do processo, com a atual marcada. */
-export function getStatusOptions(current: string): OpcaoDeEtapa[] {
-  const canonical = normalizeContentStatus(current);
-  const allowed = new Set(getAllowedStatuses(current));
-  return STATUS_ORDER.map(status => ({
+export function getStatusOptions(current: string, reviewStageEnabled = false): OpcaoDeEtapa[] {
+  const canonical = statusWithReviewStage(current, reviewStageEnabled);
+  return getAllowedStatuses(current, reviewStageEnabled).map(status => ({
     status,
     atual: status === canonical,
-    disponivel: allowed.has(status),
+    disponivel: true,
     motivo: null,
   }));
 }
@@ -291,7 +303,6 @@ export function getContentStage(content: Content, _options: StageOptions = {}): 
 
   if (status === CONTENT_STATUS.POSTADO || content.postedAt) return ContentStage.POSTADO;
   if (status === CONTENT_STATUS.IDEIA) return ContentStage.IDEIA;
-  if (status === CONTENT_STATUS.ROTEIRO) return ContentStage.ROTEIRO;
   if (status === CONTENT_STATUS.PRODUCAO) return ContentStage.PRODUCAO;
   if (status === CONTENT_STATUS.EDICAO) return ContentStage.EDICAO;
   return ContentStage.ROTEIRO;
@@ -492,6 +503,16 @@ export function getPrimaryAction(content: Content, options: StageOptions = {}): 
         targetTab: 'roteiro',
       };
     case ContentStage.ROTEIRO:
+      if (options.reviewStageEnabled && content.status === CONTENT_STATUS.ROTEIRO) {
+        const canReview = canAdvanceToRecording(content);
+        return {
+          id: 'mark_reviewed',
+          label: 'Marcar como revisado',
+          targetTab: 'roteiro',
+          disabled: !canReview,
+          reason: canReview ? undefined : 'Adicione um título e escreva o conteúdo para continuar.',
+        };
+      }
       if (isCarouselContent(content)) {
         return {
           id: 'advance_to_recording',

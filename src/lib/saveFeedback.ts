@@ -197,6 +197,8 @@ const ACAO_POR_TIPO: Record<string, string> = {
   PROMOTE_IDEA: 'transformar a ideia em roteiro',
   CONVERT_POST_IT: 'transformar o post-it',
   SET_CONTENT_STATUS: 'mudar a etapa',
+  SAVE_PROJETO_LIVRO: 'salvar a leitura do projeto',
+  DELETE_PROJETO_LIVRO: 'desvincular o livro do projeto',
   MOVER_EPISODIOS: 'mover os episódios',
   MOVER_CONTEUDOS_CLUBE: 'mover os conteúdos do clube',
   REORDENAR_CLUBE: 'salvar a nova ordem',

@@ -339,7 +339,8 @@ export function ProjectsPage() {
               const eventosDoProjeto = state.agendaItems.filter(a => a.projetoId === projeto.id);
               const eventoCount = eventosDoProjeto.length;
               const entrega = entregaDoProjeto(projeto, eventosDoProjeto, hojeKey);
-              const coverUrl = state.bibliotecaItems.find(item => item.id === projeto.bibliotecaItemId)?.capaUrl;
+              const livroId = projeto.bibliotecaItemId ?? projeto.livros?.[0]?.bibliotecaItemId;
+              const coverUrl = state.bibliotecaItems.find(item => item.id === livroId)?.capaUrl;
               return (
                 <Surface
                   key={projeto.id}

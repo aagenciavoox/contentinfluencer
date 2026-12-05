@@ -1,7 +1,7 @@
 import type { Content, RecordingBlock, RecordingBlockContent } from '../../../lib/database.ts';
 import { isCarouselContent } from '../../contents/lib/carouselSlides.ts';
 import { isContentBodyLoaded } from '../../contents/lib/contentBody.ts';
-import { CONTENT_STATUS, canAdvanceToRecording, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
+import { CONTENT_STATUS, canAdvanceToRecording, isWritingStatus, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { isActiveCreation } from '../../contents/lib/contentWorkflow.ts';
 import { applyStatusChange } from '../../contents/lib/creationContent.ts';
 import { normalizeRecordingTags } from './recordingWorkflow.ts';
@@ -36,7 +36,7 @@ export function motivoForaDoBloco(content: Content, blocks: readonly RecordingBl
   if (blocoDoConteudo(content.id, blocks)) return 'ja-em-bloco';
   const status = normalizeContentStatus(content.status);
   if (status === CONTENT_STATUS.PRODUCAO) return null;
-  if (status !== CONTENT_STATUS.ROTEIRO) return 'etapa';
+  if (!isWritingStatus(status)) return 'etapa';
   if (isContentBodyLoaded(content) && !canAdvanceToRecording(content)) return 'sem-texto';
   return null;
 }
@@ -47,7 +47,7 @@ export function entraNoBloco(content: Content, blocks: readonly RecordingBlock[]
 
 /** Roteiro com texto sobe para Produção ao entrar no bloco ("pronto para gravar"). O resto fica igual. */
 export function prontoParaGravar(content: Content, now = new Date().toISOString()): Content {
-  if (normalizeContentStatus(content.status) !== CONTENT_STATUS.ROTEIRO) return content;
+  if (!isWritingStatus(content.status)) return content;
   if (!canAdvanceToRecording(content)) return content;
   return applyStatusChange(content, CONTENT_STATUS.PRODUCAO, now);
 }

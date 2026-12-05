@@ -1,13 +1,14 @@
 import type { Content } from '../../../lib/database';
 import type { MoreMenuItem } from '../../../components/ui/MoreMenu';
 import {
-  CREATION_KANBAN_TABS,
   creationTabForContent,
+  getCreationKanbanTabs,
   isIdeaContent,
   type CreationKanbanTab,
 } from '../lib/creationItemPresentation';
 
 export interface CreationItemActionHandlers {
+  reviewStageEnabled?: boolean;
   onPromote: (content: Content) => void;
   onArchive: (content: Content) => void;
   onRestore: (content: Content) => void;
@@ -23,7 +24,7 @@ export function buildCreationItemMenuItems(
 ): MoreMenuItem[] {
   const deleted = Boolean(content.deletedAt);
   const archived = Boolean(content.archivedAt);
-  const currentTab = creationTabForContent(content);
+  const currentTab = creationTabForContent(content, handlers.reviewStageEnabled);
   const includeMove = Boolean(options?.includeMoveActions && handlers.onMoveToTab);
 
   if (deleted) {
@@ -67,7 +68,7 @@ export function buildCreationItemMenuItems(
   }
 
   if (includeMove && handlers.onMoveToTab) {
-    CREATION_KANBAN_TABS.filter(tab => tab !== currentTab).forEach(tab => {
+    getCreationKanbanTabs(handlers.reviewStageEnabled).filter(tab => tab !== currentTab).forEach(tab => {
       items.push({
         id: `move-${tab}`,
         label: `Mover para ${tab}`,

@@ -21,6 +21,8 @@ function historyRank(status: string) {
 
 export function HistorySection({content, compact = false}: HistorySectionProps) {
   const rank = historyRank(content.status);
+  const reachedProduction = rank >= statusRank(CONTENT_STATUS.PRODUCAO);
+  const reachedPublication = rank >= statusRank(CONTENT_STATUS.POSTADO);
   const displayStatus = getDisplayStatus(content);
   const isScheduled = displayStatus === 'Programado';
 
@@ -36,14 +38,14 @@ export function HistorySection({content, compact = false}: HistorySectionProps) 
       id: 'script',
       label: 'Roteiro',
       date: formatDateTime(content.createdAt),
-      reached: rank >= 1,
+      reached: rank >= statusRank(CONTENT_STATUS.ROTEIRO),
       icon: <FileText className="h-3.5 w-3.5" />,
     },
     {
       id: 'production',
       label: 'Produção',
-      date: rank >= 2 ? formatDateTime(content.updatedAt) : null,
-      reached: rank >= 2,
+      date: reachedProduction ? formatDateTime(content.updatedAt) : null,
+      reached: reachedProduction,
       icon: <Clapperboard className="h-3.5 w-3.5" />,
     },
     {
@@ -57,7 +59,7 @@ export function HistorySection({content, compact = false}: HistorySectionProps) 
       id: 'edited',
       label: content.edicaoDispensada ? 'Edição dispensada' : 'Edição concluída',
       date: formatDateTime(content.edicaoConcluidaEm ?? null),
-      reached: Boolean(content.edicaoConcluidaEm) || rank >= 4,
+      reached: Boolean(content.edicaoConcluidaEm) || reachedPublication,
       icon: <Scissors className="h-3.5 w-3.5" />,
     },
     {
@@ -71,7 +73,7 @@ export function HistorySection({content, compact = false}: HistorySectionProps) 
       id: 'posted',
       label: 'Publicado',
       date: formatDateTime(content.postedAt ?? null),
-      reached: rank >= 4,
+      reached: reachedPublication,
       icon: <Send className="h-3.5 w-3.5" />,
     },
   ];

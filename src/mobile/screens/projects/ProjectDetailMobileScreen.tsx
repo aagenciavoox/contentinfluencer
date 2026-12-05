@@ -25,6 +25,7 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { FuncaoDoRoteiro } from '../../../features/projects/components/FuncaoDoRoteiro';
 import { ProjetoCorPicker } from '../../../features/projects/components/ProjetoCorPicker';
 import { ProjetoEventoFields } from '../../../features/projects/components/ProjetoEventoFields';
+import { ProjetoLivrosSection } from '../../../features/projects/components/ProjetoLivrosSection';
 import { ProjectMonthCalendar } from '../../../features/projects/components/ProjectMonthCalendar';
 import {
   avisoDiasInvalido,
@@ -40,7 +41,7 @@ import { PROJECT_STATUS_LABEL } from '../../../features/projects/pages/ProjectsP
 import { MobileListCard } from '../../components/MobileListCard';
 import { MobileSegmentTabs } from '../../components/MobileSegmentTabs';
 
-type ProjectDetailTab = 'eventos' | 'conteudos';
+type ProjectDetailTab = 'eventos' | 'conteudos' | 'livros';
 
 function localTodayKey() {
   const now = new Date();
@@ -137,6 +138,7 @@ export function ProjectDetailMobileScreen({
     : <ValorVazio />;
 
   const tabAction = (() => {
+    if (activeTab === 'livros') return null;
     if (activeTab === 'eventos') {
       return (
         <AppButton variant="primary" fullWidth onClick={() => onCreateEvent(localTodayKey())} leftIcon={<Plus className="h-4 w-4" />}>
@@ -220,14 +222,15 @@ export function ProjectDetailMobileScreen({
         ) : null}
       </section>
 
-      <MobileSegmentTabs
+      <MobileSegmentTabs<ProjectDetailTab>
         rounded="tight"
         tabs={[
           { value: 'eventos', label: 'Eventos', count: agendaItems.length },
           { value: 'conteudos', label: 'Roteiros', count: projetoContents.length },
+          { value: 'livros', label: 'Livros', count: projeto.livros?.length ?? 0 },
         ]}
         value={activeTab}
-        onChange={value => setActiveTab(value as ProjectDetailTab)}
+        onChange={setActiveTab}
       />
 
       {activeTab === 'eventos' && (
@@ -292,6 +295,8 @@ export function ProjectDetailMobileScreen({
           )}
         </section>
       )}
+
+      {activeTab === 'livros' && <ProjetoLivrosSection key={projeto.id} projeto={projeto} />}
 
       <BottomSheetModal open={isEditing} onClose={onCancelEdit} desktopMaxW="max-w-xl" zIndex="z-[110]" ariaLabel="Editar projeto">
         <OverlayHeader title="Editar projeto" onClose={onCancelEdit} />

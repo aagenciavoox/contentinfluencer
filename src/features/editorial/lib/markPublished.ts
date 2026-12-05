@@ -5,7 +5,7 @@ import { congelarRedeReferencia } from './escolhasSerie.ts';
 import { funcaoHerdavelDaSerie } from './funcoes.ts';
 import { resolverFuncaoHerdada, type SerieHeranca } from './herancaSerie.ts';
 import { parsePostCode } from './postCode.ts';
-import { progressoPublicacao } from './publicacaoSituacao.ts';
+import { progressoPublicacao, type PublicacaoDoCiclo } from './publicacaoSituacao.ts';
 
 export type { PublicacaoStatus };
 
@@ -31,10 +31,8 @@ type ConteudoPublicavel = {
   legendaBase?: string | null;
 };
 
-type PublicacaoPublicavel = {
+type PublicacaoPublicavel = PublicacaoDoCiclo & {
   id: string;
-  status?: PublicacaoStatus | null;
-  publicationKind?: 'post' | 'repost' | null;
   realizadaManualEm?: string | null;
   realizadaApiEm?: string | null;
   postCodigo?: string | null;

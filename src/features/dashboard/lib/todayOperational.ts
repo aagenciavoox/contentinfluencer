@@ -5,6 +5,7 @@ import {
   CONTENT_STATUS,
   getDisplayStatus,
   isReadyToPublish,
+  isWritingStatus,
   normalizeContentStatus,
 } from '../../contents/lib/contentPipeline.ts';
 import { isActiveCreation, isPostedContent } from '../../contents/lib/contentWorkflow.ts';
@@ -170,7 +171,7 @@ function resolveStageForContent(
   recordingEnabled: boolean,
 ): EditorialFocusStage | null {
   const status = normalizeContentStatus(content.status);
-  if (status === CONTENT_STATUS.ROTEIRO) return 'roteiro';
+  if (isWritingStatus(status)) return 'roteiro';
   if (status === CONTENT_STATUS.PRODUCAO) return recordingEnabled ? 'gravacao' : 'roteiro';
   if (status === CONTENT_STATUS.EDICAO && !content.edicaoConcluidaEm) return 'edicao';
   return null;
@@ -355,7 +356,7 @@ function resolvePublicationStatusChip({
     };
   }
   const display = getDisplayStatus(content);
-  if (display === 'Roteiro' || normalizeContentStatus(content.status) === CONTENT_STATUS.ROTEIRO) {
+  if (isWritingStatus(display) || isWritingStatus(content.status)) {
     return {
       status: 'Roteiro',
       statusLabel: 'Em roteiro',

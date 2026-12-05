@@ -1,98 +1,116 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Settings2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, Columns3, LayoutGrid, List } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { AppButton } from '../../../components/ui/AppButton';
+import { FilterChips } from '../../../components/ui/FilterChips';
 import { Text } from '../../../components/ui/Text';
-import { cn } from '../../../lib/utils';
-import {
-  CREATION_SORT_OPTIONS,
-  type CreationSortValue,
-} from '../lib/creationFilterOptions';
+import { FLOATING_MENU_HIDDEN_STYLE, FLOATING_MENU_Z_INDEX, useAnchoredPosition } from '../../../components/ui/anchoredPosition';
+import type { CreationSort, CreationViewMode } from '../../contents/lib/creationContent';
+import { CREATION_SORT_OPTIONS, CREATION_VIEW_MODE_LABELS, CREATION_VIEW_MODE_VALUES } from '../lib/creationFilterOptions';
+
+const VIEW_ICONS = { grid: LayoutGrid, list: List, kanban: Columns3 };
+const VIEW_OPTIONS = CREATION_VIEW_MODE_VALUES.map(id => ({ id, label: CREATION_VIEW_MODE_LABELS[id] }));
+const SORT_OPTIONS = CREATION_SORT_OPTIONS.map(({ value, label }) => ({ id: value, label }));
 
 interface CreationDisplayMenuProps {
-  sort: CreationSortValue;
-  onSortChange: (value: CreationSortValue) => void;
-  className?: string;
+  viewMode: CreationViewMode;
+  onViewModeChange: (value: CreationViewMode) => void;
+  sort: CreationSort;
+  onSortChange: (value: CreationSort) => void;
 }
 
-/** Groups existing display controls (sort). Density/visible props omitted — not in product. */
-export function CreationDisplayMenu({
-  sort,
-  onSortChange,
-  className,
-}: CreationDisplayMenuProps) {
+export function CreationDisplayMenu({ viewMode, onViewModeChange, sort, onSortChange }: CreationDisplayMenuProps) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const menuId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const position = useAnchoredPosition(open, triggerRef, panelRef, { align: 'end', matchWidth: false });
+  const hasPosition = Boolean(position);
+  const ViewIcon = VIEW_ICONS[viewMode];
+
+  const closeWithFocus = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    if (open && hasPosition) panelRef.current?.focus({ preventScroll: true });
+  }, [open, hasPosition]);
 
   useEffect(() => {
     if (!open) return;
-
-    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node | null;
-      if (target && rootRef.current?.contains(target)) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && (triggerRef.current?.contains(target) || panelRef.current?.contains(target))) return;
       setOpen(false);
     };
-
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') closeWithFocus();
     };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, closeWithFocus]);
 
   return (
-    <div ref={rootRef} className={cn('relative', className)}>
+    <>
       <AppButton
+        ref={triggerRef}
         variant="secondary"
         size="sm"
-        leftIcon={<Settings2 className="h-3.5 w-3.5" />}
+        leftIcon={<ViewIcon className="h-4 w-4" />}
         rightIcon={<ChevronDown className="h-3.5 w-3.5" />}
-        aria-haspopup="menu"
+        aria-label={`Visualização: ${CREATION_VIEW_MODE_LABELS[viewMode]}`}
+        aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
+        aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(previous => !previous)}
       >
-        Exibição
+        {CREATION_VIEW_MODE_LABELS[viewMode]}
       </AppButton>
 
-      {open ? (
+      {open ? createPortal(
         <div
-          id={menuId}
-          role="menu"
-          className="absolute right-0 top-full z-20 mt-1 min-w-[200px] rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] py-1 shadow-[var(--shadow-dropdown)]"
+          ref={panelRef}
+          id={panelId}
+          role="dialog"
+          aria-label="Visualização e ordenação"
+          tabIndex={-1}
+          style={position?.style ?? FLOATING_MENU_HIDDEN_STYLE}
+          className={`fixed ${FLOATING_MENU_Z_INDEX} stack-md w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-dropdown)] focus:outline-none`}
         >
-          <Text variant="label" as="p" className="px-3 py-1.5">
-            Ordenar
-          </Text>
-          {CREATION_SORT_OPTIONS.map(option => (
-            <button
-              key={option.value}
-              type="button"
-              role="menuitemradio"
-              aria-checked={sort === option.value}
-              className={cn(
-                'flex w-full px-3 py-2 text-left hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-                sort === option.value
-                  ? 't-body-strong text-[var(--text-primary)]'
-                  : 't-body text-[var(--text-secondary)]',
-              )}
-              onClick={() => {
-                onSortChange(option.value);
-                setOpen(false);
+          <div className="stack-sm">
+            <Text variant="label" as="p">Visualização</Text>
+            <FilterChips
+              ariaLabel="Visualização"
+              size="sm"
+              options={VIEW_OPTIONS}
+              value={viewMode}
+              onChange={value => {
+                onViewModeChange(value);
+                closeWithFocus();
               }}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+            />
+          </div>
+          <div className="stack-sm">
+            <Text variant="label" as="p">Ordenar por</Text>
+            <FilterChips
+              ariaLabel="Ordenar por"
+              size="sm"
+              options={SORT_OPTIONS}
+              value={sort}
+              onChange={value => {
+                onSortChange(value);
+                closeWithFocus();
+              }}
+            />
+          </div>
+        </div>,
+        document.body,
       ) : null}
-    </div>
+    </>
   );
 }

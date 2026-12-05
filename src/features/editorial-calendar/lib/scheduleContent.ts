@@ -1,5 +1,5 @@
 import type {Content} from '../../../lib/database.ts';
-import {CONTENT_STATUS, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
+import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
 
 function earliestPlatformDate(content: Content): string | null {
   const dates = content.plataformas
@@ -64,7 +64,7 @@ export function isUndatedRoteiro(content: Content): boolean {
   if (content.deletedAt || content.archivedAt) return false;
   const status = normalizeContentStatus(content.status);
   if (
-    status !== CONTENT_STATUS.ROTEIRO
+    !isWritingStatus(status)
     && status !== CONTENT_STATUS.PRODUCAO
     && status !== CONTENT_STATUS.EDICAO
   ) return false;

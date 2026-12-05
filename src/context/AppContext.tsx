@@ -79,6 +79,8 @@ const ACTION_SAVE_LABELS: Partial<Record<AppAction['type'], string>> = {
   DELETE_MULTIPLE_CONTENTS: 'Roteiros movidos para a lixeira',
   UPDATE_AGENDA_ITEM: 'Agenda salva',
   ADD_AGENDA_ITEM: 'Agenda salva',
+  SAVE_PROJETO_LIVRO: 'Livro salvo no projeto',
+  DELETE_PROJETO_LIVRO: 'Livro desvinculado do projeto',
   ADD_POST_IT: 'Post-it criado',
   UPDATE_POST_IT: 'Post-it salvo',
   UPDATE_POST_ITS: 'Post-its salvos',
@@ -157,6 +159,25 @@ function hojeLocal(): string {
 
 function normalizeAction(action: AppAction, state?: AppState): AppAction {
   switch (action.type) {
+    case 'ADD_BIBLIOTECA_ITEM':
+    case 'ADD_BOOK':
+    case 'UPDATE_BIBLIOTECA_ITEM':
+    case 'UPDATE_BOOK': {
+      const livro: db.BibliotecaItem = action.payload;
+      if (livro.tipo !== 'livro' || (livro.unidadeProgresso && livro.unidadeProgresso !== 'paginas')
+        || livro.paginasLidas === undefined) return action;
+      const anterior = state?.bibliotecaItems.find(item => item.id === livro.id);
+      const valorAtual = livro.paginasLidas ?? 0;
+      const delta = valorAtual - (anterior?.paginasLidas ?? 0);
+      const progressoEventos = anterior?.progressoEventos ?? livro.progressoEventos ?? [];
+      return { ...action, payload: {
+        ...livro,
+        progressoEventos: delta !== 0 && Number.isInteger(valorAtual) && valorAtual >= 0 ? [
+          ...progressoEventos,
+          { id: generateUUID(), itemId: livro.id, occurredAt: new Date().toISOString(), delta, valorAtual, unidade: 'paginas' },
+        ] : progressoEventos,
+      } };
+    }
     // Meta a cada 14 dias sem início: grava a segunda da semana da primeira ativação e mantém depois.
     case 'ADD_SERIE':
     case 'UPDATE_SERIE': {
@@ -314,7 +335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patchPlatformsInDomainCaches(userId, stateRef.current.platforms);
     }
 
-    if (userId && (actionType === 'SET_PREFERENCE' || actionType === 'UPDATE_PREFERENCE' || actionType === 'SET_THEME')) {
+    if (userId && (actionType === 'SET_PREFERENCE' || actionType === 'UPDATE_PREFERENCE' || actionType === 'DELETE_PREFERENCE' || actionType === 'SET_THEME')) {
       patchPreferencesInDomainCaches(userId, stateRef.current.preferences);
     }
 

@@ -360,6 +360,17 @@ export function registerBiblioteca(server: McpServer) {
           .eq('id', args.id)
           .eq('user_id', session.userId));
       }
+      if (current.tipo === 'livro' && (!current.unidade_progresso || current.unidade_progresso === 'paginas')
+        && args.paginas_lidas !== undefined && args.paginas_lidas !== (current.paginas_lidas ?? 0)) {
+        try {
+          await session.client.from('biblioteca_progresso_eventos').insert({
+            user_id: session.userId, item_id: args.id, unidade: 'paginas',
+            valor_atual: args.paginas_lidas, delta: args.paginas_lidas - (current.paginas_lidas ?? 0),
+          });
+        } catch {
+          // O histórico é opcional, assim como no app.
+        }
+      }
       if (args.generos !== undefined) await replaceGeneros(session, args.id, args.generos);
       const ficha = args.ficha
         ? await gravarFicha(session, args.id, current, args.ficha)

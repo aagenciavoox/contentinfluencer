@@ -7,10 +7,11 @@ interface CreationOverflowMenuProps {
   onToggleExport: () => void;
   cancelLabel?: string;
   extraItems?: MoreMenuItem[];
+  navigationItems?: MoreMenuItem[];
   className?: string;
 }
 
-/** Page-level ••• for selection actions (export and bulk edits). */
+/** Ações de página, incluindo navegação para Arquivados e Lixeira no desktop. */
 export function CreationOverflowMenu({
   exportLabel,
   exportEnabled,
@@ -18,23 +19,22 @@ export function CreationOverflowMenu({
   onToggleExport,
   cancelLabel = 'Cancelar exportação',
   extraItems = [],
+  navigationItems = [],
   className,
 }: CreationOverflowMenuProps) {
-  if (!exportEnabled && !exportMode) return null;
+  const selectionItems = exportEnabled || exportMode
+    ? [
+        { id: 'export', label: exportMode ? cancelLabel : exportLabel, onClick: onToggleExport },
+        ...(exportMode ? [] : extraItems),
+      ]
+    : [];
 
   return (
     <MoreMenu
       label="Mais opções da página"
       className={className}
       size="md"
-      items={[
-        {
-          id: 'export',
-          label: exportMode ? cancelLabel : exportLabel,
-          onClick: onToggleExport,
-        },
-        ...(exportMode ? [] : extraItems),
-      ]}
+      items={[...navigationItems, ...selectionItems]}
     />
   );
 }

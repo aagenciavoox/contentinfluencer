@@ -329,13 +329,14 @@ testEstoqueDesejado();
 
 // Abas do Editorial: Geral é o padrão. Ids antigos abrem o bloco, a conta ou a conferência.
 {
-  assert.deepEqual(EDITORIAL_ABAS.map(aba => ROTULO_DA_ABA[aba]), ['Geral']);
+  assert.deepEqual(EDITORIAL_ABAS.map(aba => ROTULO_DA_ABA[aba]), ['Geral', 'Guia de Marca']);
   assert.equal(ABA_EDITORIAL_PADRAO, 'geral');
   assert.equal(abaEditorialDaUrl(null), 'geral');
   assert.equal(abaEditorialDaUrl('qualquer'), 'geral');
   assert.equal(abaEditorialDaUrl('plano'), 'geral');
   assert.equal(abaEditorialDaUrl('direcao'), 'geral');
   assert.equal(abaEditorialDaUrl('ajustes'), 'geral');
+  assert.equal(abaEditorialDaUrl('guia-de-marca'), 'guia-de-marca');
   assert.equal(ancoraDaAbaAntiga('direcao'), 'pilares');
   assert.equal(ancoraDaAbaAntiga('pilares'), 'pilares');
   assert.equal(ancoraDaAbaAntiga('ajustes'), 'faixas');
@@ -359,6 +360,8 @@ testEstoqueDesejado();
   assert.equal(paramsDaAba(new URLSearchParams('aba=continuidade&editar=s%3A1'), abaEditorialDaUrl('continuidade')).toString(), 'editar=s%3A1');
   assert.equal(paramsDaAba(new URLSearchParams('aba=avisos&conta=abc&x=1'), 'geral').toString(), 'x=1');
   assert.equal(paramsDaAba(new URLSearchParams(''), 'geral').toString(), '');
+  assert.equal(paramsDaAba(new URLSearchParams('conta=abc&novaConta=1'), 'guia-de-marca').toString(), 'aba=guia-de-marca');
+  assert.equal(urlDaAbaAntiga(new URLSearchParams('aba=guia-de-marca'), '', 'plat-1'), null);
   assert.equal(urlDaAbaAntiga(new URLSearchParams('aba=direcao'), '', null), '/editorial#pilares');
   assert.equal(urlDaAbaAntiga(new URLSearchParams('aba=ajustes'), '#regra-de-ouro', null), '/editorial#regra-de-ouro');
   assert.equal(urlDaAbaAntiga(new URLSearchParams('aba=contas'), '', 'plat-1'), '/editorial?conta=plat-1');

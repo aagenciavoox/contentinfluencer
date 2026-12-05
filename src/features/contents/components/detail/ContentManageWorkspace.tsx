@@ -10,7 +10,8 @@ import {Text} from '../../../../components/ui/Text';
 import {useAppContext} from '../../../../context/AppContext';
 import type {Pilar, Serie} from '../../../../lib/database';
 import {cn} from '../../../../lib/utils';
-import {CONTENT_STATUS, getContentBlockSummary, getStatusOptions, normalizeContentStatus} from '../../lib/contentPipeline';
+import {CONTENT_STATUS, getContentBlockSummary, getStatusOptions, statusWithReviewStage} from '../../lib/contentPipeline';
+import {isReviewStageEnabled} from '../../../settings/lib/reviewStage';
 import {aplicarEscolhasDaSerie, marcarEscolhaManual} from '../../../editorial/lib/escolhasSerie';
 import {pilarDoConteudo} from '../../../editorial/lib/herancaSerie';
 import {caminhoDaSerie, filhosDaSerie} from '../../../editorial/lib/serieArvore';
@@ -167,9 +168,10 @@ export function ContentManageWorkspace({
   ));
   const temQuadros = Boolean(seriePrincipal && quadrosDaSerie.length > 0);
   const publishDateOnly = draft.publishDate ? draft.publishDate.slice(0, 10) : '';
-  const currentStatus = normalizeContentStatus(draft.status);
+  const reviewStageEnabled = isReviewStageEnabled(state.preferences);
+  const currentStatus = statusWithReviewStage(draft.status, reviewStageEnabled);
   const pilarExibidoId = pilarDoConteudo(draft, series);
-  const etapas = getStatusOptions(draft.status);
+  const etapas = getStatusOptions(draft.status, reviewStageEnabled);
   const [seriePendenteId, setSeriePendenteId] = useState<string | null | undefined>(undefined);
 
   const aplicarSerie = (serieId: string | null) => {

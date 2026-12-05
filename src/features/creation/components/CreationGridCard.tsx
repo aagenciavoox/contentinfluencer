@@ -110,6 +110,7 @@ export function CreationGridCard({
         pillar={pillar}
         series={series}
         platforms={platforms}
+        reviewStageEnabled={actions.reviewStageEnabled}
         menuItems={menuItems}
         selectionMode={selectionMode}
         selectable={selectable}

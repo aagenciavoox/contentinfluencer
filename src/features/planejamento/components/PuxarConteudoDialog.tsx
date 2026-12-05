@@ -17,7 +17,7 @@ import {
   normalizarRedesDoFiltro,
   redesDoFiltroRapido,
 } from '../../creation/lib/creationRedeFilter';
-import {normalizeContentStatus} from '../../contents/lib/contentPipeline';
+import {statusWithReviewStage} from '../../contents/lib/contentPipeline';
 import {sortPilares} from '../../settings/lib/activePilares';
 import {
   FILTRO_PUXAR_VAZIO,
@@ -30,6 +30,7 @@ import {
   type FiltroPuxar,
 } from '../lib/filtroPuxar';
 import {lerPreferenciaLista} from '../../settings/lib/preferenciaLista';
+import {isReviewStageEnabled} from '../../settings/lib/reviewStage';
 import {colunaDeOrdemDisponivel} from '../../settings/lib/seriesLista';
 import {posicoesNaSerie, secoesDaSerie, type SecaoPuxar} from '../lib/secoesPuxar';
 import {PuxarBuscaAvancadaDialog} from './PuxarBuscaAvancadaDialog';
@@ -55,6 +56,7 @@ export function PuxarConteudoDialog({
   onPuxar: (content: Content) => void;
 }) {
   const {state} = useAppContext();
+  const reviewStageEnabled = isReviewStageEnabled(state.preferences);
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<FiltroPuxar>(FILTRO_PUXAR_VAZIO);
   const [buscaAvancadaAberta, setBuscaAvancadaAberta] = useState(false);
@@ -83,8 +85,8 @@ export function PuxarConteudoDialog({
 
   const pilaresOrdenados = useMemo(() => sortPilares(state.pilares), [state.pilares]);
   const opcoes = useMemo(
-    () => opcoesDoFiltroPuxar(candidatos, state.series, pilaresOrdenados, state.temas),
-    [candidatos, state.series, pilaresOrdenados, state.temas],
+    () => opcoesDoFiltroPuxar(candidatos, state.series, pilaresOrdenados, state.temas, reviewStageEnabled),
+    [candidatos, state.series, pilaresOrdenados, state.temas, reviewStageEnabled],
   );
 
   const redesPorConteudo = useMemo(
@@ -104,7 +106,9 @@ export function PuxarConteudoDialog({
   const secoes = useMemo<SecaoPuxar[]>(() => {
     const termo = busca.trim().toLocaleLowerCase('pt-BR');
     const visiveis = candidatos
-      .filter(content => passaNoFiltroPuxar(content, filtro, state.series, state.temas, redesPorConteudo.get(content.id)))
+      .filter(content => passaNoFiltroPuxar(
+        content, filtro, state.series, state.temas, redesPorConteudo.get(content.id), reviewStageEnabled,
+      ))
       .filter(content => !termo || (content.title || '').toLocaleLowerCase('pt-BR').includes(termo));
     if (porSerie) {
       return secoesDaSerie(visiveis, filtro.serieIds, state.series, state.temporadas, {
@@ -116,9 +120,9 @@ export function PuxarConteudoDialog({
       id: 'titulo',
       rotulo: null,
       numerar: false,
-      contents: ordenarPorPrioridadeDeStatus(visiveis),
+      contents: ordenarPorPrioridadeDeStatus(visiveis, reviewStageEnabled),
     }];
-  }, [busca, candidatos, filtro, porSerie, redesPorConteudo, state.series, state.temas, state.temporadas]);
+  }, [busca, candidatos, filtro, porSerie, redesPorConteudo, reviewStageEnabled, state.series, state.temas, state.temporadas]);
   const total = secoes.reduce((soma, secao) => soma + secao.contents.length, 0);
   // O número é o da página da série, na lista inteira. Busca e filtro não recontam.
   const posicoes = useMemo(() => {
@@ -210,7 +214,7 @@ export function PuxarConteudoDialog({
                     ) : null}
                     <ul className="stack-sm">
                       {secao.contents.map(content => {
-                        const status = normalizeContentStatus(content.status);
+                        const status = statusWithReviewStage(content.status, reviewStageEnabled);
                         const pilarId = pilarEfetivo(content, state.series);
                         const redesDoItem = redesPorConteudo.get(content.id) ?? [];
                         const posicao = posicoes.get(content.id) ?? null;

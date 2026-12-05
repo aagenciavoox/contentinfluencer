@@ -193,6 +193,20 @@ function testOrdenarPorPrioridadeDeStatus() {
   assert.equal(prioridadeStatusPuxar('Outro') > prioridadeStatusPuxar(CONTENT_STATUS.IDEIA), true);
 }
 
+function testRevisadoRespeitaPreferencia() {
+  const base = conteudo({});
+  const revisado = {...base, status: CONTENT_STATUS.REVISADO};
+  const roteiro = {...base, status: CONTENT_STATUS.ROTEIRO};
+  const producao = {...base, status: CONTENT_STATUS.PRODUCAO};
+  const filtroRoteiro = {...FILTRO_PUXAR_VAZIO, statusIds: [CONTENT_STATUS.ROTEIRO]};
+
+  assert.equal(opcoesDoFiltroPuxar([revisado], series, pilares, temas).status[0]?.value, CONTENT_STATUS.ROTEIRO);
+  assert.equal(opcoesDoFiltroPuxar([revisado], series, pilares, temas, true).status[0]?.value, CONTENT_STATUS.REVISADO);
+  assert.equal(passaNoFiltroPuxar(revisado, filtroRoteiro, series, temas), true);
+  assert.equal(passaNoFiltroPuxar(revisado, filtroRoteiro, series, temas, undefined, true), false);
+  assert.deepEqual(ordenarPorPrioridadeDeStatus([roteiro, revisado, producao], true), [producao, revisado, roteiro]);
+}
+
 testPilarVemDaSerieQuandoOConteudoNaoTem();
 testFiltroCombinaSeriePilarETag();
 testOpcoesSoTrazemOQueExisteNosConteudos();
@@ -202,3 +216,4 @@ testFiltroRede();
 testFiltroStatus();
 testOpcoesStatusSoTrazemOQueExisteENaPrioridade();
 testOrdenarPorPrioridadeDeStatus();
+testRevisadoRespeitaPreferencia();

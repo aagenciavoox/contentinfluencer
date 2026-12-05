@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Columns3,
   FileText,
-  LayoutGrid,
   Lightbulb,
-  List,
   Trash2,
 } from 'lucide-react';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
@@ -14,21 +11,22 @@ import { LEGACY_TAGS_PARAM, TEMA_FILTER_PARAM, dedupeTemasPorNome, migrateLegacy
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppButton } from '../../../components/ui/AppButton';
 import { FilterBar } from '../../../components/ui/FilterBar';
+import { FilterChips } from '../../../components/ui/FilterChips';
 import { PageToolbar } from '../../../components/ui/PageToolbar';
 import { PaginationBar } from '../../../components/ui/PaginationBar';
 import { SegmentTabs } from '../../../components/ui/SegmentTabs';
 import { SelectField } from '../../../components/ui/SelectField';
 import { Text } from '../../../components/ui/Text';
 import { QueryViewState, resolveQueryViewStatus } from '../../../components/ui/QueryViewState';
-import { ViewModeToggle } from '../../../components/ui/ViewModeToggle';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
+import { isReviewStageEnabled } from '../../settings/lib/reviewStage';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { CreateMenuButton } from '../../../components/ui/CreateMenuButton';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { PageLayout } from '../../../layouts/page/PageLayout';
-import { MobileFilterSheet } from '../../../mobile/components/MobileFilterSheet';
+import { MobileFilterSelect, MobileFilterSheet } from '../../../mobile/components/MobileFilterSheet';
 import { MobileSearchBar } from '../../../mobile/components/MobileSearchBar';
 import { MobileSegmentTabs } from '../../../mobile/components/MobileSegmentTabs';
 import {
@@ -47,6 +45,7 @@ import { getErrorDetail, mensagemDeErro, notifySaveFeedback, UserFacingError } f
 import { CONFIRM } from '../../../lib/uiCopy';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline';
+import { ROTULO_REDE_DO_FILTRO } from '../../contas/lib/contas';
 import { aplicarEscolhasDaSerie, marcarEscolhaManual } from '../../editorial/lib/escolhasSerie';
 import { datasNaGrade } from '../../editorial/lib/datasNaGrade';
 import { FUNCAO_LABELS, FUNCOES } from '../../editorial/lib/funcoes';
@@ -84,7 +83,6 @@ import { CreationGridView } from '../components/CreationGridView';
 import { CreationKanbanView } from '../components/CreationKanbanView';
 import { CreationListView } from '../components/CreationListView';
 import { CreationOverflowMenu } from '../components/CreationOverflowMenu';
-import { CreationRedeQuickFilter } from '../components/CreationRedeQuickFilter';
 import { CreationSelectionBar } from '../components/CreationSelectionBar';
 import { CreationStorageLinks, type CreationStorageTab } from '../components/CreationStorageLinks';
 import { ScriptComposer } from '../components/ScriptComposer';
@@ -98,17 +96,22 @@ import {
   CREATION_SORT_OPTIONS,
   CREATION_VIEW_MODE_LABELS,
   CREATION_VIEW_MODE_VALUES,
-  type CreationSortValue,
 } from '../lib/creationFilterOptions';
+import {
+  CREATION_FORMAT_OPTIONS,
+  CREATION_FORMAT_PARAM,
+  CREATION_FORMAT_PLATFORM_PARAM,
+  PLATAFORMAS_POR_FORMATO,
+  filtrarConteudosPorFormato,
+  lerFormatoDaCriacao,
+  type CreationFormat,
+} from '../lib/creationFormatFilter';
 import { usePostItsNaData } from '../../planejamento/hooks/usePostItsNaData';
 import type { CreationItemActionHandlers } from '../lib/creationItemActions';
 import {
   REDE_FILTER_PARAM,
   mapaDeRedesDaCriacao,
   parseRedesFilter,
-  redesDoFiltroRapido,
-  serializeRedesFilter,
-  type RedeDoFiltro,
 } from '../lib/creationRedeFilter';
 import {
   etiquetasVisiveis,
@@ -124,6 +127,7 @@ const TAB_QUERY: Record<CreationTab, string> = {
   Todos: 'todos',
   Ideias: 'ideias',
   Roteiros: 'roteiros',
+  Revisados: 'revisados',
   Produção: 'producao',
   Edição: 'edicao',
   Publicados: 'publicados',
@@ -138,6 +142,7 @@ const ETAPA_TABS = CREATION_TABS.filter(tab => tab !== 'Arquivados' && tab !== '
 const BULK_STATUS_OPTIONS = [
   CONTENT_STATUS.IDEIA,
   CONTENT_STATUS.ROTEIRO,
+  CONTENT_STATUS.REVISADO,
   CONTENT_STATUS.PRODUCAO,
   CONTENT_STATUS.EDICAO,
 ].map(status => ({value: status, label: status}));
@@ -150,12 +155,6 @@ const QUERY_TAB = Object.fromEntries(
   Object.entries(TAB_QUERY).map(([label, query]) => [query, label]),
 ) as Record<string, CreationTab>;
 
-const VIEW_OPTIONS = CREATION_VIEW_MODE_VALUES.map(value => ({
-  value,
-  label: CREATION_VIEW_MODE_LABELS[value],
-  icon: value === 'grid' ? LayoutGrid : value === 'list' ? List : Columns3,
-}));
-
 function parseViewMode(value: string | null): CreationViewMode | null {
   if (value === 'list' || value === 'kanban' || value === 'grid') return value;
   return null;
@@ -165,6 +164,7 @@ export function CreationHubPage() {
   const { state, dispatch, updateContent, ensureDataDomains } = useAppContext();
   const postItsNaData = usePostItsNaData();
   const { user } = useAuth();
+  const reviewStageEnabled = isReviewStageEnabled(state.preferences);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -197,7 +197,8 @@ export function CreationHubPage() {
   const legacyType = searchParams.get('tipo');
   const requestedTab = searchParams.get('tab')
     ?? (legacyType === 'ideia' ? 'ideias' : legacyType === 'roteiro' ? 'roteiros' : '');
-  const activeTab = QUERY_TAB[requestedTab] ?? 'Roteiros';
+  const matchedTab = QUERY_TAB[requestedTab];
+  const activeTab = matchedTab === 'Revisados' && !reviewStageEnabled ? 'Roteiros' : matchedTab ?? 'Roteiros';
   const search = searchParams.get('q') ?? '';
   const pilarId = searchParams.get('pilar') ?? '';
   const seriesId = searchParams.get('serie') ?? '';
@@ -207,7 +208,9 @@ export function CreationHubPage() {
     () => parseTemaFilterParam(temasParam, legacyTemaParam),
     [legacyTemaParam, temasParam],
   );
-  const redeParam = searchParams.get(REDE_FILTER_PARAM);
+  const { formato, plataforma } = lerFormatoDaCriacao(searchParams);
+  const temFiltroFormato = formato !== 'todos';
+  const redeParam = temFiltroFormato ? null : searchParams.get(REDE_FILTER_PARAM);
   const redesFilter = useMemo(() => parseRedesFilter(redeParam), [redeParam]);
   const temFiltroRede = redesFilter.length > 0;
   const originId = searchParams.get('origem') ?? '';
@@ -250,6 +253,18 @@ export function CreationHubPage() {
     });
   }, [mutateSearchParams]);
 
+  const setFormatoFilter = useCallback((valor: CreationFormat) => {
+    mutateSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (valor === 'todos') next.delete(CREATION_FORMAT_PARAM);
+      else next.set(CREATION_FORMAT_PARAM, valor);
+      next.delete(CREATION_FORMAT_PLATFORM_PARAM);
+      next.delete(REDE_FILTER_PARAM);
+      next.delete('page');
+      return next;
+    });
+  }, [mutateSearchParams]);
+
   const setViewMode = useCallback((value: CreationViewMode) => {
     storeCreationViewMode(value);
     updateSearchParam('view', value, 'grid');
@@ -266,11 +281,6 @@ export function CreationHubPage() {
     return [...byId.values()];
   }, [archivedContents, deletedContents, state.contents]);
 
-  const tabCounts = useMemo(
-    () => getCreationTabCounts(canonicalContents),
-    [canonicalContents],
-  );
-
   // A data de cada conteúdo na grade, pela mesma regra do Editorial (publicação de referência e post-its).
   const datas = useMemo(() => datasNaGrade({
     contents: state.contents,
@@ -280,10 +290,20 @@ export function CreationHubPage() {
     platforms: state.platforms,
   }), [state.contents, state.series, postItsNaData, state.preferences, state.platforms]);
 
-  // As redes anotadas nos post-its só são carregadas quando o filtro de rede é usado.
+  // As redes anotadas nos post-its complementam a ficha quando um recorte está ativo.
   useEffect(() => {
-    if (temFiltroRede) void ensureDataDomains(['planejamento']);
-  }, [ensureDataDomains, temFiltroRede]);
+    if (temFiltroFormato || temFiltroRede) void ensureDataDomains(['planejamento']);
+  }, [ensureDataDomains, temFiltroFormato, temFiltroRede]);
+
+  const conteudosDoFormato = useMemo(
+    () => filtrarConteudosPorFormato(canonicalContents, { formato, plataforma }, state.platforms, postItsNaData),
+    [canonicalContents, formato, plataforma, postItsNaData, state.platforms],
+  );
+
+  const tabCounts = useMemo(
+    () => getCreationTabCounts(conteudosDoFormato, reviewStageEnabled),
+    [conteudosDoFormato, reviewStageEnabled],
+  );
 
   // Rede de cada item pelas contas das publicações; sem publicação, pelas redes do post-it ligado.
   const redesPorConteudo = useMemo(
@@ -293,8 +313,9 @@ export function CreationHubPage() {
 
   const filteredContents = useMemo(
     () => sortCreationContents(
-      filterCreationContents(canonicalContents, {
+      filterCreationContents(conteudosDoFormato, {
         tab: activeTab,
+        reviewStageEnabled,
         search,
         pilarId,
         seriesId,
@@ -310,14 +331,14 @@ export function CreationHubPage() {
       }),
       sort,
     ),
-    [activeTab, canonicalContents, datas, filtroData, funcaoId, originId, pilarId, redesFilter, redesPorConteudo, search, seriesId, sort, state.series, state.temas, temaFilter],
+    [activeTab, conteudosDoFormato, datas, filtroData, funcaoId, originId, pilarId, redesFilter, redesPorConteudo, reviewStageEnabled, search, seriesId, sort, state.series, state.temas, temaFilter],
   );
 
   // No kanban, as colunas são as etapas; a aba de etapa só destaca a coluna.
   const kanbanContents = useMemo(() => {
     if (viewMode !== 'kanban' || !isCreationKanbanTab(activeTab)) return filteredContents;
     return sortCreationContents(
-      filterCreationContents(canonicalContents, {
+      filterCreationContents(conteudosDoFormato, {
         tab: 'Todos',
         search,
         pilarId,
@@ -334,7 +355,7 @@ export function CreationHubPage() {
       }),
       sort,
     );
-  }, [activeTab, canonicalContents, datas, filteredContents, filtroData, funcaoId, originId, pilarId, redesFilter, redesPorConteudo, search, seriesId, sort, state.series, state.temas, temaFilter, viewMode]);
+  }, [activeTab, conteudosDoFormato, datas, filteredContents, filtroData, funcaoId, originId, pilarId, redesFilter, redesPorConteudo, search, seriesId, sort, state.series, state.temas, temaFilter, viewMode]);
 
   const pageData = useMemo(
     () => paginateCreationContents(filteredContents, requestedPage, CREATION_PAGE_SIZE),
@@ -544,6 +565,7 @@ export function CreationHubPage() {
   // Mesma regra da troca um por um. Publicado fica de fora: a publicação se registra em cada conteúdo.
   const applyBulkStatus = useCallback(() => {
     if (!statusValue || selectedContents.length === 0) return;
+    if (statusValue === CONTENT_STATUS.REVISADO && !reviewStageEnabled) return;
 
     const status = statusValue;
     const selected = selectedContents;
@@ -586,7 +608,7 @@ export function CreationHubPage() {
         });
       }
     })();
-  }, [selectedContents, statusValue, updateContent, user?.id]);
+  }, [reviewStageEnabled, selectedContents, statusValue, updateContent, user?.id]);
 
   const moveToTrash = useCallback((contents: Content[], exitSelection: boolean) => {
     if (contents.length === 0) return;
@@ -882,6 +904,7 @@ export function CreationHubPage() {
   }, [gravarMovimento]);
 
   const handleMoveToTab = useCallback(async (content: Content, tab: CreationKanbanTab) => {
+    if (tab === 'Revisados' && !reviewStageEnabled) return;
     // Publicado não grava no arraste: abre o detalhe no formulário de publicação.
     if (tab === 'Publicados') {
       navigate(buildContentDetailRoute(content.id, 'publicacao'), {
@@ -905,7 +928,7 @@ export function CreationHubPage() {
     }
 
     enfileirarMovimento(content, tab);
-  }, [enfileirarMovimento, location, navigate]);
+  }, [enfileirarMovimento, location, navigate, reviewStageEnabled]);
 
   const confirmUnpublishMove = useCallback(async () => {
     const alvo = unpublishTarget;
@@ -915,6 +938,7 @@ export function CreationHubPage() {
   }, [enfileirarMovimento, unpublishTarget]);
 
   const itemActions: CreationItemActionHandlers = useMemo(() => ({
+    reviewStageEnabled,
     onPromote: content => {
       void updateContent(promoteContentToScript(content));
     },
@@ -931,7 +955,7 @@ export function CreationHubPage() {
     onMoveToTab: (content, tab) => {
       void handleMoveToTab(content, tab);
     },
-  }), [handleArchive, handleMoveToTab, handleRestore, handleRestoreDeleted, updateContent]);
+  }), [handleArchive, handleMoveToTab, handleRestore, handleRestoreDeleted, reviewStageEnabled, updateContent]);
 
   const resolveItem = useCallback((content: Content) => ({
     content,
@@ -951,7 +975,7 @@ export function CreationHubPage() {
   const tabOptions = (viewMode === 'kanban'
     ? ETAPA_TABS.filter(tab => !isCreationKanbanTab(tab))
     : ETAPA_TABS
-  ).map(tab => ({
+  ).filter(tab => tab !== 'Revisados' || reviewStageEnabled).map(tab => ({
     id: tab,
     label: tab,
     count: tabCounts[tab],
@@ -1014,19 +1038,14 @@ export function CreationHubPage() {
     </AppButton>
   );
 
-  // Sem abas (kanban), Arquivados e Lixeira vão para a barra da busca em vez de ocupar uma linha sozinhos.
   const desktopTabs = isStorageTab || !showStageTabs ? null : (
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        <SegmentTabs
-          className="creation-hub-tabs"
-          options={tabOptions}
-          value={activeTab}
-          onChange={tab => updateSearchParam('tab', TAB_QUERY[tab], 'roteiros')}
-        />
-      </div>
-      <CreationStorageLinks counts={storageCounts} onOpen={openStorage} />
-    </div>
+    <SegmentTabs
+      ariaLabel="Etapas de criação"
+      className="creation-hub-tabs w-fit"
+      options={tabOptions}
+      value={activeTab}
+      onChange={tab => updateSearchParam('tab', TAB_QUERY[tab], 'roteiros')}
+    />
   );
 
   const mobileTabs = isStorageTab || !showStageTabs ? null : (
@@ -1083,23 +1102,31 @@ export function CreationHubPage() {
     />
   );
 
-  const redesRapidas = useMemo(
-    () => redesDoFiltroRapido(state.platforms, redesFilter),
-    [redesFilter, state.platforms],
-  );
-  const setRedesFilter = useCallback((redes: RedeDoFiltro[]) => {
-    updateSearchParam(REDE_FILTER_PARAM, serializeRedesFilter(redes));
-  }, [updateSearchParam]);
-  // Com uma rede só, filtrar por ela não separa nada.
-  const redeQuickFilter = redesRapidas.length > 1 ? (
-    <CreationRedeQuickFilter
-      redes={redesRapidas}
-      value={redesFilter}
-      onChange={setRedesFilter}
+  const plataformasDoFormato = PLATAFORMAS_POR_FORMATO[formato];
+  const plataformaSelecionada = plataformasDoFormato.find(option => option.value === plataforma);
+  const formatoFilter = (
+    <FilterChips
+      ariaLabel="Filtrar por formato"
+      options={isMobile && plataformaSelecionada
+        ? CREATION_FORMAT_OPTIONS.map(option => option.id === formato
+          ? { ...option, label: `${option.label} · ${plataformaSelecionada.label}` }
+          : option)
+        : CREATION_FORMAT_OPTIONS}
+      value={formato}
+      onChange={setFormatoFilter}
+      layout={isMobile ? 'scroll' : 'wrap'}
+      className={isMobile ? 'mobile-h-scroll scrollbar-none min-w-0 flex-1' : 'creation-hub-format-filter'}
     />
-  ) : null;
+  );
 
   const filterDefinitions = useMemo(() => [
+    ...(plataformasDoFormato.length ? [{
+      id: CREATION_FORMAT_PLATFORM_PARAM,
+      label: 'Plataforma',
+      value: plataforma,
+      onChange: (value: string) => updateSearchParam(CREATION_FORMAT_PLATFORM_PARAM, value),
+      options: [{ label: 'Todas as plataformas', value: '' }, ...plataformasDoFormato],
+    }] : []),
     {
       id: 'pilar',
       label: 'Pilar',
@@ -1157,6 +1184,8 @@ export function CreationHubPage() {
     valorFiltroData,
     originId,
     pilarId,
+    plataforma,
+    plataformasDoFormato,
     seriesId,
     state.bibliotecaItems,
     state.temas,
@@ -1181,6 +1210,11 @@ export function CreationHubPage() {
       exportMode={exportMode}
       onToggleExport={toggleExportMode}
       cancelLabel="Cancelar seleção"
+      navigationItems={!isMobile && !isStorageTab ? (['Arquivados', 'Lixeira'] as const).map(tab => ({
+        id: TAB_QUERY[tab],
+        label: `${tab} (${storageCounts[tab]})`,
+        onClick: () => openStorage(tab),
+      })) : undefined}
       extraItems={[
         { id: 'bulk-status', label: 'Mudar etapa em massa', onClick: beginSelection },
         { id: 'bulk-series', label: 'Mudar série em massa', onClick: beginSelection },
@@ -1210,35 +1244,29 @@ export function CreationHubPage() {
       searchValue={search}
       onSearchChange={value => updateSearchParam('q', value)}
       searchPlaceholder="Buscar por título, nota ou tema…"
-      leading={redeQuickFilter}
+      leading={formatoFilter}
       filters={filterDefinitions}
       panelExtra={temaFilterField}
-      extraActiveCount={temaFilter.length > 0 ? 1 : 0}
-      extraActiveChips={activeTemaChips}
+      extraActiveCount={Number(temaFilter.length > 0) + Number(temFiltroRede)}
+      extraActiveChips={temFiltroRede ? [...activeTemaChips, {
+        id: REDE_FILTER_PARAM,
+        label: redesFilter.map(rede => ROTULO_REDE_DO_FILTRO[rede]).join(' · '),
+        onRemove: () => setFormatoFilter('todos'),
+      }] : activeTemaChips}
       onClearExtra={() => {
         if (temaFilter.length > 0) setTemaFilter([]);
-        if (temFiltroRede) setRedesFilter([]);
+        if (temFiltroFormato || temFiltroRede) setFormatoFilter('todos');
       }}
     />
   );
 
   const toolbarView = (
-    <div className="inline-stack-sm shrink-0">
-      {isStorageTab || showStageTabs ? null : (
-        <CreationStorageLinks compact counts={storageCounts} onOpen={openStorage} />
-      )}
-      <CreationDisplayMenu
-        sort={sort as CreationSortValue}
-        onSortChange={value => updateSearchParam('sort', value, 'recent')}
-      />
-      <ViewModeToggle
-        value={viewMode}
-        options={VIEW_OPTIONS}
-        onChange={value => setViewMode(value)}
-        showLabels
-      />
-      {selectionMenu}
-    </div>
+    <CreationDisplayMenu
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
+      sort={sort}
+      onSortChange={value => updateSearchParam('sort', value, 'recent')}
+    />
   );
 
   const mobileFilters = (
@@ -1248,15 +1276,14 @@ export function CreationHubPage() {
         onChange={value => updateSearchParam('q', value)}
         placeholder="Buscar por título, nota ou tema"
         onFilterClick={() => setMobileFiltersOpen(true)}
+        activeFilterCount={filterDefinitions.filter(filter => filter.value).length + Number(temaFilter.length > 0) + Number(temFiltroRede)}
         rounded="tight"
         trailing={selectionMenu ?? undefined}
       />
-      {redeQuickFilter || !isStorageTab ? (
-        <div className="flex items-center justify-between gap-2">
-          {redeQuickFilter ?? <span aria-hidden />}
-          {isStorageTab ? null : <CreationStorageLinks compact counts={storageCounts} onOpen={openStorage} />}
-        </div>
-      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        {formatoFilter}
+        {isStorageTab ? null : <CreationStorageLinks compact counts={storageCounts} onOpen={openStorage} />}
+      </div>
     </div>
   );
 
@@ -1269,16 +1296,13 @@ export function CreationHubPage() {
       resultCount={pageData.totalItems}
     >
       {filterDefinitions.map(filter => (
-        <label key={filter.id} className="block stack-sm">
-          <Text variant="label" as="span">{filter.label}</Text>
-          <SelectField
-            ariaLabel={filter.label}
-            value={filter.value}
-            onChange={filter.onChange}
-            options={filter.options.map(option => ({value: option.value, label: option.label}))}
-            block
-          />
-        </label>
+        <MobileFilterSelect
+          key={filter.id}
+          label={filter.label}
+          value={filter.value}
+          onChange={filter.onChange}
+          options={filter.options}
+        />
       ))}
 
       <div className="block">{temaFilterField}</div>
@@ -1327,7 +1351,7 @@ export function CreationHubPage() {
     />
   ) : null;
 
-  const hasFilters = Boolean(search || pilarId || seriesId || temFiltroRede || temaFilter.length > 0 || originId || funcaoId || filtroData);
+  const hasFilters = Boolean(search || pilarId || seriesId || temFiltroFormato || temFiltroRede || temaFilter.length > 0 || originId || funcaoId || filtroData);
 
   return (
     <>
@@ -1341,7 +1365,7 @@ export function CreationHubPage() {
             onBack={leaveStorage}
             title={activeTab}
             subtitle={storageSubtitle}
-            actions={activeTab === 'Lixeira' ? trashActions : undefined}
+            actions={activeTab === 'Lixeira' ? trashActions : selectionMenu}
           />
         ) : (
           <DesktopPageHeader
@@ -1349,20 +1373,19 @@ export function CreationHubPage() {
             title="Criação"
             rowAlign="center"
             actions={(
-              <CreateMenuButton
-                onCreateIdea={openIdeaComposer}
-                onCreateScript={() => setScriptComposerOpen(true)}
-              />
+              <>
+                <CreateMenuButton
+                  onCreateIdea={openIdeaComposer}
+                  onCreateScript={() => setScriptComposerOpen(true)}
+                />
+                {selectionMenu}
+              </>
             )}
           />
         )}
         navigation={desktopTabs}
         toolbar={(
-          <PageToolbar
-            className="creation-hub-toolbar"
-            filters={filters}
-            view={toolbarView}
-          />
+          <PageToolbar className="creation-hub-toolbar" filters={filters} view={toolbarView} />
         )}
         mobileHeader={isStorageTab ? (
           <div className="stack-sm">
@@ -1557,7 +1580,7 @@ export function CreationHubPage() {
             placeholder="Escolha"
             values={statusValue ? [statusValue] : []}
             onChange={values => setStatusValue(values[0] ?? '')}
-            options={BULK_STATUS_OPTIONS}
+            options={BULK_STATUS_OPTIONS.filter(option => option.value !== CONTENT_STATUS.REVISADO || reviewStageEnabled)}
           />
           {statusValue === CONTENT_STATUS.IDEIA ? (
             <Text variant="secondary">

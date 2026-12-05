@@ -1,7 +1,7 @@
 import {addDays, format, parseISO} from 'date-fns';
 import {ptBR} from 'date-fns/locale';
 import type {BibliotecaItem, Content, Platform, Serie, Tema} from '../../../lib/database.ts';
-import {CONTENT_STATUS, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
+import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
 import type {PeriodoGrade} from '../../editorial/lib/gradeCounts.ts';
 import type {GradeEntry} from '../../editorial/lib/gradeEntries.ts';
 import {apurarSerie, ehReserva, type ItemDaApuracao} from '../../editorial/lib/apuracaoSerie.ts';
@@ -555,7 +555,7 @@ function avisosDeGravacao(
   for (const content of contents) {
     if (content.deletedAt || content.archivedAt || content.recordedAt) continue;
     const etapa = normalizeContentStatus(content.status);
-    if (etapa !== CONTENT_STATUS.IDEIA && etapa !== CONTENT_STATUS.ROTEIRO && etapa !== CONTENT_STATUS.PRODUCAO) continue;
+    if (etapa !== CONTENT_STATUS.IDEIA && !isWritingStatus(etapa) && etapa !== CONTENT_STATUS.PRODUCAO) continue;
     const dia = content.recordingDate?.slice(0, 10) ?? null;
     if (!dia || !noPeriodo(dia, periodo)) continue;
     const lista = porDia.get(dia) ?? [];

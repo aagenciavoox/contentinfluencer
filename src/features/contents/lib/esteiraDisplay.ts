@@ -9,6 +9,7 @@ import {
   DISPLAY_STATUS,
   getDisplayStatus,
   isReadyToPublish,
+  isWritingStatus,
   normalizeContentStatus,
 } from './contentPipeline.ts';
 
@@ -179,7 +180,7 @@ export function pendenciasDoRoteiro(
     if (!pronto) pendencias.push('montar-design');
   } else {
     const gravado = Boolean(content.recordedAt) || status === CONTENT_STATUS.EDICAO || pronto;
-    if (!gravado && (status === CONTENT_STATUS.IDEIA || status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.PRODUCAO)) {
+    if (!gravado && (status === CONTENT_STATUS.IDEIA || isWritingStatus(status) || status === CONTENT_STATUS.PRODUCAO)) {
       pendencias.push('gravar');
     }
     if (content.recordedAt && status !== CONTENT_STATUS.EDICAO && status !== CONTENT_STATUS.POSTADO && !pronto) {
@@ -191,7 +192,7 @@ export function pendenciasDoRoteiro(
   }
 
   // Legenda do Roteiro até Editado / Design pronto. Programado e Postado não cobram.
-  const ateEditadoOuDesign = status === CONTENT_STATUS.ROTEIRO
+  const ateEditadoOuDesign = isWritingStatus(status)
     || status === CONTENT_STATUS.PRODUCAO
     || status === CONTENT_STATUS.EDICAO;
   if (ateEditadoOuDesign && getDisplayStatus(conteudoParaEtapa(content)) !== DISPLAY_STATUS.PROGRAMADO) {

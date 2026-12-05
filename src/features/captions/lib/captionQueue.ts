@@ -1,5 +1,5 @@
 import type { Content, ContentPlataforma } from '../../../lib/database.ts';
-import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
+import { CONTENT_STATUS, isWritingStatus, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { publicacaoJaPostada, temLegenda } from '../../editorial/lib/captions.ts';
 import { contaDaRef, rotuloConta, type ContaRef } from '../../contas/lib/contas.ts';
 
@@ -58,7 +58,7 @@ export function isCaptionQueueContent(
 ): boolean {
   if (content.deletedAt || content.archivedAt) return false;
   const status = normalizeContentStatus(content.status);
-  return status === CONTENT_STATUS.ROTEIRO
+  return isWritingStatus(status)
     || status === CONTENT_STATUS.PRODUCAO
     || status === CONTENT_STATUS.EDICAO
     || status === CONTENT_STATUS.POSTADO;

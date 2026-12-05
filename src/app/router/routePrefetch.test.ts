@@ -7,5 +7,7 @@ assert.equal(loaderForPath('/biblioteca'), routeLoaders.library);
 assert.equal(loaderForPath('/biblioteca/livro-1'), routeLoaders.bookDetail);
 assert.equal(loaderForPath('/clubes/abc'), routeLoaders.clube);
 assert.equal(loaderForPath('/clubes/abc?aba=pecas'), routeLoaders.clube);
+assert.equal(loaderForPath('/editorial?aba=guia-de-marca'), routeLoaders.editorial);
+assert.equal(loaderForPath('/configuracoes/guia-de-marca'), routeLoaders.editorial);
 
 console.log('routePrefetch.test.ts: ok');

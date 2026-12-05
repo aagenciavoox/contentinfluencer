@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { createContentDraft } from '../../contents/lib/createContentDraft.ts';
 import { CONTENT_STATUS } from '../../contents/lib/contentPipeline.ts';
+import { isReviewStageEnabled, REVIEW_STAGE_PREFERENCE_KEY } from '../../settings/lib/reviewStage.ts';
 import {
+  creationTabForContent,
   etiquetasVisiveis,
   getCreationCardPresentation,
   getCreationCardTags,
+  getCreationKanbanTabs,
   getCreationNoteExcerpt,
   getCreationTrashAgeLabel,
   isIdeaContent,
@@ -73,6 +76,17 @@ assert.deepEqual(
     isIdea: false,
   },
 );
+
+const reviewed = createContentDraft({status: CONTENT_STATUS.REVISADO});
+const reviewEnabled = isReviewStageEnabled({[REVIEW_STAGE_PREFERENCE_KEY]: true});
+const reviewDisabled = isReviewStageEnabled({[REVIEW_STAGE_PREFERENCE_KEY]: false});
+assert.equal(isReviewStageEnabled({}), false);
+assert.equal(creationTabForContent(reviewed, reviewDisabled), 'Roteiros');
+assert.equal(creationTabForContent(reviewed, reviewEnabled), 'Revisados');
+assert.equal(getCreationCardPresentation(reviewed, [], reviewDisabled).stageLabel, 'Roteiro');
+assert.equal(getCreationCardPresentation(reviewed, [], reviewEnabled).stageLabel, 'Revisado');
+assert.equal(getCreationKanbanTabs(reviewDisabled).includes('Revisados'), false);
+assert.deepEqual(getCreationKanbanTabs(reviewEnabled).slice(1, 4), ['Roteiros', 'Revisados', 'Produção']);
 
 assert.deepEqual(
   getCreationCardPresentation(createContentDraft({

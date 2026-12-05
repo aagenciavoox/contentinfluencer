@@ -7,7 +7,7 @@ import { Text } from '../../../components/ui/Text';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import type { Content } from '../../../lib/database';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
-import { CONTENT_STATUS, getDisplayStatus, isReadyToPublish } from '../../contents/lib/contentPipeline';
+import { CONTENT_STATUS, getDisplayStatus, isReadyToPublish, isWritingStatus } from '../../contents/lib/contentPipeline';
 import { isPostedContent } from '../../contents/lib/contentWorkflow';
 import { publishItemStatus } from '../../editorial-calendar/lib/publishCalendarItems';
 import type { DetailBackState } from '../../../lib/navigation/detailBack';
@@ -32,7 +32,7 @@ function resolveStatusChip(group: GroupedPublication): { status: string; label: 
     return { status: 'Agendado', label: 'Agendado' };
   }
   const status = group.contentStatus;
-  if (status === 'Roteiro' || group.content.status === CONTENT_STATUS.ROTEIRO) {
+  if (isWritingStatus(status) || isWritingStatus(group.content.status)) {
     return { status: 'Roteiro', label: 'Roteiro' };
   }
   if (status === 'Edição' || group.content.status === CONTENT_STATUS.EDICAO) {

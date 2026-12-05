@@ -36,6 +36,7 @@ export type AppAction =
   | { type: 'SET_THEME';   payload: AppTheme }
   | { type: 'SET_PREFERENCE'; payload: { key: string; value: any } }
   | { type: 'UPDATE_PREFERENCE'; payload: { key: string; value: any } }
+  | { type: 'DELETE_PREFERENCE'; payload: string }
   | { type: 'SET_EDITORIAL'; payload: AppData['editorial'] }
   | { type: 'SET_EDITORIAL_VISAO'; payload: NonNullable<AppData['editorialVisao']> }
 
@@ -124,6 +125,8 @@ export type AppAction =
   | { type: 'ADD_PROJETO_ETAPA';    payload: { projetoId: string; etapa: ProjetoEtapa } }
   | { type: 'UPDATE_PROJETO_ETAPA'; payload: { projetoId: string; etapa: ProjetoEtapa } }
   | { type: 'DELETE_PROJETO_ETAPA'; payload: { projetoId: string; etapaId: string } }
+  | { type: 'SAVE_PROJETO_LIVRO'; payload: ProjetoLivro; atualizarExistente: boolean }
+  | { type: 'DELETE_PROJETO_LIVRO'; payload: { projetoId: string; livroId: string } }
   // Aliases and additional for Projects
   | { type: 'ADD_CAMPAIGN'; payload: any }
   | { type: 'ADD_PARTNERSHIP'; payload: any }
@@ -273,6 +276,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'SET_PREFERENCE':
     case 'UPDATE_PREFERENCE':
       return { ...state, preferences: { ...state.preferences, [action.payload.key]: action.payload.value } };
+    case 'DELETE_PREFERENCE': {
+      const preferences = { ...state.preferences };
+      delete preferences[action.payload];
+      return { ...state, preferences };
+    }
     case 'SET_EDITORIAL':
       return { ...state, editorial: action.payload };
     case 'SET_EDITORIAL_VISAO':
@@ -765,6 +773,20 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'DELETE_PROJETO':
     case 'DELETE_PARTNERSHIP':
       return { ...state, projetos: state.projetos.filter(p => p.id !== action.payload) };
+    case 'SAVE_PROJETO_LIVRO':
+      return comLivroNoProjeto(state, action.payload);
+    case 'DELETE_PROJETO_LIVRO': {
+      const { projetoId, livroId } = action.payload;
+      return {
+        ...state,
+        projetos: state.projetos.map(projeto => projeto.id === projetoId
+          ? { ...projeto, livros: (projeto.livros ?? []).filter(livro => livro.id !== livroId) }
+          : projeto),
+        agendaItems: state.agendaItems.map(item => item.projetoLivroId === livroId
+          ? { ...item, projetoLivroId: null }
+          : item),
+      };
+    }
     case 'ADD_PROJETO_ETAPA':
       return {
         ...state,

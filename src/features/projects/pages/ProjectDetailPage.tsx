@@ -41,6 +41,7 @@ import { AgendaEventoDialog } from '../components/AgendaEventoDialog';
 import { FuncaoDoRoteiro } from '../components/FuncaoDoRoteiro';
 import { ProjetoCorPicker } from '../components/ProjetoCorPicker';
 import { ProjetoEventoFields } from '../components/ProjetoEventoFields';
+import { ProjetoLivrosSection } from '../components/ProjetoLivrosSection';
 import { ProjectMonthCalendar } from '../components/ProjectMonthCalendar';
 import { entregaDoProjeto } from '../lib/entrega';
 import { COR_PROJETO_PADRAO } from '../lib/projetoCores';
@@ -662,6 +663,9 @@ export function ProjectDetailPage() {
               </div>
             )}
           </SectionCard>
+          <Surface variant="outlined" padding="lg">
+            <ProjetoLivrosSection key={projeto.id} projeto={projeto} />
+          </Surface>
         </div>
       </div>
     </PageLayout>

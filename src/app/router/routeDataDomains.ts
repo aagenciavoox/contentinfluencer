@@ -28,6 +28,9 @@ export function getRouteDataDomains(href: string): AppDataDomain[] {
     // Blocos de gravação também: sem eles, roteiro que já está num bloco contava como pronto.
     return ['agenda', 'projects', 'library', 'recording'];
   }
+  if (pathname.startsWith('/biblioteca/') && pathname !== '/biblioteca/anotacoes') {
+    return ['library', 'library-generos', 'content', 'agenda'];
+  }
   if (pathname.startsWith('/biblioteca')) return ['library', 'library-generos', 'content'];
   if (pathname.startsWith('/criacao')) return ['production', 'content'];
   if (pathname.startsWith('/conteudos/')) return ['production', 'recording', 'library', 'templates'];

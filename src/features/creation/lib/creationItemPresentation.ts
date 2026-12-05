@@ -8,6 +8,7 @@ import {
   getDisplayStatus,
   normalizeContentStatus,
   PRODUCTION_TAGS,
+  statusWithReviewStage,
 } from '../../contents/lib/contentPipeline.ts';
 import { transitionCreationStatus, type CreationTab } from '../../contents/lib/creationContent.ts';
 import { estaEditado, tipoDaPeca } from '../../contents/lib/esteiraDisplay.ts';
@@ -17,6 +18,7 @@ import { contentReadableBody } from '../../contents/lib/carouselSlides.ts';
 export const CREATION_KANBAN_TABS = [
   'Ideias',
   'Roteiros',
+  'Revisados',
   'Produção',
   'Edição',
   'Publicados',
@@ -29,10 +31,15 @@ export const CREATION_VIEW_STORAGE_KEY = 'creation.viewMode';
 const TAB_TO_STATUS: Record<CreationKanbanTab, string> = {
   Ideias: CONTENT_STATUS.IDEIA,
   Roteiros: CONTENT_STATUS.ROTEIRO,
+  Revisados: CONTENT_STATUS.REVISADO,
   Produção: CONTENT_STATUS.PRODUCAO,
   Edição: CONTENT_STATUS.EDICAO,
   Publicados: CONTENT_STATUS.POSTADO,
 };
+
+export function getCreationKanbanTabs(reviewStageEnabled = false): CreationKanbanTab[] {
+  return CREATION_KANBAN_TABS.filter(tab => tab !== 'Revisados' || reviewStageEnabled);
+}
 
 export function isIdeaContent(content: Pick<Content, 'status'>) {
   return normalizeContentStatus(content.status) === CONTENT_STATUS.IDEIA;
@@ -68,6 +75,7 @@ export interface CreationCardPresentation {
 export function getCreationCardPresentation(
   content: Content,
   contas: readonly ContaRef[] = [],
+  reviewStageEnabled = false,
 ): CreationCardPresentation {
   if (content.deletedAt) {
     return {
@@ -118,7 +126,7 @@ export function getCreationCardPresentation(
     };
   }
 
-  const status = normalizeContentStatus(content.status);
+  const status = statusWithReviewStage(content.status, reviewStageEnabled);
   if (status === CONTENT_STATUS.IDEIA) {
     return {
       stageKind: 'idea',
@@ -149,7 +157,7 @@ export function getCreationCardPresentation(
 
   return {
     stageKind: 'script',
-    stageLabel: 'Roteiro',
+    stageLabel: status === CONTENT_STATUS.REVISADO ? CONTENT_STATUS.REVISADO : CONTENT_STATUS.ROTEIRO,
     completionBadge,
     isTrash: false,
     isIdea: false,
@@ -367,13 +375,14 @@ export function moveCreationToKanbanTab(
   return transitionCreationStatus(content, TAB_TO_STATUS[tab], now);
 }
 
-export function creationTabForContent(content: Content): CreationKanbanTab | null {
+export function creationTabForContent(content: Content, reviewStageEnabled = false): CreationKanbanTab | null {
   if (content.deletedAt || content.archivedAt) return null;
-  const status = normalizeContentStatus(content.status);
+  const status = statusWithReviewStage(content.status, reviewStageEnabled);
   const posted = status === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
   if (posted) return 'Publicados';
   if (status === CONTENT_STATUS.IDEIA) return 'Ideias';
   if (status === CONTENT_STATUS.ROTEIRO) return 'Roteiros';
+  if (status === CONTENT_STATUS.REVISADO) return 'Revisados';
   if (status === CONTENT_STATUS.PRODUCAO) return 'Produção';
   if (status === CONTENT_STATUS.EDICAO) return 'Edição';
   return null;

@@ -212,7 +212,7 @@ export function roteiroContaNaPostagem(input: {
   redeDe?: (platformId: string) => RedeSocial | null;
 }): boolean {
   if (conteudoDesligadoAMao(input)) return false;
-  const content = { formatoVisual: input.formato ?? null, writingMode: input.writingMode ?? null };
+  const content = { formatoVisual: input.formato ?? null, writingMode: input.writingMode ?? undefined };
   const publicacoes = input.publicacoes ?? [];
   if (publicacoes.length === 0) {
     return formatoContaNaMeta(formatoDaPublicacao(content, null), false);

@@ -12,7 +12,7 @@ import {
   type CreationItemActionHandlers,
 } from '../lib/creationItemActions';
 import {
-  CREATION_KANBAN_TABS,
+  getCreationKanbanTabs,
   getCreationCardTags,
   getCreationNoteExcerpt,
   getCreationTitle,
@@ -141,6 +141,7 @@ function CreationKanbanCard({
         pillar={pillar}
         series={series}
         platforms={platforms}
+        reviewStageEnabled={actions.reviewStageEnabled}
         menuItems={menuItems}
         selectionMode={selectionMode}
         selectable={selectable}
@@ -171,7 +172,7 @@ export function CreationKanbanView({
   // As colunas já são as etapas: uma aba de etapa só destaca a coluna, não some com as outras.
   const showAllStages = activeTab === 'Todos' || isCreationKanbanTab(activeTab);
   const columns: CreationTab[] = showAllStages
-    ? [...CREATION_KANBAN_TABS]
+    ? getCreationKanbanTabs(actions.reviewStageEnabled)
     : [activeTab];
 
   const canDropOn = (tab: CreationTab): tab is CreationKanbanTab =>
@@ -180,7 +181,7 @@ export function CreationKanbanView({
   return (
     <div className="flex h-[min(70vh,720px)] gap-3 overflow-x-auto pb-1">
       {columns.map(tab => {
-        const columnItems = filterContentsByCreationTab(contents, tab);
+        const columnItems = filterContentsByCreationTab(contents, tab, actions.reviewStageEnabled);
         const isActiveDrop = dropTarget === tab && canDropOn(tab);
 
         return (

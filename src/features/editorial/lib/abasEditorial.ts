@@ -1,27 +1,29 @@
 /**
- * O Editorial abre em Geral. Cada conta ativa é uma aba própria, em `?conta=`,
+ * O Editorial abre em Geral. O Guia de Marca usa `?aba=guia-de-marca`.
+ * Cada conta ativa é uma aba própria, em `?conta=`,
  * para o id da plataforma não colidir com os ids antigos de `?aba=`.
  *
  * `?aba=` antigo continua abrindo o bloco certo: a direção rola até os pilares,
  * os ajustes até as faixas, as contas até a primeira conta ativa e a continuidade
  * até a conferência de séries na Saúde do Planejamento.
  */
-export type EditorialAba = 'geral';
-
-export const EDITORIAL_ABAS: readonly EditorialAba[] = ['geral'];
+export const EDITORIAL_ABAS = ['geral', 'guia-de-marca'] as const;
+export type EditorialAba = (typeof EDITORIAL_ABAS)[number];
 
 export const ABA_EDITORIAL_PADRAO: EditorialAba = 'geral';
 
 export const ROTULO_DA_ABA: Record<EditorialAba, string> = {
   geral: 'Geral',
+  'guia-de-marca': 'Guia de Marca',
 };
 
 /** Frase da página, no “?” ao lado do título. */
 export const APOIO_DA_PAGINA = 'A voz, o público e o ritmo da sua criação.';
 
-/** Frase da aba Geral, no “?” ao lado da navegação. */
+/** Frase da aba, no “?” ao lado da navegação. */
 export const APOIO_DA_ABA: Record<EditorialAba, string> = {
   geral: 'Voz, pilares, ritmo e os limites que valem para todas as contas.',
+  'guia-de-marca': 'As fichas de edição podem ser gerais ou vinculadas a uma série ou quadro.',
 };
 
 /** Frase da aba de uma conta. */
@@ -78,9 +80,9 @@ const ABAS_ANTIGAS: Record<string, DestinoDeAba> = {
   rotina: { tipo: 'geral', ancora: ANCORA_FAIXAS },
 };
 
-/** Lê `?aba=`. Qualquer id conhecido ou desconhecido abre o Geral; a conta viva em `?conta=`. */
-export function abaEditorialDaUrl(_valor: string | null): EditorialAba {
-  return ABA_EDITORIAL_PADRAO;
+/** Lê `?aba=` para as abas fixas. A conta usa `?conta=`. */
+export function abaEditorialDaUrl(valor: string | null): EditorialAba {
+  return EDITORIAL_ABAS.find(aba => aba === valor) ?? ABA_EDITORIAL_PADRAO;
 }
 
 /** Para onde um id antigo de `?aba=` leva. Desconhecido cai no Geral, sem âncora. */
@@ -100,7 +102,7 @@ export function ehAbaAntiga(valor: string | null): boolean {
   return Boolean(valor && ABAS_ANTIGAS[valor]);
 }
 
-/** Parâmetros ao voltar para o Geral: some `?aba=`, `?conta=` e o formulário de conta nova. */
+/** Parâmetros ao abrir uma aba fixa, sem a seleção ou o formulário de conta. */
 export function paramsDaAba(atuais: URLSearchParams, aba: EditorialAba): URLSearchParams {
   const next = new URLSearchParams(atuais);
   next.delete('aba');

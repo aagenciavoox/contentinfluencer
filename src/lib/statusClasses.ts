@@ -7,6 +7,7 @@ import { CONTENT_STATUS, DISPLAY_STATUS, PRODUCTION_TAGS } from '../features/con
 export const STATUS_TOKEN: Record<string, string> = {
   [CONTENT_STATUS.IDEIA]: 'idea',
   [CONTENT_STATUS.ROTEIRO]: 'writing',
+  [CONTENT_STATUS.REVISADO]: 'writing',
   [CONTENT_STATUS.PRODUCAO]: 'production',
   [CONTENT_STATUS.EDICAO]: 'editing',
   [DISPLAY_STATUS.PROGRAMADO]: 'scheduled',

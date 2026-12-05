@@ -4,7 +4,7 @@ import { criarPublicacaoAgendada } from './destinations.ts';
 
 /** Ciclo efetivo: coluna nova ou, no legado, repost conta como ciclo 2+. */
 export function cicloDaPublicacao(
-  publicacao: Pick<ContentPlataforma, 'ciclo' | 'publicationKind'>,
+  publicacao: { ciclo?: number | null; publicationKind?: ContentPlataforma['publicationKind'] | null },
 ): number {
   if (typeof publicacao.ciclo === 'number' && publicacao.ciclo >= 1) return publicacao.ciclo;
   return publicacao.publicationKind === 'repost' ? 2 : 1;

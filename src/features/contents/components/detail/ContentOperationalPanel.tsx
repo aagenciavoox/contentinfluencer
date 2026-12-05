@@ -42,7 +42,8 @@ import {
   POSTING_WINDOWS,
   type PostingWindowId,
 } from '../../lib/postingWindow';
-import {getAllowedStatuses, getDisplayStatus, getStatusOptions} from '../../lib/contentPipeline';
+import {CONTENT_STATUS, getAllowedStatuses, getDisplayStatus, getStatusOptions, statusWithReviewStage} from '../../lib/contentPipeline';
+import {isReviewStageEnabled} from '../../../settings/lib/reviewStage';
 import {LivroMultiSelect} from './LivroMultiSelect';
 import {SelectField} from '../../../../components/ui/SelectField';
 import {SelectMenu, selectChangeEvent, selectOptionsFromChildren} from '../../../../components/ui/SelectMenu';
@@ -267,7 +268,8 @@ export function ContentStatusField({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const displayStatus = getDisplayStatus({status, publishDate, postedAt});
+  const reviewStageEnabled = allowedStatuses.includes(CONTENT_STATUS.REVISADO);
+  const displayStatus = getDisplayStatus({status: statusWithReviewStage(status, reviewStageEnabled), publishDate, postedAt});
 
   useEffect(() => {
     if (!open) return;
@@ -298,7 +300,7 @@ export function ContentStatusField({
       {open ? (
         <div className="absolute left-0 right-0 top-full z-50 mt-1 rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-1 shadow-[var(--shadow-dropdown)]">
           {/* Todas as etapas na ordem; as que a regra não permite agora ficam visíveis e travadas. */}
-          {getStatusOptions(status).map(option => {
+          {getStatusOptions(status, reviewStageEnabled).map(option => {
             const permitida = option.disponivel && allowedStatuses.includes(option.status);
             return (
               <button
@@ -545,7 +547,7 @@ export function ContentOperationalPanel({
     [draft.formatoVisual, series],
   );
   const postingWindow = getPostingWindowFromTime(draft.publishTime);
-  const allowedStatuses = getAllowedStatuses(draft.status);
+  const allowedStatuses = getAllowedStatuses(draft.status, isReviewStageEnabled(state.preferences));
   const publishWeekday = useMemo(() => {
     if (!publishDateOnly) return null;
     try {

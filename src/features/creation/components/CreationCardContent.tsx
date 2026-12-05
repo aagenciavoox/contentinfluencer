@@ -80,6 +80,7 @@ export interface CreationCardContentProps {
   pillar?: Pilar | null;
   series?: Serie | null;
   platforms?: readonly ContaRef[];
+  reviewStageEnabled?: boolean;
   menuItems: MoreMenuItem[];
   selectionMode?: boolean;
   selectable?: boolean;
@@ -97,6 +98,7 @@ export function CreationCardContent({
   pillar,
   series,
   platforms,
+  reviewStageEnabled,
   menuItems,
   selectionMode = false,
   selectable = false,
@@ -105,7 +107,7 @@ export function CreationCardContent({
   stopInteractivePropagation = false,
   onToggleSelect,
 }: CreationCardContentProps) {
-  const presentation = getCreationCardPresentation(content, platforms);
+  const presentation = getCreationCardPresentation(content, platforms, reviewStageEnabled);
   const { isIdea, isTrash, completionBadge, stageKind, stageLabel } = presentation;
   const isCarousel = content.writingMode === 'carrossel';
   const showSelect = Boolean(selectable && onToggleSelect && !isTrash);

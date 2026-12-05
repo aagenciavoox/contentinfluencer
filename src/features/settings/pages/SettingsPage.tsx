@@ -29,6 +29,7 @@ import { APP_VERSION } from '../../../lib/appVersion';
 import type { AppTheme } from '../../../lib/themeStorage';
 import { cn } from '../../../lib/utils';
 import { atualizarPreferencias } from '../../editorial/lib/editorialSettings';
+import { isReviewStageEnabled, REVIEW_STAGE_PREFERENCE_KEY } from '../lib/reviewStage';
 import {
   DEFAULT_GENTLE_EXPERIENCE,
   GENTLE_EXPERIENCE_PREFERENCE_KEY,
@@ -77,6 +78,7 @@ export function SettingsPage() {
   const moduleFlags = getModuleFlags(state.preferences);
   const gentleExperience = getGentleExperienceSettings(state.preferences);
   const writingWorkspace = getWritingWorkspaceSettings(state.preferences);
+  const reviewStageEnabled = isReviewStageEnabled(state.preferences);
 
   const userName = String(user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? '').trim();
   const userEmail = user?.email ?? '';
@@ -143,6 +145,16 @@ export function SettingsPage() {
   ];
 
   const producaoRows = [
+    {
+      id: 'opcao-etapa-revisados',
+      title: 'Etapa Revisados',
+      description: 'Permite marcar roteiros como revisados antes de passar para Produção.',
+      enabled: reviewStageEnabled,
+      onToggle: () => dispatch({
+        type: 'SET_PREFERENCE',
+        payload: { key: REVIEW_STAGE_PREFERENCE_KEY, value: !reviewStageEnabled },
+      }),
+    },
     ...(!isMobile
       ? [
           {

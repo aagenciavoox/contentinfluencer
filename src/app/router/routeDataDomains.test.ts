@@ -17,6 +17,7 @@ function testNavigationSequencePrefetchDomains() {
     'recording',
   ]);
   assert.deepEqual(getRouteDataDomains('/biblioteca'), ['library', 'library-generos', 'content']);
+  assert.deepEqual(getRouteDataDomains('/biblioteca/livro-1'), ['library', 'library-generos', 'content', 'agenda']);
   assert.deepEqual(getRouteDataDomains('/series'), ['production', 'content']);
   assert.deepEqual(getRouteDataDomains('/editorial'), [
     'production',

@@ -34,6 +34,7 @@ export type PersistenceApi = Pick<DatabaseModule,
   | 'saveProjetoEtapas'
   | 'saveProjetoConteudos'
   | 'saveProjetoLivro'
+  | 'deleteProjetoLivro'
   | 'deleteProjetoEtapa'
   | 'deleteProjeto'
   | 'savePilar'
@@ -77,6 +78,7 @@ export type PersistenceApi = Pick<DatabaseModule,
   | 'saveTemplate'
   | 'deleteTemplate'
   | 'savePreference'
+  | 'deletePreference'
   | 'saveEditorial'
   | 'saveEditorialVisao'
   | 'saveGoldenRule'
@@ -307,6 +309,9 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await Promise.all([
         persistenceApi.saveProjetoEtapas(action.payload.etapas || []),
         persistenceApi.saveProjetoConteudos(action.payload.id, action.payload.contentIds || []),
+        ...(action.type === 'ADD_PROJETO'
+          ? (action.payload.livros ?? []).map(livro => persistenceApi.saveProjetoLivro({ ...livro, userId }))
+          : []),
       ]);
       return;
 
@@ -478,6 +483,14 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await persistenceApi.savePeriodoAnalise({ ...action.payload, userId });
       return;
 
+    case 'SAVE_PROJETO_LIVRO':
+      await persistenceApi.saveProjetoLivro({ ...action.payload, userId }, action.atualizarExistente);
+      return;
+
+    case 'DELETE_PROJETO_LIVRO':
+      await persistenceApi.deleteProjetoLivro(action.payload.projetoId, action.payload.livroId);
+      return;
+
     case 'ADD_AGENDA':
     case 'UPDATE_AGENDA':
     case 'ADD_AGENDA_ITEM':
@@ -562,6 +575,10 @@ export async function persistAction({ action, userId, state, api }: PersistActio
     case 'SET_PREFERENCE':
     case 'UPDATE_PREFERENCE':
       await persistenceApi.savePreference(action.payload.key, action.payload.value);
+      return;
+
+    case 'DELETE_PREFERENCE':
+      await persistenceApi.deletePreference(action.payload);
       return;
 
     case 'SET_EDITORIAL':

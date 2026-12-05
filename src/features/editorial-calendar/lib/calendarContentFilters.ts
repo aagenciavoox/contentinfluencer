@@ -1,6 +1,6 @@
 import type {Platform} from '../../../lib/database';
 import {rotuloConta} from '../../contas/lib/contas.ts';
-import {CONTENT_STATUS, DISPLAY_STATUS} from '../../contents/lib/contentPipeline';
+import {CONTENT_STATUS, DISPLAY_STATUS, isWritingStatus} from '../../contents/lib/contentPipeline';
 import {STATUS_EDITADO} from '../../contents/lib/esteiraDisplay';
 
 export const ALL_PLATFORMS = 'todas';
@@ -43,7 +43,9 @@ export function matchesContentFilters(input: {
   /** Roteiro editado (ou design pronto): entra só no filtro Editado, não em Edição nem Produção. */
   editado?: boolean;
 }) {
-  const statusDoFiltro = input.editado ? STATUS_EDITADO : input.status;
+  const statusDoFiltro = input.editado
+    ? STATUS_EDITADO
+    : isWritingStatus(input.status) ? CONTENT_STATUS.ROTEIRO : input.status;
   if (input.statusFilter !== ALL_STATUSES && statusDoFiltro !== input.statusFilter) return false;
   if (input.platformFilter !== ALL_PLATFORMS && !input.platformNames.includes(input.platformFilter)) return false;
   return true;

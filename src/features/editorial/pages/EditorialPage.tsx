@@ -12,13 +12,17 @@ import { useAppContext } from '../../../context/AppContext';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import type { Platform } from '../../../lib/database';
 import { contasAtivas, iconeDaConta, ordenarContas, rotuloConta } from '../../contas/lib/contas';
+import { BrandGuidePanel } from '../components/BrandGuidePanel';
 import { DirecaoEditorialPanel } from '../components/DirecaoEditorialPanel';
 import {
+  abaEditorialDaUrl,
   ANCORA_IDENTIDADE,
   ANCORA_PLANEJAMENTO,
   ANCORA_REGRAS_E_AVISOS,
   APOIO_DA_ABA,
   APOIO_DA_CONTA,
+  EDITORIAL_ABAS,
+  ROTULO_DA_ABA,
   paramsDaAba,
   paramsDaConta,
   urlDaAbaAntiga,
@@ -30,25 +34,33 @@ const ATALHOS_GERAL = [
   { id: ANCORA_REGRAS_E_AVISOS, label: 'Regras e avisos' },
 ] as const;
 
-type AbaVisivel = 'geral' | string;
-
 export function EditorialPage() {
   const { state } = useAppContext();
   const isMobile = useIsMobile();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [formularioConta, setFormularioConta] = useState<Platform | 'nova' | null>(null);
+  const [secaoAtiva, setSecaoAtiva] = useState<string>(ANCORA_IDENTIDADE);
   const contas = useMemo(
     () => ordenarContas(contasAtivas(state.platforms)),
     [state.platforms],
   );
-  const novaConta = searchParams.get('novaConta') === '1';
+  const abaParam = searchParams.get('aba');
+  const abaFixa = abaEditorialDaUrl(abaParam);
+  const noGuia = abaFixa === 'guia-de-marca';
+  const novaConta = !noGuia && searchParams.get('novaConta') === '1';
 
   useEffect(() => {
     if (novaConta) setFormularioConta('nova');
   }, [novaConta]);
 
-  const abaParam = searchParams.get('aba');
+  useEffect(() => {
+    const hash = location.hash.replace(/^#/, '');
+    if (ATALHOS_GERAL.some(item => item.id === hash)) {
+      setSecaoAtiva(hash);
+    }
+  }, [location.hash]);
+
   if (abaParam === 'series' || abaParam === 'quadros') {
     return <Navigate to="/series" replace />;
   }
@@ -58,24 +70,24 @@ export function EditorialPage() {
     return <Navigate to={destinoAntigo} replace />;
   }
 
-  const contaParam = searchParams.get('conta');
+  const contaParam = noGuia ? null : searchParams.get('conta');
   const conta = contas.find(item => item.id === contaParam) ?? null;
   if (contaParam && !conta) {
     const params = paramsDaAba(searchParams, 'geral').toString();
     return <Navigate to={`/editorial${params ? `?${params}` : ''}`} replace />;
   }
 
-  const abaAtiva: AbaVisivel = conta?.id ?? 'geral';
+  const abaAtiva = conta?.id ?? abaFixa;
   const noGeral = abaAtiva === 'geral';
-  const abaOptions: SegmentTabOption<AbaVisivel>[] = [
-    { id: 'geral', label: 'Geral' },
+  const abaOptions: SegmentTabOption[] = [
+    ...EDITORIAL_ABAS.map(id => ({ id, label: ROTULO_DA_ABA[id] })),
     ...contas.map(item => ({
       id: item.id,
       label: rotuloConta(item),
       icon: <PlatformIcon platform={iconeDaConta(item)} className="h-4 w-4" />,
     })),
   ];
-  const apoio = noGeral ? APOIO_DA_ABA.geral : APOIO_DA_CONTA;
+  const apoio = conta ? APOIO_DA_CONTA : APOIO_DA_ABA[abaFixa];
 
   const adicionarConta = (
     <AppButton
@@ -89,10 +101,9 @@ export function EditorialPage() {
     </AppButton>
   );
 
-  const handleAbaChange = (novaAba: AbaVisivel) => {
-    setSearchParams(prev => (
-      novaAba === 'geral' ? paramsDaAba(prev, 'geral') : paramsDaConta(prev, novaAba)
-    ), { replace: true });
+  const handleAbaChange = (novaAba: string) => {
+    const fixa = EDITORIAL_ABAS.find(aba => aba === novaAba);
+    setSearchParams(prev => fixa ? paramsDaAba(prev, fixa) : paramsDaConta(prev, novaAba), { replace: true });
   };
 
   const mudarFormulario = (valor: Platform | 'nova' | null) => {
@@ -105,15 +116,6 @@ export function EditorialPage() {
       }, { replace: true });
     }
   };
-
-  const [secaoAtiva, setSecaoAtiva] = useState<string>(ANCORA_IDENTIDADE);
-
-  useEffect(() => {
-    const hash = location.hash.replace(/^#/, '');
-    if (ATALHOS_GERAL.some(item => item.id === hash)) {
-      setSecaoAtiva(hash);
-    }
-  }, [location.hash]);
 
   const rolarParaSecao = (id: string) => {
     setSecaoAtiva(id);
@@ -156,14 +158,14 @@ export function EditorialPage() {
   const abasDesktop = (
     <div className="flex min-w-0 items-center gap-2">
       <div className="min-w-0 flex-1">
-        <SegmentTabs<AbaVisivel>
+        <SegmentTabs
           options={abaOptions}
           value={abaAtiva}
           onChange={handleAbaChange}
           ariaLabel="Abas do Editorial"
         />
       </div>
-      {adicionarConta}
+      {!noGuia ? adicionarConta : null}
     </div>
   );
 
@@ -190,7 +192,7 @@ export function EditorialPage() {
         <div className="stack-xs">
           <div className="flex min-w-0 items-center gap-1.5">
             <div className="mobile-h-scroll scrollbar-none min-w-0 flex-1">
-              <SegmentTabs<AbaVisivel>
+              <SegmentTabs
                 options={abaOptions}
                 value={abaAtiva}
                 onChange={handleAbaChange}
@@ -198,27 +200,31 @@ export function EditorialPage() {
                 className="w-max"
               />
             </div>
-            <AppButton
-              variant="secondary"
-              size="sm"
-              iconOnly
-              aria-label="Adicionar conta"
-              title="Adicionar conta"
-              onClick={() => setFormularioConta('nova')}
-            >
-              <Plus className="h-4 w-4" />
-            </AppButton>
+            {!noGuia ? (
+              <AppButton
+                variant="secondary"
+                size="sm"
+                iconOnly
+                aria-label="Adicionar conta"
+                title="Adicionar conta"
+                onClick={() => setFormularioConta('nova')}
+              >
+                <Plus className="h-4 w-4" />
+              </AppButton>
+            ) : null}
             <Ajuda alinhar="fim" rotulo="Sobre esta aba" texto={apoio} />
           </div>
           {atalhosSecoes}
         </div>
       )}
     >
-      <DirecaoEditorialPanel
-        conta={conta}
-        formularioConta={formularioConta}
-        onFormularioConta={mudarFormulario}
-      />
+      {noGuia ? <BrandGuidePanel /> : (
+        <DirecaoEditorialPanel
+          conta={conta}
+          formularioConta={formularioConta}
+          onFormularioConta={mudarFormulario}
+        />
+      )}
     </PageLayout>
   );
 }

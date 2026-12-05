@@ -8,7 +8,7 @@ import {getSession, type Session} from './supabase.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;
 
-export const CONTENT_STATUSES = ['Ideia', 'Roteiro', 'Produção', 'Edição', 'Publicado'] as const;
+export const CONTENT_STATUSES = ['Ideia', 'Roteiro', 'Revisado', 'Produção', 'Edição', 'Publicado'] as const;
 export type ContentStatus = typeof CONTENT_STATUSES[number];
 
 const LEGACY_STATUS: Record<string, ContentStatus> = {

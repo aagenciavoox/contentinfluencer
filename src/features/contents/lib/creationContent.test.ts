@@ -62,6 +62,8 @@ function testStablePipelineTransitions() {
     notes: 'Começar com uma pergunta.\n\nDepois explicar o contexto.',
   });
   const promoted = promoteContentToScript(source, '2026-07-25T11:00:00.000Z');
+  const reviewed = applyStatusChange(promoted, 'Revisado', '2026-07-25T11:30:00.000Z');
+  const production = applyStatusChange(reviewed, 'Produção', '2026-07-25T11:45:00.000Z');
   const demoted = demoteContentToIdea(promoted, '2026-07-25T12:00:00.000Z');
 
   assert.equal(promoted.id, 'stable-id');
@@ -71,6 +73,12 @@ function testStablePipelineTransitions() {
     '<p>Começar com uma pergunta.</p><p>Depois explicar o contexto.</p>',
   );
   assert.equal(promoted.notes, source.notes);
+  assert.equal(reviewed.status, 'Revisado');
+  assert.equal(reviewed.script, promoted.script);
+  assert.equal(reviewed.tags.includes('gravar'), false);
+  assert.equal(production.id, 'stable-id');
+  assert.equal(production.status, 'Produção');
+  assert.equal(production.tags.includes('gravar'), true);
   assert.equal(demoted.id, 'stable-id');
   assert.equal(demoted.status, 'Ideia');
 }
@@ -255,12 +263,21 @@ function testCreationTabsExcludeArchivedFromActiveTabs() {
     Todos: 6,
     Ideias: 1,
     Roteiros: 1,
+    Revisados: 0,
     Produção: 1,
     Edição: 1,
     Publicados: 2,
     Arquivados: 1,
     Lixeira: 1,
   });
+
+  const revisado = createContent({id: 'reviewed', status: 'Revisado'});
+  const comRevisado = [...contents, revisado];
+  assert.deepEqual(filterContentsByCreationTab(comRevisado, 'Revisados'), []);
+  assert.deepEqual(filterContentsByCreationTab(comRevisado, 'Roteiros'), [contents[1], revisado]);
+  assert.deepEqual(filterContentsByCreationTab(comRevisado, 'Revisados', true), [revisado]);
+  assert.deepEqual(filterContentsByCreationTab(comRevisado, 'Roteiros', true), [contents[1]]);
+  assert.equal(getCreationTabCounts(comRevisado, true).Revisados, 1);
 }
 
 function testSharedCreationFiltersIncludeOriginAndSearch() {

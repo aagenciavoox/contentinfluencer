@@ -37,6 +37,18 @@ import type {Session} from '../supabase.ts';
 import {erroDaTemporadaDoConteudo, escopoDe, resolverTemporada, temporadaNoEscopo, type Temporada} from '../serieEstrutura.ts';
 import {carregarTemporadas, seriesNo} from './temporadas.ts';
 
+async function ensureReviewStageEnabled(session: Session, status: string) {
+  if (status !== 'Revisado') return;
+  const {data, error} = await session.client
+    .from('user_preferences')
+    .select('value')
+    .eq('user_id', session.userId)
+    .eq('key', 'script_review_stage')
+    .maybeSingle();
+  if (error) throw error;
+  if (data?.value !== 'true') throw new Error('Ative a etapa Revisados nas Configurações do Content OS.');
+}
+
 const statusSchema = z.enum(CONTENT_STATUSES);
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
 const timeSchema = z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM');
@@ -187,7 +199,7 @@ export function registerConteudos(server: McpServer) {
     {
       title: 'Listar conteúdos',
       description:
-        'Lista ideias, roteiros, conteúdos em produção e publicados do Content OS. ' +
+        'Lista ideias, roteiros, revisados, conteúdos em produção e publicados do Content OS. ' +
         'Cada item traz função, origem, se conta na grade, a legenda compartilhada, os livro_ids, os temas, a janela e o horário de gravação. ' +
         'Ideias são conteúdos com status "Ideia". Retorna resumo sem o texto do roteiro; use ver_conteudo para o texto completo.',
       inputSchema: {
@@ -353,6 +365,7 @@ export function registerConteudos(server: McpServer) {
       ordem_episodio?: number | null;
     },
   ) {
+    await ensureReviewStageEnabled(session, input.status);
     const lookups = await loadLookups(session);
     const serieId = resolveSerie(lookups, input.serie) ?? null;
     const serie = serieId ? lookups.series.find(s => s.id === serieId) : null;
@@ -619,7 +632,7 @@ export function registerConteudos(server: McpServer) {
     {
       title: 'Mudar status',
       description:
-        'Move conteúdos no fluxo Ideia → Roteiro → Produção → Edição → Publicado. Dá para pular ou voltar etapas. ' +
+        'Move conteúdos no fluxo Ideia → Roteiro → Revisado (quando ativado) → Produção → Edição → Publicado. Dá para pular ou voltar etapas. ' +
         'Ao sair de Ideia, as notas da ideia viram rascunho do roteiro. ' +
         'Ao voltar para Ideia, o roteiro e o rascunho entram no texto da ideia (o roteiro fica guardado). ' +
         'Produção e Edição exigem título e roteiro escritos (no carrossel, alguma tela com texto ou imagem). Publicado registra a data de publicação e fixa a função editorial da peça.',
@@ -629,6 +642,7 @@ export function registerConteudos(server: McpServer) {
       },
     },
     tool(async (args, session) => {
+      await ensureReviewStageEnabled(session, args.status);
       const rows = await fetchContents(session, args.ids);
       const lookups = await loadLookups(session);
       const now = nowIso();

@@ -1136,8 +1136,7 @@ input.caption-locked:focus {
   padding: 0 var(--space-xs);
 }
 
-/* Abas de etapa no desktop: em janelas de ~1000–1200px elas invadiam Arquivados/Lixeira.
-   Rolam na horizontal (com o esmaecimento de useScrollEdgeFade) em vez de vazar. */
+/* As etapas do desktop rolam na horizontal quando a largura disponível termina. */
 .creation-hub-tabs.segment-tabs {
   display: flex;
   max-width: 100%;
@@ -1160,6 +1159,18 @@ input.caption-locked:focus {
 
 .creation-hub-toolbar > div:first-child {
   flex-basis: 24rem;
+}
+
+.creation-hub-toolbar .filter-bar--fluid-search .filter-bar-search {
+  flex-basis: 12rem;
+}
+
+.creation-hub-toolbar .filter-bar-controls > .inline-stack-sm {
+  max-width: 100%;
+}
+
+.creation-hub-format-filter > .filter-chip {
+  min-height: var(--control-height);
 }
 
 .creation-hub-footer .pagination-bar {

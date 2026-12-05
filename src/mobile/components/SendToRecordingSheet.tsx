@@ -9,7 +9,7 @@ import { AppButton } from '../../components/ui/AppButton';
 import { Text } from '../../components/ui/Text';
 import { TagSelect } from '../../components/ui/TagSelect';
 import type { Content, RecordingBlock } from '../../lib/database';
-import { CONTENT_STATUS, canAdvanceToRecording } from '../../features/contents/lib/contentPipeline';
+import { canAdvanceToRecording, isWritingStatus } from '../../features/contents/lib/contentPipeline';
 import { addBlockContent, getOrderedBlockContents } from '../../features/recording/lib/recordingWorkflow';
 import { montarBlocoDeGravacao } from '../../features/recording/lib/blocoDeGravacao';
 import { getErrorMessage } from '../../lib/saveFeedback';
@@ -69,7 +69,7 @@ export function SendToRecordingSheet({
       payload: { blockId: block.id, contents: nextContents },
     });
 
-    if (content.status === CONTENT_STATUS.ROTEIRO && canMoveToReady) {
+    if (isWritingStatus(content.status) && canMoveToReady) {
       await onPersist({}, { advanceToReady: true });
     }
 

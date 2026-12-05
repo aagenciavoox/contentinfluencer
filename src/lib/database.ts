@@ -720,6 +720,10 @@ export interface ProjetoLivro {
   userId: string;
   nome: string;
   bibliotecaItemId: string | null;
+  totalPaginas?: number | null;
+  metaPaginasDia?: number | null;
+  dataInicio?: string | null;
+  dataFim?: string | null;
   createdAt: string;
 }
 
@@ -802,6 +806,12 @@ export interface Template {
   updatedAt: string;
 }
 
+export interface PlanoLeituraEvento {
+  totalPaginas: number;
+  metaPaginasDia: number | null;
+  paginaInicial: number | null;
+}
+
 export interface AgendaItem {
   id: string;
   userId: string;
@@ -817,6 +827,7 @@ export interface AgendaItem {
   projetoLivroId?: string | null;
   /** Livro da Biblioteca do período de leitura. Funciona com ou sem projeto. */
   bibliotecaItemId?: string | null;
+  planoLeitura?: PlanoLeituraEvento | null;
   createdAt: string;
 }
 
@@ -1057,6 +1068,22 @@ function parsePreferenceValue(value: string) {
 
 function serializePreferenceValue(value: unknown) {
   return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+async function fetchPreferences(userId: string): Promise<AppData['preferences']> {
+  if (!supabase) return {};
+  const preferences = new Map<string, unknown>();
+  const pageSize = 500;
+  let lastKey: string | undefined;
+
+  for (;;) {
+    let query = supabase.from('user_preferences').select('key, value').eq('user_id', userId);
+    if (lastKey !== undefined) query = query.gt('key', lastKey);
+    const page = assertQuerySuccess('preferences fetch', await query.order('key').limit(pageSize)) ?? [];
+    for (const row of page) preferences.set(row.key, parsePreferenceValue(row.value));
+    if (page.length < pageSize) return Object.fromEntries(preferences);
+    lastKey = page[page.length - 1].key;
+  }
 }
 
 function assertQuerySuccess<T>(label: string, result: { data: T; error: { message?: string } | null }): T {
@@ -1831,6 +1858,10 @@ const mp = {
       userId: livro.user_id,
       nome: livro.nome,
       bibliotecaItemId: livro.biblioteca_item_id ?? null,
+      totalPaginas: livro.total_paginas ?? null,
+      metaPaginasDia: livro.meta_paginas_dia ?? null,
+      dataInicio: livro.data_inicio ?? null,
+      dataFim: livro.data_fim ?? null,
       createdAt: livro.created_at,
     })),
   }),
@@ -1857,6 +1888,11 @@ const mp = {
     dateEnd: r.date_end ? String(r.date_end).slice(0, 10) : null,
     projetoLivroId: r.projeto_livro_id ?? null,
     bibliotecaItemId: r.biblioteca_item_id ?? null,
+    planoLeitura: r.tipo === 'Período de leitura' && r.leitura_total_paginas > 0 ? {
+      totalPaginas: r.leitura_total_paginas,
+      metaPaginasDia: r.leitura_meta_paginas_dia ?? null,
+      paginaInicial: r.leitura_pagina_inicial ?? null,
+    } : null,
   }),
   postIt: (r: Row): PlanejamentoPostIt => ({
     id: r.id,
@@ -2113,7 +2149,7 @@ function buildContentScheduleSelect(
   return columns.join(', ');
 }
 
-type SupabaseListResult<T> = { data: T; error: { message?: string } | null; count?: number | null };
+type SupabaseListResult<T> = { data: T | null; error: { message?: string } | null; count?: number | null };
 
 async function runContentScheduleSelect<T>(
   label: string,
@@ -2275,7 +2311,8 @@ export async function fetchContentsPage(
   userId: string,
   query: ContentsListQuery,
 ): Promise<PaginatedResult<Content>> {
-  if (!supabase) return { items: [], total: 0 };
+  const client = supabase;
+  if (!client) return { items: [], total: 0 };
 
   const from = (query.page - 1) * query.pageSize;
   const to = from + query.pageSize - 1;
@@ -2283,7 +2320,7 @@ export async function fetchContentsPage(
   const ascending = query.sortDirection === 'asc';
 
   const buildPageRequest = (select: string, includeArchiveFilter = true) => {
-    let pageRequest = supabase
+    let pageRequest = client
       .from('contents')
       .select(select, { count: 'exact' })
       .eq('user_id', userId)
@@ -2344,11 +2381,12 @@ export async function fetchContentsPage(
 }
 
 export async function fetchArchivedContents(userId: string): Promise<Content[]> {
-  if (!supabase) return [];
+  const client = supabase;
+  if (!client) return [];
 
   const contentsResult = await runContentScheduleSelect<Row[]>(
     'archived contents fetch',
-    select => supabase
+    select => client
       .from('contents')
       .select(select)
       .eq('user_id', userId)
@@ -2368,11 +2406,12 @@ export async function fetchArchivedContents(userId: string): Promise<Content[]> 
 }
 
 export async function fetchDeletedContents(userId: string): Promise<Content[]> {
-  if (!supabase) return [];
+  const client = supabase;
+  if (!client) return [];
 
   const contentsResult = await runContentScheduleSelect<Row[]>(
     'deleted contents fetch',
-    select => supabase
+    select => client
       .from('contents')
       .select(select)
       .eq('user_id', userId)
@@ -2441,13 +2480,14 @@ export async function fetchContentStatusCounts(
 
 export async function fetchContentStats(userId: string): Promise<{ editorialCount: number; postedCount: number; libraryCount: number }> {
   if (!supabase) return { editorialCount: 0, postedCount: 0, libraryCount: 0 };
+  const client = supabase;
 
   const runContentCount = (
     mode: 'editorial' | 'published',
     includeArchiveFilter: boolean,
     includePostedAt: boolean,
   ) => {
-    let query = supabase
+    let query = client
       .from('contents')
       // Contador do menu: 'estimated' é exato em tabela pequena e usa a estimativa do planner nas grandes.
       .select('id', {count: 'estimated', head: true})
@@ -2691,6 +2731,7 @@ export async function fetchDataDomains(
   userId?: string | null,
 ): Promise<Partial<AppData>> {
   if (!supabase) return empty();
+  const client = supabase;
   const uid = userId ?? (await currentUserId());
   if (!uid) return empty();
   const requested = new Set(domains);
@@ -2705,9 +2746,9 @@ export async function fetchDataDomains(
 
   if (requested.has('bootstrap')) {
     tasks.push((async () => {
-      const [platformsResult, prefsResult, contaResult, visaoResult, destinosResult, limitesResult, decisoesResult, ajustesResult, vigenciasResult, metasContaResult, pausasResult, excecoesResult, cientesResult] = await Promise.all([
+      const [platformsResult, preferences, contaResult, visaoResult, destinosResult, limitesResult, decisoesResult, ajustesResult, vigenciasResult, metasContaResult, pausasResult, excecoesResult, cientesResult] = await Promise.all([
         platformsPromise!,
-        supabase.from('user_preferences').select('*').eq('user_id', uid),
+        fetchPreferences(uid),
         supabase.from('editorial_conta').select('*').eq('user_id', uid).maybeSingle(),
         supabase.from('editorial_visao').select('*').eq('user_id', uid).maybeSingle(),
         supabase.from('editorial_destino_padrao').select('platform_id').eq('user_id', uid),
@@ -2721,12 +2762,8 @@ export async function fetchDataDomains(
         supabase.from('editorial_aviso_ciente').select('semana_inicio, tipo, platform_id, formato, nota').eq('user_id', uid),
       ]);
       const platforms = assertQuerySuccess('platforms fetch', platformsResult) || [];
-      const prefs = assertQuerySuccess('preferences fetch', prefsResult) || [];
       payload.platforms = platforms.map(mp.platform);
-      payload.preferences = prefs.reduce(
-        (acc: Record<string, unknown>, p: Row) => ({ ...acc, [p.key]: parsePreferenceValue(p.value) }),
-        {},
-      );
+      payload.preferences = preferences;
       payload.editorial = editorialDasLinhas(
         assertQuerySuccess('editorial_conta fetch', contaResult),
         assertQuerySuccess('editorial_destino_padrao fetch', destinosResult) || [],
@@ -2766,7 +2803,7 @@ export async function fetchDataDomains(
     tasks.push((async () => {
       const [pilaresResult, seriesResult, cenariosResult, looksResult] = await Promise.all([
         supabase.from('pilares').select('*, pilar_plataformas(*)').eq('user_id', uid).is('deleted_at', null),
-        lerSeriesComAcompanhamento(uid),
+        lerSeriesComAcompanhamento(client, uid),
         supabase.from('cenarios').select('*').eq('user_id', uid).is('deleted_at', null),
         supabase.from('looks').select('*').eq('user_id', uid).is('deleted_at', null).order('numero'),
       ]);
@@ -2842,7 +2879,7 @@ export async function fetchDataDomains(
         select: string,
         includeArchiveFilter = true,
       ) => {
-        let domainQuery = supabase.from('contents')
+        let domainQuery = client.from('contents')
           .select(select)
           .eq('user_id', uid)
           .is('deleted_at', null)
@@ -3446,12 +3483,12 @@ function metaDaSerieDaLinha(row: Row): MetaDaSerieNoEscopo[] {
 }
 
 /** Séries com acompanhamentos e metas por escopo; sem a migração 20261103120000, sem eles. */
-async function lerSeriesComAcompanhamento(uid: string) {
-  const completo = await supabase.from('series')
+async function lerSeriesComAcompanhamento(client: NonNullable<typeof supabase>, uid: string) {
+  const completo = await client.from('series')
     .select('*, serie_pilares(pilar_id), serie_plataformas(*), serie_acompanhamento(*), serie_meta(*)')
     .eq('user_id', uid).is('deleted_at', null);
   if (!completo.error || !/serie_acompanhamento|serie_meta|relationship/i.test(completo.error.message)) return completo;
-  return supabase.from('series').select('*, serie_pilares(pilar_id), serie_plataformas(*)').eq('user_id', uid).is('deleted_at', null);
+  return client.from('series').select('*, serie_pilares(pilar_id), serie_plataformas(*)').eq('user_id', uid).is('deleted_at', null);
 }
 
 
@@ -3858,6 +3895,14 @@ export async function savePreference(key: string, value: any): Promise<void> {
   if (error) throw new Error(`preferences: ${error.message}`);
 }
 
+export async function deletePreference(key: string): Promise<void> {
+  if (!supabase) return;
+  const uid = await currentUserId();
+  if (!uid) return;
+  const { error } = await supabase.from('user_preferences').delete().eq('user_id', uid).eq('key', key);
+  if (error) throw new Error(`preferences: ${error.message}`);
+}
+
 const PLATFORM_ACCOUNT_COLUMNS = ['rede', 'handle', 'updated_at'] as const;
 
 export class ContaMigracaoPendenteError extends Error {
@@ -3883,7 +3928,7 @@ export async function savePlatform(platform: Omit<Platform, 'createdAt'>): Promi
   };
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const { error } = await supabase.from('platforms').upsert(row, { onConflict: 'id' });
+    const error: { message: string } | null = (await supabase.from('platforms').upsert(row, { onConflict: 'id' })).error;
     if (!error) return;
     if (row.rede === 'blog' && error.message?.includes('platforms_rede_check')) {
       // Banco sem a migração do Blog/site. Uma conta chamada Blog/site volta a ser lida
@@ -3892,7 +3937,7 @@ export async function savePlatform(platform: Omit<Platform, 'createdAt'>): Promi
       row = { ...row, rede: 'outra' };
       continue;
     }
-    const missing = PLATFORM_ACCOUNT_COLUMNS.find(column =>
+    const missing = PLATFORM_ACCOUNT_COLUMNS.find((column): boolean =>
       column in row && !!error.message && isMissingNamedColumn(error.message, column),
     );
     if (!missing) throw new Error(`platforms: ${error.message}`);
@@ -5089,6 +5134,7 @@ export async function saveContentPlataformas(
   plataformas: ContentPlataforma[]
 ): Promise<void> {
   if (!supabase) return;
+  const client = supabase;
 
   const {data: existing, error: existingError} = await supabase
     .from('content_plataformas')
@@ -5136,7 +5182,7 @@ export async function saveContentPlataformas(
     let saved = rows.length === 0;
 
     const upsertRows = async (payload: Array<Record<string, unknown>>) => {
-      const {error} = await supabase.from('content_plataformas').upsert(payload);
+      const {error} = await client.from('content_plataformas').upsert(payload);
       return error;
     };
 
@@ -5471,17 +5517,34 @@ export async function deleteTemplate(id: string): Promise<void> {
 // AGENDA
 // ============================================================================
 
-export async function saveProjetoLivro(livro: ProjetoLivro): Promise<void> {
+export async function saveProjetoLivro(livro: ProjetoLivro, atualizarExistente = false): Promise<void> {
   if (!supabase) return;
   const uid = await currentUserId();
   if (!uid) throw new Error('projeto_livros: authenticated session unavailable');
-  const { error } = await supabase.from('projeto_livros').upsert({
-    id: livro.id,
-    projeto_id: livro.projetoId,
-    user_id: uid,
-    nome: livro.nome.trim(),
-    biblioteca_item_id: livro.bibliotecaItemId,
-  });
+  const dadosLeitura = {
+    ...(livro.totalPaginas !== undefined ? { total_paginas: livro.totalPaginas } : {}),
+    ...(livro.metaPaginasDia !== undefined ? { meta_paginas_dia: livro.metaPaginasDia } : {}),
+    ...(livro.dataInicio !== undefined ? { data_inicio: livro.dataInicio } : {}),
+    ...(livro.dataFim !== undefined ? { data_fim: livro.dataFim } : {}),
+  };
+  const tabela = supabase.from('projeto_livros');
+  const { error } = atualizarExistente
+    ? await tabela.update({ ...dadosLeitura, biblioteca_item_id: livro.bibliotecaItemId })
+      .eq('id', livro.id).eq('projeto_id', livro.projetoId).select('id').single()
+    : await tabela.upsert({
+      ...dadosLeitura,
+      id: livro.id,
+      projeto_id: livro.projetoId,
+      user_id: uid,
+      nome: livro.nome.trim(),
+      biblioteca_item_id: livro.bibliotecaItemId,
+    });
+  if (error) throw new Error(`projeto_livros: ${error.message}`);
+}
+
+export async function deleteProjetoLivro(projetoId: string, livroId: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('projeto_livros').delete().eq('projeto_id', projetoId).eq('id', livroId);
   if (error) throw new Error(`projeto_livros: ${error.message}`);
 }
 
@@ -5494,6 +5557,11 @@ export async function saveAgendaItem(item: Omit<AgendaItem, 'createdAt'>): Promi
     notes: item.notes?.trim() || null,
     date_end: periodo ? (item.dateEnd || null) : null,
     projeto_livro_id: periodo ? (item.projetoLivroId || null) : null,
+    ...(item.planoLeitura !== undefined ? {
+      leitura_total_paginas: periodo ? item.planoLeitura?.totalPaginas ?? null : null,
+      leitura_meta_paginas_dia: periodo ? item.planoLeitura?.metaPaginasDia ?? null : null,
+      leitura_pagina_inicial: periodo ? item.planoLeitura?.paginaInicial ?? null : null,
+    } : {}),
   };
   let { error } = await supabase.from('agenda_items').upsert({
     ...row,

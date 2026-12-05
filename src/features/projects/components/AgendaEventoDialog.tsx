@@ -1,7 +1,8 @@
-import {useMemo, useState} from 'react';
+import {useId, useMemo, useState} from 'react';
 import {format} from 'date-fns';
 import {ptBR} from 'date-fns/locale';
 import {AppButton} from '../../../components/ui/AppButton';
+import {FormField} from '../../../components/ui/FormField';
 import {TagSelect} from '../../../components/ui/TagSelect';
 import {Text} from '../../../components/ui/Text';
 import {OverlayBody} from '../../../components/overlays/OverlayBody';
@@ -12,6 +13,7 @@ import type {AgendaItem, BibliotecaItem, Projeto, ProjetoLivro} from '../../../l
 import {cn} from '../../../lib/utils';
 import {PostingTimeSuggestions} from '../../settings/components/PostingTimeSuggestions';
 import {getPostingTimesForPlatform} from '../../settings/lib/postingTimes';
+import {paginaAoIniciarPeriodo} from '../../library/lib/metasLeitura';
 import {generateUUID} from '../../../utils/uuid';
 import {
   encontrarLivroDoProjeto,
@@ -51,6 +53,7 @@ export function AgendaEventoDialog({
   onOpenProjeto?: (projetoId: string) => void;
 }) {
   const {state} = useAppContext();
+  const camposId = useId();
   const postingTimes = getPostingTimesForPlatform(state.postingTimeEntries, null);
   const hoje = format(new Date(), 'yyyy-MM-dd');
   const [titulo, setTitulo] = useState(item?.title || tituloInicial || '');
@@ -66,6 +69,8 @@ export function AgendaEventoDialog({
     return '';
   });
   const [nomeManual, setNomeManual] = useState('');
+  const [totalEditado, setTotalEditado] = useState(item ? item.planoLeitura?.totalPaginas.toString() ?? '' : undefined);
+  const [metaEditada, setMetaEditada] = useState(item ? item.planoLeitura?.metaPaginasDia?.toString() ?? '' : undefined);
 
   const projeto = projetos.find(atual => atual.id === (projetoIdFixo || projetoId)) ?? null;
   const livros = projeto?.livros ?? [];
@@ -105,6 +110,15 @@ export function AgendaEventoDialog({
     ? encontrarLivroNaBiblioteca(livrosBiblioteca, nomeManual)
     : null;
 
+  const livroDoPlano = livroEscolhaExibida.startsWith('pl:')
+    ? livros.find(livro => livro.id === livroEscolhaExibida.slice(3))
+    : livros.find(livro => livroBibliotecaDoNome && livro.bibliotecaItemId === livroBibliotecaDoNome.id);
+  const totalPaginas = totalEditado ?? livroDoPlano?.totalPaginas?.toString() ?? '';
+  const metaPaginasDia = metaEditada ?? livroDoPlano?.metaPaginasDia?.toString() ?? '';
+  const quantidadeValida = (valor: string) => !valor || (Number.isInteger(Number(valor)) && Number(valor) > 0 && Number(valor) <= 2147483647);
+  const livroForaDaBiblioteca = livroDoPlano?.bibliotecaItemId
+    && !livrosBiblioteca.some(livro => livro.id === livroDoPlano.bibliotecaItemId);
+
   // Projeto é opcional: o período de leitura pode ficar fora de projeto.
   const intervaloInvalido = periodo && Boolean(data) && Boolean(dataFim) && dataFim < data;
   const livroFaltando = periodo && !nomeResolvido;
@@ -116,6 +130,9 @@ export function AgendaEventoDialog({
     livroFaltando
       ? (livroEscolha === 'manual' ? 'o nome do livro' : 'escolher um livro ou cadastrar um livro novo')
       : null,
+    periodo && metaPaginasDia && !totalPaginas ? 'a quantidade de páginas previstas' : null,
+    periodo && (!quantidadeValida(totalPaginas) || !quantidadeValida(metaPaginasDia)) ? 'uma quantidade inteira e positiva de páginas' : null,
+    periodo && totalPaginas && livroForaDaBiblioteca ? 'um livro disponível na Biblioteca para acompanhar a meta' : null,
     tituloFaltando ? 'o título' : null,
   ].filter((motivo): motivo is string => Boolean(motivo));
   const podeSalvar = faltando.length === 0;
@@ -146,6 +163,10 @@ export function AgendaEventoDialog({
   };
 
   const escolherLivro = (valor: string) => {
+    if (valor !== livroEscolhaExibida) {
+      setTotalEditado(undefined);
+      setMetaEditada(undefined);
+    }
     setLivroEscolha(valor);
     const nome = valor.startsWith('pl:')
       ? livros.find(livro => livro.id === valor.slice(3))?.nome
@@ -172,6 +193,13 @@ export function AgendaEventoDialog({
         projetoLivroId = doProjeto?.id ?? null;
         bibliotecaItemId = doProjeto?.bibliotecaItemId ?? null;
         nomeLivro = doProjeto?.nome || nomeLivro;
+        if (doProjeto && !bibliotecaItemId && totalPaginas) {
+          const jaCadastrado = encontrarLivroNaBiblioteca(livrosBiblioteca, doProjeto.nome);
+          if (!jaCadastrado) livroBibliotecaNovo = novoLivroDaBiblioteca(doProjeto.nome, item?.userId || '', agora, generateUUID());
+          bibliotecaItemId = jaCadastrado?.id ?? livroBibliotecaNovo?.id ?? null;
+          const {id, projetoId, userId, nome, createdAt} = doProjeto;
+          livroNovo = {id, projetoId, userId, nome, createdAt, bibliotecaItemId};
+        }
       } else if (livroEscolha.startsWith('bib:')) {
         bibliotecaItemId = livroEscolha.slice(4);
       } else {
@@ -198,7 +226,8 @@ export function AgendaEventoDialog({
           nomeLivro = existente.nome;
           if (!existente.bibliotecaItemId && bibliotecaItemId) {
             // Livro do projeto que só tinha nome passa a apontar para a Biblioteca.
-            livroNovo = {...existente, bibliotecaItemId};
+            const {id, projetoId, userId, nome, createdAt} = existente;
+            livroNovo = {id, projetoId, userId, nome, createdAt, bibliotecaItemId};
           }
         } else {
           livroNovo = {
@@ -215,6 +244,15 @@ export function AgendaEventoDialog({
     }
 
     const title = titulo.trim() || tituloLeitura(nomeLivro);
+    const livroBiblioteca = livrosBiblioteca.find(livro => livro.id === bibliotecaItemId);
+    const mesmoPeriodo = item?.date === data && (item.bibliotecaItemId === bibliotecaItemId
+      || (!item.bibliotecaItemId && item.projetoLivroId === projetoLivroId));
+    const planoLeitura = periodo && totalPaginas ? {
+      totalPaginas: Number(totalPaginas),
+      metaPaginasDia: metaPaginasDia ? Number(metaPaginasDia) : null,
+      paginaInicial: (mesmoPeriodo ? item?.planoLeitura?.paginaInicial : undefined)
+        ?? (livroBiblioteca ? paginaAoIniciarPeriodo(livroBiblioteca, data) : 0),
+    } : item?.planoLeitura ? null : undefined;
     onSave({
       id: item?.id || generateUUID(),
       userId: item?.userId || '',
@@ -227,6 +265,7 @@ export function AgendaEventoDialog({
       dateEnd: periodo ? (dataFim || data) : null,
       projetoLivroId: periodo ? projetoLivroId : null,
       bibliotecaItemId: periodo ? bibliotecaItemId : null,
+      planoLeitura,
       createdAt: item?.createdAt || agora,
     }, livroNovo, livroBibliotecaNovo);
   };
@@ -352,6 +391,19 @@ export function AgendaEventoDialog({
             ) : null}
           </div>
         ) : null}
+
+        {periodo && (
+          <div className="grid-form">
+            <FormField label="Páginas previstas" htmlFor={`${camposId}-paginas`}>
+              <input id={`${camposId}-paginas`} type="number" min={1} step={1} className="input w-full"
+                value={totalPaginas} onChange={event => setTotalEditado(event.target.value)} />
+            </FormField>
+            <FormField label="Meta inicial em páginas por dia" htmlFor={`${camposId}-meta`} hint="Se estiver vazia, a meta é calculada pelas datas.">
+              <input id={`${camposId}-meta`} type="number" min={1} step={1} className="input w-full"
+                value={metaPaginasDia} onChange={event => setMetaEditada(event.target.value)} />
+            </FormField>
+          </div>
+        )}
 
         <label className="block stack-sm">
           <Text variant="label">Observações</Text>

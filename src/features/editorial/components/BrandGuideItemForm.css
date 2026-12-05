@@ -1,0 +1,13 @@
+.brand-guide-form {
+  --brand-guide-field-border: color-mix(in srgb, var(--border-input) 94%, var(--border-color));
+}
+
+.brand-guide-field {
+  --border-input: var(--brand-guide-field-border);
+  --focus-ring: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--brand-accent-text);
+}
+
+.brand-guide-field:focus {
+  --accent: var(--brand-accent-text);
+  --border-strong: var(--brand-accent-text);
+}

@@ -110,6 +110,7 @@ export function loaderForPath(pathname: string): RouteLoader | null {
   if (path === '/gravacao') return loadRecording;
   if (path.startsWith('/gravacao/')) return loadRecordingBlock;
   if (path === '/configuracoes/perfil') return loadProfile;
+  if (path === '/configuracoes/guia-de-marca') return loadEditorial;
   if (path === '/configuracoes/pilares') return loadEditorial;
   if (path.startsWith('/configuracoes/pilares/')) return loadPillarEdit;
   if (path === '/configuracoes/series') return loadSeries;

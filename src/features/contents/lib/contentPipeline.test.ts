@@ -163,6 +163,22 @@ function testRecordingActionUsesClearPipelineCopy() {
   assert.equal(action.disabled, false);
 }
 
+function testOptionalReviewComesBeforeProduction() {
+  const reviewStageEnabled = {reviewStageEnabled: true};
+  const roteiro = createContent();
+  const revisado = createContent({status: CONTENT_STATUS.REVISADO});
+
+  assert.equal(getPrimaryAction(roteiro, reviewStageEnabled).id, 'mark_reviewed');
+  assert.equal(getPrimaryAction({...roteiro, script: ''}, reviewStageEnabled).disabled, true);
+  assert.equal(getPrimaryAction(revisado, reviewStageEnabled).id, 'advance_to_recording');
+  assert.equal(getPrimaryAction(revisado).id, 'advance_to_recording');
+  assert.deepEqual(getAllowedStatuses(revisado.status, true), [
+    'Ideia', 'Roteiro', 'Revisado', 'Produção', 'Edição', 'Publicado',
+  ]);
+  assert.equal(getStatusOptions(revisado.status, true).find(option => option.atual)?.status, 'Revisado');
+  assert.equal(getStatusOptions(revisado.status).find(option => option.atual)?.status, 'Roteiro');
+}
+
 function testIdeaActionPromotesBeforeProduction() {
   const action = getPrimaryAction(createContent({
     status: CONTENT_STATUS.IDEIA,
@@ -300,6 +316,7 @@ const tests: Array<[string, () => void]> = [
   ['postedAt marks a roteiro as Postado in display', testDisplayStatusPostedAtOverridesRoteiro],
   ['normalize legacy statuses to canonical', testNormalizeLegacyStatuses],
   ['recording action uses clear pipeline copy', testRecordingActionUsesClearPipelineCopy],
+  ['optional review comes before production', testOptionalReviewComesBeforeProduction],
   ['idea action promotes before production', testIdeaActionPromotesBeforeProduction],
   ['recording action explains missing requirements', testRecordingActionExplainsMissingRequirements],
 ];

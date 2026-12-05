@@ -2,7 +2,7 @@ import type {Content, Pilar, Serie, Tema} from '../../../lib/database.ts';
 import {etiquetasVisiveis} from '../../creation/lib/creationItemPresentation.ts';
 import {passaNoFiltroRede} from '../../creation/lib/creationRedeFilter.ts';
 import type {RedeDoFiltro} from '../../contas/lib/contas.ts';
-import {CONTENT_STATUS, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
+import {CONTENT_STATUS, statusWithReviewStage} from '../../contents/lib/contentPipeline.ts';
 import {pilarDoConteudo, type SerieClassificacao} from '../../editorial/lib/herancaSerie.ts';
 import {caminhoDaSerie, conteudoNaSubarvore} from '../../editorial/lib/serieArvore.ts';
 import {seriesParaFiltro} from '../../settings/lib/serieAgrupamento.ts';
@@ -37,6 +37,7 @@ export const FILTRO_PUXAR_VAZIO: FiltroPuxar = {serieIds: [], pilarIds: [], tags
 export const PRIORIDADE_STATUS_PUXAR = [
   CONTENT_STATUS.EDICAO,
   CONTENT_STATUS.PRODUCAO,
+  CONTENT_STATUS.REVISADO,
   CONTENT_STATUS.ROTEIRO,
   CONTENT_STATUS.IDEIA,
 ] as const;
@@ -77,6 +78,7 @@ export function passaNoFiltroPuxar(
   series: readonly SerieRef[],
   temas: readonly TemaRef[],
   redesDoConteudo?: readonly RedeDoFiltro[],
+  reviewStageEnabled = false,
 ): boolean {
   // Escolher a série traz também o que está nos quadros dela.
   if (filtro.serieIds.length > 0 && !filtro.serieIds.some(id => conteudoNaSubarvore(content.seriesId, id, series))) return false;
@@ -89,7 +91,7 @@ export function passaNoFiltroPuxar(
     if (!filtro.tags.some(tag => chaves.includes(tag))) return false;
   }
   if (filtro.statusIds.length > 0) {
-    const status = normalizeContentStatus(content.status ?? '');
+    const status = statusWithReviewStage(content.status ?? '', reviewStageEnabled);
     if (!filtro.statusIds.includes(status)) return false;
   }
   if (filtro.redes && filtro.redes.length > 0) {
@@ -98,15 +100,19 @@ export function passaNoFiltroPuxar(
   return true;
 }
 
-export function prioridadeStatusPuxar(status: string): number {
-  const rank = (PRIORIDADE_STATUS_PUXAR as readonly string[]).indexOf(normalizeContentStatus(status));
+export function prioridadeStatusPuxar(status: string, reviewStageEnabled = false): number {
+  const rank = (PRIORIDADE_STATUS_PUXAR as readonly string[]).indexOf(statusWithReviewStage(status, reviewStageEnabled));
   return rank === -1 ? PRIORIDADE_STATUS_PUXAR.length : rank;
 }
 
-/** Edição, Produção, Roteiro, Ideia; empate por título A–Z (pt-BR); status desconhecido por último. */
-export function ordenarPorPrioridadeDeStatus<T extends ConteudoOrdenavel>(contents: readonly T[]): T[] {
+/** Etapas mais perto da publicação primeiro, com desempate por título. */
+export function ordenarPorPrioridadeDeStatus<T extends ConteudoOrdenavel>(
+  contents: readonly T[],
+  reviewStageEnabled = false,
+): T[] {
   return [...contents].sort((left, right) => {
-    const porStatus = prioridadeStatusPuxar(left.status) - prioridadeStatusPuxar(right.status);
+    const porStatus = prioridadeStatusPuxar(left.status, reviewStageEnabled)
+      - prioridadeStatusPuxar(right.status, reviewStageEnabled);
     if (porStatus !== 0) return porStatus;
     return (left.title || '').localeCompare(right.title || '', 'pt-BR');
   });
@@ -121,6 +127,7 @@ export function opcoesDoFiltroPuxar(
   series: readonly SerieRef[],
   pilares: readonly PilarRef[],
   temas: readonly TemaRef[],
+  reviewStageEnabled = false,
 ): {series: OpcaoFiltro[]; pilares: OpcaoFiltro[]; tags: OpcaoFiltro[]; status: OpcaoFiltro[]} {
   const serieIds = new Set<string>();
   const pilarIds = new Set<string>();
@@ -135,7 +142,7 @@ export function opcoesDoFiltroPuxar(
       const chave = chaveDaTag(tag);
       if (!tags.has(chave)) tags.set(chave, tag);
     }
-    if (content.status) statusPresentes.add(normalizeContentStatus(content.status));
+    if (content.status) statusPresentes.add(statusWithReviewStage(content.status, reviewStageEnabled));
   }
   const conhecidos = (PRIORIDADE_STATUS_PUXAR as readonly string[]).filter(status => statusPresentes.has(status));
   const outros = [...statusPresentes]
