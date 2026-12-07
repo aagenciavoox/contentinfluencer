@@ -363,14 +363,15 @@ export function resolverMetaAtivaDoLivro(
   for (const projeto of projetos) {
     if (!projetoAtivo(projeto)) continue;
     for (const pl of projeto.livros ?? []) {
-      if (pl.bibliotecaItemId !== livro.id || !pl.dataFimMeta) continue;
+      const dataFim = pl.dataFimMeta ?? pl.dataFim ?? null;
+      if (pl.bibliotecaItemId !== livro.id || !dataFim) continue;
       metasDeProjetos.push({
         origem: 'projeto',
         projetoId: projeto.id,
         projetoNome: projeto.nome,
         projetoLivroId: pl.id,
-        dataInicio: pl.dataInicioMeta ?? projeto.dataInicio ?? livro.dataInicio ?? null,
-        dataFim: pl.dataFimMeta,
+        dataInicio: pl.dataInicioMeta ?? pl.dataInicio ?? projeto.dataInicio ?? livro.dataInicio ?? null,
+        dataFim,
         progressoInicial: pl.progressoInicial ?? null,
       });
     }

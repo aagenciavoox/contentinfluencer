@@ -106,6 +106,7 @@ export function BookProgressCard({
   const [editandoMeta, setEditandoMeta] = useState(false);
   const [modoPrazo, setModoPrazo] = useState<'dias' | 'data'>('dias');
   const [diasMetaInput, setDiasMetaInput] = useState<string>('14');
+  const [dataInicioInput, setDataInicioInput] = useState<string>('');
   const [dataFimInput, setDataFimInput] = useState<string>('');
 
   const abrirEditorProgresso = () => {
@@ -172,14 +173,18 @@ export function BookProgressCard({
   };
 
   const abrirEditorMeta = () => {
-    setDataFimInput(livro.metaDataFim ?? dataFimParaDias(14, hoje));
+    const inicioAtual = metaAtiva?.dataInicio?.slice(0, 10) ?? livro.metaDataInicio?.slice(0, 10) ?? hoje;
+    const fimAtual = metaAtiva?.dataFim?.slice(0, 10) ?? livro.metaDataFim?.slice(0, 10) ?? '';
+    setDataInicioInput(inicioAtual);
+    setDataFimInput(fimAtual || dataFimParaDias(14, hoje));
     setDiasMetaInput('14');
-    setModoPrazo(livro.metaDataFim ? 'data' : 'dias');
+    setModoPrazo(fimAtual ? 'data' : 'dias');
     setEditandoProgresso(false);
     setEditandoMeta(true);
   };
 
   const salvarMetaPessoal = () => {
+    const dataInicio = modoPrazo === 'dias' ? hoje : (dataInicioInput || hoje);
     const dataFim =
       modoPrazo === 'dias'
         ? dataFimParaDias(Math.max(1, Number(diasMetaInput) || 1), hoje)
@@ -187,9 +192,9 @@ export function BookProgressCard({
     if (!dataFim) return;
     const progressoAtual = progresso.modo === 'indefinido' ? 0 : progresso.atual;
     onUpdateGoal({
-      metaDataInicio: hoje,
-      metaDataFim: dataFim,
-      metaProgressoInicial: progressoAtual,
+      metaDataInicio: dataInicio,
+      metaDataFim: dataFim < dataInicio ? dataInicio : dataFim,
+      metaProgressoInicial: metaAtiva?.progressoInicial ?? progressoAtual,
     });
     setEditandoMeta(false);
   };
@@ -347,11 +352,9 @@ export function BookProgressCard({
                 </Text>
               )}
             </div>
-            {metaAtiva.origem === 'livro' && (
-              <AppButton variant="ghost" size="xs" onClick={abrirEditorMeta}>
-                {metaCalculada.estado === 'vencido' ? 'Reagendar' : 'Editar meta'}
-              </AppButton>
-            )}
+            <AppButton variant="ghost" size="xs" onClick={abrirEditorMeta}>
+              {metaCalculada.estado === 'vencido' ? 'Reagendar' : 'Editar meta'}
+            </AppButton>
           </div>
 
           {metaCalculada.estado === 'concluido' ? (
@@ -469,19 +472,38 @@ export function BookProgressCard({
               )}
             </div>
           ) : (
-            <div className="stack-xs">
-              <label className="t-label text-[var(--text-tertiary)] block">Data final da leitura</label>
-              <PropertyDatePicker
-                value={dataFimInput || null}
-                onChange={value => setDataFimInput(value ?? '')}
-                placeholder="Selecionar prazo"
-                variant="field"
-              />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="stack-xs">
+                <label className="t-label text-[var(--text-tertiary)] block">Início da leitura</label>
+                <PropertyDatePicker
+                  ariaLabel="Início da leitura"
+                  value={dataInicioInput || null}
+                  onChange={value => {
+                    const nextInicio = value ?? '';
+                    setDataInicioInput(nextInicio);
+                    if (nextInicio && dataFimInput && dataFimInput < nextInicio) {
+                      setDataFimInput(nextInicio);
+                    }
+                  }}
+                  placeholder="Selecionar início"
+                  variant="field"
+                />
+              </div>
+              <div className="stack-xs">
+                <label className="t-label text-[var(--text-tertiary)] block">Data final da leitura</label>
+                <PropertyDatePicker
+                  ariaLabel="Data final da leitura"
+                  value={dataFimInput || null}
+                  onChange={value => setDataFimInput(value ?? '')}
+                  placeholder="Selecionar prazo"
+                  variant="field"
+                />
+              </div>
             </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {livro.metaDataFim ? (
+            {(metaAtiva?.dataFim || livro.metaDataFim) ? (
               <AppButton variant="ghost" size="sm" onClick={removerMetaPessoal}>
                 Remover prazo
               </AppButton>

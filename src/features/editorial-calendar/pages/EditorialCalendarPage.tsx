@@ -43,6 +43,12 @@ import {Drawer} from '../../../components/overlays/Drawer';
 import {useAppContext} from '../../../context/AppContext';
 import {AgendaItem, Content, Platform, Projeto, type BibliotecaItem, type ProjetoLivro} from '../../../lib/database';
 import {AgendaEventoDialog} from '../../projects/components/AgendaEventoDialog';
+import {isPeriodoLeitura} from '../../projects/lib/agendaEventos';
+import {
+  aplicarPeriodoNoLivroBiblioteca,
+  aplicarPeriodoNoProjetoLivro,
+  normalizarPeriodoDatas,
+} from '../../projects/lib/leituraPeriodoSync';
 import {useIsMobile} from '../../../hooks/useIsMobile';
 import {readStoredJson, writeStoredJson} from '../../../lib/browserStorage';
 import {DisclosureButton} from '../../../components/ui/DisclosureButton';
@@ -312,14 +318,38 @@ export function EditorialCalendarPage() {
     [setDayPanelOpen],
   );
 
+  const sincronizarLivroBibliotecaDaAgenda = (
+    bibliotecaItemId: string | null | undefined,
+    datas: {inicio: string | null; fim: string | null; progressoInicial?: number | null},
+  ) => {
+    if (!bibliotecaItemId) return;
+    const book = state.bibliotecaItems.find(item => item.id === bibliotecaItemId && !item.deletedAt);
+    if (!book) return;
+    dispatch({
+      type: 'UPDATE_BOOK',
+      payload: aplicarPeriodoNoLivroBiblioteca(book, datas, new Date().toISOString()),
+    });
+  };
+
   const salvarAgenda = (item: AgendaItem, livroNovo?: ProjetoLivro, livroBibliotecaNovo?: BibliotecaItem) => {
     const existe = state.agendaItems.some(atual => atual.id === item.id);
+    const periodo = isPeriodoLeitura(item.tipo);
+    const datas = periodo ? normalizarPeriodoDatas(item.date, item.dateEnd || item.date) : null;
+    const livroNormalizado = livroNovo && datas
+      ? aplicarPeriodoNoProjetoLivro(livroNovo, datas)
+      : livroNovo;
+    const bibliotecaNovaNormalizada = livroBibliotecaNovo && datas
+      ? aplicarPeriodoNoLivroBiblioteca(livroBibliotecaNovo, datas, new Date().toISOString())
+      : livroBibliotecaNovo;
     dispatch({
       type: existe ? 'UPDATE_AGENDA_ITEM' : 'ADD_AGENDA_ITEM',
       payload: item,
-      livroNovo,
-      livroBibliotecaNovo,
+      livroNovo: livroNormalizado,
+      livroBibliotecaNovo: bibliotecaNovaNormalizada,
     });
+    if (periodo && datas && !bibliotecaNovaNormalizada) {
+      sincronizarLivroBibliotecaDaAgenda(item.bibliotecaItemId ?? livroNormalizado?.bibliotecaItemId, datas);
+    }
     setAgendaDialog(null);
   };
 
@@ -343,6 +373,25 @@ export function EditorialCalendarPage() {
           onSave={salvarAgenda}
           onDelete={evento => {
             dispatch({type: 'DELETE_AGENDA_ITEM', payload: evento.id});
+            if (isPeriodoLeitura(evento.tipo)) {
+              const projetoDoEvento = evento.projetoId
+                ? state.projetos.find(p => p.id === evento.projetoId)
+                : null;
+              const pl = evento.projetoLivroId && projetoDoEvento
+                ? (projetoDoEvento.livros ?? []).find(l => l.id === evento.projetoLivroId)
+                : null;
+              if (pl && (pl.dataInicioMeta || pl.dataFimMeta || pl.dataInicio || pl.dataFim)) {
+                dispatch({
+                  type: 'SAVE_PROJECT_BOOK',
+                  payload: aplicarPeriodoNoProjetoLivro(pl, {inicio: null, fim: null, progressoInicial: null}),
+                });
+              }
+              sincronizarLivroBibliotecaDaAgenda(evento.bibliotecaItemId ?? pl?.bibliotecaItemId, {
+                inicio: null,
+                fim: null,
+                progressoInicial: null,
+              });
+            }
             setAgendaDialog(null);
           }}
           onOpenProjeto={projetoId => {

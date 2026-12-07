@@ -117,6 +117,7 @@ await import('./features/editorial/lib/serieCompleteness.test.ts');
 await import('./features/editorial/lib/funcoes.test.ts');
 await import('./features/projects/lib/evento.test.ts');
 await import('./features/projects/lib/agendaEventos.test.ts');
+await import('./features/projects/lib/leituraPeriodoSync.test.ts');
 await import('./features/library/lib/metasLeitura.test.ts');
 await import('./features/editorial/lib/distribuirEspacos.test.ts');
 await import('./features/editorial/lib/proporcaoObjetivos.test.ts');

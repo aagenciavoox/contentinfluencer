@@ -5567,15 +5567,17 @@ export async function saveProjetoLivro(livro: ProjetoLivro, atualizarExistente =
   if (!supabase) return;
   const uid = await currentUserId();
   if (!uid) throw new Error('projeto_livros: authenticated session unavailable');
+  const dataInicioUnificada = livro.dataInicioMeta !== undefined ? livro.dataInicioMeta : livro.dataInicio;
+  const dataFimUnificada = livro.dataFimMeta !== undefined ? livro.dataFimMeta : livro.dataFim;
   const dadosLeitura = {
     ...(livro.totalPaginas !== undefined ? { total_paginas: livro.totalPaginas } : {}),
     ...(livro.metaPaginasDia !== undefined ? { meta_paginas_dia: livro.metaPaginasDia } : {}),
-    ...(livro.dataInicio !== undefined ? { data_inicio: livro.dataInicio } : {}),
-    ...(livro.dataFim !== undefined ? { data_fim: livro.dataFim } : {}),
+    ...(dataInicioUnificada !== undefined ? { data_inicio: dataInicioUnificada } : {}),
+    ...(dataFimUnificada !== undefined ? { data_fim: dataFimUnificada } : {}),
   };
   const metaCols = {
-    ...(livro.dataInicioMeta !== undefined ? { data_inicio_meta: livro.dataInicioMeta } : {}),
-    ...(livro.dataFimMeta !== undefined ? { data_fim_meta: livro.dataFimMeta } : {}),
+    ...(dataInicioUnificada !== undefined ? { data_inicio_meta: dataInicioUnificada } : {}),
+    ...(dataFimUnificada !== undefined ? { data_fim_meta: dataFimUnificada } : {}),
     ...(livro.progressoInicial !== undefined ? { progresso_inicial: livro.progressoInicial } : {}),
   };
   const tabela = supabase.from('projeto_livros');

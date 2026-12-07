@@ -42,7 +42,14 @@ import { FuncaoDoRoteiro } from '../components/FuncaoDoRoteiro';
 import { ProjetoCorPicker } from '../components/ProjetoCorPicker';
 import { ProjetoEventoFields } from '../components/ProjetoEventoFields';
 import { ProjectBooksSection } from '../components/ProjectBooksSection';
-import { isPeriodoLeitura, tituloLeitura } from '../lib/agendaEventos';
+import { isPeriodoLeitura } from '../lib/agendaEventos';
+import {
+  aplicarPeriodoNoLivroBiblioteca,
+  aplicarPeriodoNoProjetoLivro,
+  encontrarEventoPeriodoLeitura,
+  montarEventoPeriodoLeitura,
+  normalizarPeriodoDatas,
+} from '../lib/leituraPeriodoSync';
 import { generateUUID } from '../../../utils/uuid';
 import { ProjectMonthCalendar } from '../components/ProjectMonthCalendar';
 import { entregaDoProjeto } from '../lib/entrega';
@@ -271,52 +278,95 @@ export function ProjectDetailPage() {
     });
   };
 
+  const sincronizarLivroBiblioteca = (
+    bibliotecaItemId: string | null | undefined,
+    datas: { inicio: string | null; fim: string | null; progressoInicial?: number | null },
+  ) => {
+    if (!bibliotecaItemId) return;
+    const book = state.bibliotecaItems.find(item => item.id === bibliotecaItemId && !item.deletedAt);
+    if (!book) return;
+    dispatch({
+      type: 'UPDATE_BOOK',
+      payload: aplicarPeriodoNoLivroBiblioteca(book, datas, new Date().toISOString()),
+    });
+  };
+
   const salvarEvento = (item: AgendaItem, livroNovo?: ProjetoLivro, livroBibliotecaNovo?: BibliotecaItem) => {
     const existe = state.agendaItems.some(atual => atual.id === item.id);
+    const periodo = isPeriodoLeitura(item.tipo);
+    const datas = periodo ? normalizarPeriodoDatas(item.date, item.dateEnd || item.date) : null;
+    const livroNormalizado = livroNovo && datas
+      ? aplicarPeriodoNoProjetoLivro(livroNovo, datas)
+      : livroNovo;
+    const bibliotecaNovaNormalizada = livroBibliotecaNovo && datas
+      ? aplicarPeriodoNoLivroBiblioteca(livroBibliotecaNovo, datas, new Date().toISOString())
+      : livroBibliotecaNovo;
     dispatch({
       type: existe ? 'UPDATE_AGENDA_ITEM' : 'ADD_AGENDA_ITEM',
       payload: {...item, userId: user?.id || item.userId, projetoId: projeto.id},
-      livroNovo,
-      livroBibliotecaNovo,
+      livroNovo: livroNormalizado,
+      livroBibliotecaNovo: bibliotecaNovaNormalizada,
     });
+    if (periodo && datas && !bibliotecaNovaNormalizada) {
+      sincronizarLivroBiblioteca(item.bibliotecaItemId ?? livroNormalizado?.bibliotecaItemId, datas);
+    }
     setEventoDialog(null);
   };
 
   const salvarLivroDoProjeto = (livro: ProjetoLivro, livroBibliotecaNovo?: BibliotecaItem) => {
     const uid = user?.id || livro.userId;
-    const livroNormalizado: ProjetoLivro = {
-      ...livro,
-      userId: uid,
-      projetoId: projeto.id,
-    };
+    const agora = new Date().toISOString();
+    const datas = normalizarPeriodoDatas(
+      livro.dataInicioMeta ?? livro.dataInicio,
+      livro.dataFimMeta ?? livro.dataFim,
+    );
+    const livroNormalizado: ProjetoLivro = aplicarPeriodoNoProjetoLivro(
+      {
+        ...livro,
+        userId: uid,
+        projetoId: projeto.id,
+      },
+      { ...datas, progressoInicial: livro.progressoInicial },
+    );
+    const bibliotecaNovaNormalizada = livroBibliotecaNovo
+      ? aplicarPeriodoNoLivroBiblioteca(
+          livroBibliotecaNovo,
+          { ...datas, progressoInicial: livro.progressoInicial },
+          agora,
+        )
+      : undefined;
     dispatch({
       type: 'SAVE_PROJECT_BOOK',
       payload: livroNormalizado,
-      livroBibliotecaNovo,
+      livroBibliotecaNovo: bibliotecaNovaNormalizada,
     });
 
-    // Sincroniza o período de leitura no calendário do projeto como fonte única da verdade.
-    const eventoExistente = agendaItems.find(
-      ev => isPeriodoLeitura(ev.tipo) && ev.projetoLivroId === livroNormalizado.id,
-    );
-    const inicio = livroNormalizado.dataInicioMeta?.slice(0, 10) || null;
-    const fim = livroNormalizado.dataFimMeta?.slice(0, 10) || null;
+    if (!bibliotecaNovaNormalizada) {
+      sincronizarLivroBiblioteca(livroNormalizado.bibliotecaItemId, {
+        ...datas,
+        progressoInicial: livroNormalizado.progressoInicial,
+      });
+    }
 
-    if (inicio && fim) {
-      const payloadEvento: AgendaItem = {
-        id: eventoExistente?.id ?? generateUUID(),
+    // Sincroniza o período de leitura no calendário do projeto como fonte única da verdade.
+    const eventoExistente = encontrarEventoPeriodoLeitura(agendaItems, {
+      projetoLivroId: livroNormalizado.id,
+      bibliotecaItemId: livroNormalizado.bibliotecaItemId,
+    });
+
+    if (datas.inicio && datas.fim) {
+      const payloadEvento = montarEventoPeriodoLeitura({
+        existente: eventoExistente,
+        novoId: generateUUID(),
         userId: uid,
-        title: eventoExistente?.title || tituloLeitura(livroNormalizado.nome),
-        date: inicio,
-        dateEnd: fim,
-        time: null,
-        tipo: 'Período de leitura',
+        nomeLivro: livroNormalizado.nome,
+        inicio: datas.inicio,
+        fim: datas.fim,
         projetoId: projeto.id,
         projetoLivroId: livroNormalizado.id,
         bibliotecaItemId: livroNormalizado.bibliotecaItemId,
-        notes: eventoExistente?.notes ?? null,
-        createdAt: eventoExistente?.createdAt ?? new Date().toISOString(),
-      };
+        nowIso: agora,
+      });
       dispatch({
         type: eventoExistente ? 'UPDATE_AGENDA_ITEM' : 'ADD_AGENDA_ITEM',
         payload: payloadEvento,
@@ -408,14 +458,21 @@ export function ProjectDetailPage() {
           onSave={salvarEvento}
           onDelete={evento => {
             dispatch({type: 'DELETE_AGENDA_ITEM', payload: evento.id});
-            if (isPeriodoLeitura(evento.tipo) && evento.projetoLivroId) {
-              const pl = (projeto.livros ?? []).find(l => l.id === evento.projetoLivroId);
-              if (pl && (pl.dataInicioMeta || pl.dataFimMeta)) {
+            if (isPeriodoLeitura(evento.tipo)) {
+              const pl = evento.projetoLivroId
+                ? (projeto.livros ?? []).find(l => l.id === evento.projetoLivroId)
+                : null;
+              if (pl && (pl.dataInicioMeta || pl.dataFimMeta || pl.dataInicio || pl.dataFim)) {
                 dispatch({
                   type: 'SAVE_PROJECT_BOOK',
-                  payload: { ...pl, dataInicioMeta: null, dataFimMeta: null, progressoInicial: null },
+                  payload: aplicarPeriodoNoProjetoLivro(pl, { inicio: null, fim: null, progressoInicial: null }),
                 });
               }
+              sincronizarLivroBiblioteca(evento.bibliotecaItemId ?? pl?.bibliotecaItemId, {
+                inicio: null,
+                fim: null,
+                progressoInicial: null,
+              });
             }
             setEventoDialog(null);
           }}

@@ -79,8 +79,8 @@ export function ProjectBooksSection({
 
   const datasEfetivasDoLivro = (pl: ProjetoLivro) => {
     const doCalendario = periodoCalendarioPorLivroId.get(pl.id);
-    const inicio = pl.dataInicioMeta?.slice(0, 10) ?? doCalendario?.inicio ?? null;
-    const fim = pl.dataFimMeta?.slice(0, 10) ?? doCalendario?.fim ?? null;
+    const inicio = pl.dataInicioMeta?.slice(0, 10) ?? pl.dataInicio?.slice(0, 10) ?? doCalendario?.inicio ?? null;
+    const fim = pl.dataFimMeta?.slice(0, 10) ?? pl.dataFim?.slice(0, 10) ?? doCalendario?.fim ?? null;
     return { inicio, fim };
   };
 

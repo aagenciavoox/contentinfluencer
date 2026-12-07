@@ -58,6 +58,13 @@ import { cn } from '../../../lib/utils';
 import { CoverUploadField } from '../components/CoverUploadField';
 import { CoverFallback } from '../components/CoverFallback';
 import { REDE_ROTULO, redeDaRef, rotuloDaRef } from '../../contas/lib/contas';
+import {
+  aplicarPeriodoNoProjetoLivro,
+  encontrarEventoPeriodoLeitura,
+  montarEventoPeriodoLeitura,
+  normalizarPeriodoDatas,
+  projetosLivrosVinculados,
+} from '../../projects/lib/leituraPeriodoSync';
 import { SelectField } from '../../../components/ui/SelectField';
 import { getErrorDetail, notifySaveFeedback } from '../../../lib/saveFeedback';
 import { BookReadingPanel, STATUS_AVALIAVEL } from '../components/BookReadingPanel';
@@ -612,14 +619,76 @@ export function BookDetailPage() {
     metaDataFim: string | null;
     metaProgressoInicial: number | null;
   }) => {
+    const datas = normalizarPeriodoDatas(goal.metaDataInicio, goal.metaDataFim);
+    const agora = new Date().toISOString();
+    const uid = user?.id || livro.userId;
     const proximo = {
       ...infoLocal,
-      metaDataInicio: goal.metaDataInicio,
-      metaDataFim: goal.metaDataFim,
-      metaProgressoInicial: goal.metaProgressoInicial,
+      metaDataInicio: datas.inicio,
+      metaDataFim: datas.fim,
+      metaProgressoInicial: datas.fim ? goal.metaProgressoInicial : null,
     };
     setInfoLocal(proximo);
     void handleSalvarInfo(proximo);
+
+    const vinculados = projetosLivrosVinculados(state.projetos, livro.id);
+    if (vinculados.length > 0) {
+      for (const pl of vinculados) {
+        const atualizado = aplicarPeriodoNoProjetoLivro(pl, {
+          ...datas,
+          progressoInicial: datas.fim ? goal.metaProgressoInicial : null,
+        });
+        dispatch({ type: 'SAVE_PROJECT_BOOK', payload: atualizado });
+
+        const eventoExistente = encontrarEventoPeriodoLeitura(state.agendaItems, {
+          projetoLivroId: pl.id,
+          bibliotecaItemId: livro.id,
+        });
+        if (datas.inicio && datas.fim) {
+          dispatch({
+            type: eventoExistente ? 'UPDATE_AGENDA_ITEM' : 'ADD_AGENDA_ITEM',
+            payload: montarEventoPeriodoLeitura({
+              existente: eventoExistente,
+              novoId: generateUUID(),
+              userId: uid,
+              nomeLivro: pl.nome || livro.titulo,
+              inicio: datas.inicio,
+              fim: datas.fim,
+              projetoId: pl.projetoId,
+              projetoLivroId: pl.id,
+              bibliotecaItemId: livro.id,
+              nowIso: agora,
+            }),
+          });
+        } else if (eventoExistente) {
+          dispatch({ type: 'DELETE_AGENDA_ITEM', payload: eventoExistente.id });
+        }
+      }
+      return;
+    }
+
+    const eventoSolto = encontrarEventoPeriodoLeitura(state.agendaItems, {
+      bibliotecaItemId: livro.id,
+    });
+    if (datas.inicio && datas.fim) {
+      dispatch({
+        type: eventoSolto ? 'UPDATE_AGENDA_ITEM' : 'ADD_AGENDA_ITEM',
+        payload: montarEventoPeriodoLeitura({
+          existente: eventoSolto,
+          novoId: generateUUID(),
+          userId: uid,
+          nomeLivro: livro.titulo,
+          inicio: datas.inicio,
+          fim: datas.fim,
+          projetoId: eventoSolto?.projetoId ?? null,
+          projetoLivroId: eventoSolto?.projetoLivroId ?? null,
+          bibliotecaItemId: livro.id,
+          nowIso: agora,
+        }),
+      });
+    } else if (eventoSolto) {
+      dispatch({ type: 'DELETE_AGENDA_ITEM', payload: eventoSolto.id });
+    }
   };
 
   const handleMudarCriterio = (criterio: CriterioAvaliacao, nota: number | null) => {
