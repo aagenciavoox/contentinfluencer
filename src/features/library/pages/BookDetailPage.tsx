@@ -61,6 +61,7 @@ import { REDE_ROTULO, redeDaRef, rotuloDaRef } from '../../contas/lib/contas';
 import { SelectField } from '../../../components/ui/SelectField';
 import { getErrorDetail, notifySaveFeedback } from '../../../lib/saveFeedback';
 import { BookReadingPanel, STATUS_AVALIAVEL } from '../components/BookReadingPanel';
+import { BookProgressCard } from '../components/BookProgressCard';
 import { BookSummary } from '../components/BookSummary';
 import { AvisosDeLeitura } from '../components/AvisosDeLeitura';
 import { metaNoDetalheDoLivro } from '../lib/metasLeitura';
@@ -114,6 +115,10 @@ function montarInfoLocal(livro: BibliotecaItem | undefined) {
     generos: livro?.generoIds ? [...livro.generoIds] : [] as GeneroLivro[],
     paginasLidas: livro?.paginasLidas ?? ('' as number | ''),
     totalPaginas: livro?.totalPaginas ?? ('' as number | ''),
+    percentualLido: livro?.percentualLido ?? null,
+    metaDataInicio: livro?.metaDataInicio ?? null,
+    metaDataFim: livro?.metaDataFim ?? null,
+    metaProgressoInicial: livro?.metaProgressoInicial ?? null,
     editora: metadata.editora ?? '',
     anoPublicacao: metadata.anoPublicacao ?? '',
     isbn: metadata.isbn ?? '',
@@ -330,10 +335,10 @@ export function BookDetailPage() {
   const infoJson = JSON.stringify(infoLocal);
   const hasLivro = Boolean(livro);
   useEffect(() => {
-    if (!hasLivro || fichaId !== id || infoJson === infoSavedSnapshotRef.current) return;
+    if (isMobile || !hasLivro || fichaId !== id || infoJson === infoSavedSnapshotRef.current) return;
     const timer = window.setTimeout(() => void salvarInfoRef.current(), 900);
     return () => window.clearTimeout(timer);
-  }, [fichaId, hasLivro, id, infoJson]);
+  }, [fichaId, hasLivro, id, infoJson, isMobile]);
   const infoJsonRef = useRef(infoJson);
   infoJsonRef.current = infoJson;
   const infoPendente = infoJson !== infoSavedSnapshotRef.current;
@@ -522,8 +527,12 @@ export function BookDetailPage() {
         dataFim: info.dataFim || null,
         avaliacao: info.avaliacao ?? null,
         generoIds: info.generos,
-        paginasLidas: info.paginasLidas === '' ? null : Number(info.paginasLidas),
-        totalPaginas: info.totalPaginas === '' ? null : Number(info.totalPaginas),
+        paginasLidas: info.paginasLidas === '' ? null : Math.max(0, Math.round(Number(info.paginasLidas))),
+        totalPaginas: info.totalPaginas === '' ? null : Math.max(1, Math.round(Number(info.totalPaginas))),
+        percentualLido: info.percentualLido ?? null,
+        metaDataInicio: info.metaDataInicio ?? null,
+        metaDataFim: info.metaDataFim ?? null,
+        metaProgressoInicial: info.metaProgressoInicial ?? null,
         updatedAt: new Date().toISOString(),
         ficha: {
           ...metadata,
@@ -563,9 +572,54 @@ export function BookDetailPage() {
       dataInicio: infoLocal.dataInicio || null,
       dataFim: infoLocal.dataFim || null,
     });
-    const proximo = { ...infoLocal, statusLeitura, dataInicio: datas.dataInicio ?? '', dataFim: datas.dataFim ?? '' };
+    const totalAtual = typeof infoLocal.totalPaginas === 'number' && infoLocal.totalPaginas > 0
+      ? infoLocal.totalPaginas
+      : null;
+    const concluiuLivro = statusLeitura === 'Lido';
+    const proximo = {
+      ...infoLocal,
+      statusLeitura,
+      dataInicio: datas.dataInicio ?? '',
+      dataFim: datas.dataFim ?? '',
+      ...(concluiuLivro
+        ? {
+            paginasLidas: totalAtual ?? infoLocal.paginasLidas,
+            percentualLido: 100,
+          }
+        : {}),
+    };
     setInfoLocal(proximo);
     handleSalvarInfo(proximo);
+  };
+
+  const handleAtualizarProgresso = (patch: {
+    paginasLidas: number | null;
+    totalPaginas: number | null;
+    percentualLido: number | null;
+  }) => {
+    const proximo = {
+      ...infoLocal,
+      paginasLidas: patch.paginasLidas ?? ('' as number | ''),
+      totalPaginas: patch.totalPaginas ?? ('' as number | ''),
+      percentualLido: patch.percentualLido,
+    };
+    setInfoLocal(proximo);
+    void handleSalvarInfo(proximo);
+  };
+
+  const handleAtualizarMeta = (goal: {
+    metaDataInicio: string | null;
+    metaDataFim: string | null;
+    metaProgressoInicial: number | null;
+  }) => {
+    const proximo = {
+      ...infoLocal,
+      metaDataInicio: goal.metaDataInicio,
+      metaDataFim: goal.metaDataFim,
+      metaProgressoInicial: goal.metaProgressoInicial,
+    };
+    setInfoLocal(proximo);
+    void handleSalvarInfo(proximo);
   };
 
   const handleMudarCriterio = (criterio: CriterioAvaliacao, nota: number | null) => {
@@ -1169,8 +1223,13 @@ export function BookDetailPage() {
             generoOptions={[...GENEROS_SUGERIDOS]}
             infoLocal={infoLocal}
             onInfoLocalPatch={(patch) => setInfoLocal((prev) => ({ ...prev, ...patch }))}
+            onResetInfoLocal={() => setInfoLocal(montarInfoLocal(livro))}
             onSaveInfo={() => handleSalvarInfo()}
             infoSalvo={infoSalvo}
+            projetos={state.projetos}
+            onUpdateProgress={handleAtualizarProgresso}
+            onUpdateGoal={handleAtualizarMeta}
+            onOpenProject={(projetoId) => navigate(`/projetos/${projetoId}`)}
             onRequestDelete={pedirExclusao}
             filtroTipo={filtroTipo}
             onFiltroTipoChange={setFiltroTipo}
@@ -1304,9 +1363,15 @@ export function BookDetailPage() {
                 </div>
               )}
               <BookSummary
-                progresso={(infoLocal.totalPaginas as number) > 0
-                  ? { atual: Number(infoLocal.paginasLidas) || 0, total: Number(infoLocal.totalPaginas) }
-                  : null}
+                progresso={
+                  (infoLocal.totalPaginas as number) > 0 || (infoLocal.paginasLidas as number) > 0 || infoLocal.percentualLido != null
+                    ? {
+                        atual: Math.max(0, Number(infoLocal.paginasLidas) || 0),
+                        total: (infoLocal.totalPaginas as number) > 0 ? Number(infoLocal.totalPaginas) : null,
+                        percentual: infoLocal.percentualLido ?? null,
+                      }
+                    : null
+                }
                 dataInicio={infoLocal.dataInicio || null}
                 dataFim={infoLocal.dataFim || null}
                 nota={leituraNasAnotacoes ? mediaDosCriterios(infoLocal.avaliacaoCriterios) : infoLocal.avaliacao ?? null}
@@ -1387,19 +1452,22 @@ export function BookDetailPage() {
                     </div>
                   )}
                 </div>
-                {(infoLocal.totalPaginas as number) > 0 && (
-                  <div className="mt-4">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="t-label text-[var(--text-tertiary)]">Progresso</label>
-                      <Text variant="label" as="span" className="text-[var(--accent-purple)]">
-                        {(infoLocal.paginasLidas as number || 0)}/{infoLocal.totalPaginas} {progressLabels.unit} · {Math.min(100, Math.round(((infoLocal.paginasLidas as number || 0) / (infoLocal.totalPaginas as number)) * 100))}%
-                      </Text>
+                {(infoLocal.totalPaginas as number) > 0 && (() => {
+                  const pct = Math.max(0, Math.min(100, Math.round(((Number(infoLocal.paginasLidas) || 0) / Number(infoLocal.totalPaginas)) * 100)));
+                  return (
+                    <div className="mt-4">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="t-label text-[var(--text-tertiary)]">Progresso</label>
+                        <Text variant="label" as="span" className="text-[var(--brand-accent)] tabular-nums">
+                          {Math.max(0, Number(infoLocal.paginasLidas) || 0)}/{infoLocal.totalPaginas} {progressLabels.unit} · {pct}%
+                        </Text>
+                      </div>
+                      <div className="h-2 w-full bg-[var(--bg-hover)] rounded-full overflow-hidden border border-[var(--border-color)]">
+                        <div className="h-full bg-[var(--brand-accent)] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+                      </div>
                     </div>
-                    <div className="h-2 w-full bg-[var(--bg-hover)] rounded-full overflow-hidden border border-[var(--border-color)]">
-                      <div className="h-full bg-[var(--accent-purple)] rounded-full transition-all duration-500" style={{ width: `${Math.min(100, Math.round(((infoLocal.paginasLidas as number || 0) / (infoLocal.totalPaginas as number)) * 100))}%` }} />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </section>
 
               {/* Seção 3 — Detalhes técnicos (sempre aberta, como as outras) */}
@@ -1528,9 +1596,27 @@ export function BookDetailPage() {
               )}
             </div>
 
-            {/* Coluna da direita: escrever e, com a leitura terminada, dar as notas.
+            {/* Coluna da direita: progresso/meta (nos livros), escrever e, com a leitura terminada, dar as notas.
                 Presa no topo, rola sozinha se passar da altura da tela. */}
             <div className="stack-lg lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
+              {leituraNasAnotacoes && (
+                <BookProgressCard
+                  livro={{
+                    ...livro,
+                    status: infoLocal.statusLeitura,
+                    paginasLidas: infoLocal.paginasLidas === '' ? null : Number(infoLocal.paginasLidas),
+                    totalPaginas: infoLocal.totalPaginas === '' ? null : Number(infoLocal.totalPaginas),
+                    percentualLido: infoLocal.percentualLido ?? null,
+                    metaDataInicio: infoLocal.metaDataInicio ?? null,
+                    metaDataFim: infoLocal.metaDataFim ?? null,
+                    metaProgressoInicial: infoLocal.metaProgressoInicial ?? null,
+                  }}
+                  projetos={state.projetos}
+                  onUpdateProgress={handleAtualizarProgresso}
+                  onUpdateGoal={handleAtualizarMeta}
+                  onOpenProject={(projetoId) => navigate(`/projetos/${projetoId}`)}
+                />
+              )}
               <BookAnnotationComposer
                 key={livro.id}
                 book={livro}

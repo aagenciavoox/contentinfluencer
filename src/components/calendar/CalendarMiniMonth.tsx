@@ -68,18 +68,18 @@ export function CalendarMiniMonth({
           <button
             type="button"
             onClick={() => onMonthChange(subMonths(monthDate, 1))}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+            className="flex h-7 w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
             aria-label="Mês anterior"
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ChevronLeft className="h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4" />
           </button>
           <button
             type="button"
             onClick={() => onMonthChange(addMonths(monthDate, 1))}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+            className="flex h-7 w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
             aria-label="Próximo mês"
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4" />
           </button>
         </div>
       </div>
@@ -105,7 +105,7 @@ export function CalendarMiniMonth({
               type="button"
               onClick={() => handleDayClick(day)}
               className={cn(
-                'flex h-7 w-full items-center justify-center rounded-full t-label transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                'flex h-7 pointer-coarse:h-11 w-full items-center justify-center rounded-full t-label transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                 !inMonth && 'text-[var(--text-tertiary)] opacity-45',
                 inMonth && !isToday && !isSelected && 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]',
                 isSelected && !isToday && 'bg-[var(--bg-hover)] text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]',

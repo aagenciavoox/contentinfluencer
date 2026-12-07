@@ -81,6 +81,8 @@ const ACTION_SAVE_LABELS: Partial<Record<AppAction['type'], string>> = {
   ADD_AGENDA_ITEM: 'Agenda salva',
   SAVE_PROJETO_LIVRO: 'Livro salvo no projeto',
   DELETE_PROJETO_LIVRO: 'Livro desvinculado do projeto',
+  SAVE_PROJECT_BOOK: 'Leitura do projeto salva',
+  DELETE_PROJECT_BOOK: 'Leitura removida do projeto',
   ADD_POST_IT: 'Post-it criado',
   UPDATE_POST_IT: 'Post-it salvo',
   UPDATE_POST_ITS: 'Post-its salvos',

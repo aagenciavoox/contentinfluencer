@@ -464,6 +464,18 @@ export function AgendaMobileScreen({
             >
               <ChevronRight className="h-4 w-4 text-[var(--text-tertiary)]" />
             </button>
+            {!isSameMonth(calendarMonth, today) ? (
+              <AppButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCalendarMonth(startOfMonth(today));
+                  setSelectedDate(null);
+                }}
+              >
+                Hoje
+              </AppButton>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-end gap-2">

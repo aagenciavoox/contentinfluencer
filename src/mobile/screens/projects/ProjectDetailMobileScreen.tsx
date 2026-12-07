@@ -1,5 +1,5 @@
 import { ValorVazio } from '../../../components/ui/ValorVazio';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { diaNumerico } from '../../../lib/dates';
 import {
   CalendarDays,
@@ -25,7 +25,6 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { FuncaoDoRoteiro } from '../../../features/projects/components/FuncaoDoRoteiro';
 import { ProjetoCorPicker } from '../../../features/projects/components/ProjetoCorPicker';
 import { ProjetoEventoFields } from '../../../features/projects/components/ProjetoEventoFields';
-import { ProjetoLivrosSection } from '../../../features/projects/components/ProjetoLivrosSection';
 import { ProjectMonthCalendar } from '../../../features/projects/components/ProjectMonthCalendar';
 import {
   avisoDiasInvalido,
@@ -41,7 +40,7 @@ import { PROJECT_STATUS_LABEL } from '../../../features/projects/pages/ProjectsP
 import { MobileListCard } from '../../components/MobileListCard';
 import { MobileSegmentTabs } from '../../components/MobileSegmentTabs';
 
-type ProjectDetailTab = 'eventos' | 'conteudos' | 'livros';
+type ProjectDetailTab = 'eventos' | 'leituras' | 'conteudos';
 
 function localTodayKey() {
   const now = new Date();
@@ -100,6 +99,7 @@ export interface ProjectDetailMobileScreenProps {
   onCreateContent: () => void;
   series: Array<{ id: string; funcaoPadrao?: FuncaoPadraoSerie | null }>;
   onEscolherFuncao: (contentId: string, escolha: EscolhaFuncaoEvento) => void;
+  booksSection?: ReactNode;
 }
 
 export function ProjectDetailMobileScreen({
@@ -124,6 +124,7 @@ export function ProjectDetailMobileScreen({
   onCreateContent,
   series,
   onEscolherFuncao,
+  booksSection,
 }: ProjectDetailMobileScreenProps) {
   const [activeTab, setActiveTab] = useState<ProjectDetailTab>('eventos');
   const [linkSheetOpen, setLinkSheetOpen] = useState(false);
@@ -138,7 +139,7 @@ export function ProjectDetailMobileScreen({
     : <ValorVazio />;
 
   const tabAction = (() => {
-    if (activeTab === 'livros') return null;
+    if (activeTab === 'leituras') return null;
     if (activeTab === 'eventos') {
       return (
         <AppButton variant="primary" fullWidth onClick={() => onCreateEvent(localTodayKey())} leftIcon={<Plus className="h-4 w-4" />}>
@@ -226,8 +227,8 @@ export function ProjectDetailMobileScreen({
         rounded="tight"
         tabs={[
           { value: 'eventos', label: 'Eventos', count: agendaItems.length },
+          { value: 'leituras', label: 'Leituras', count: (projeto.livros ?? []).length },
           { value: 'conteudos', label: 'Roteiros', count: projetoContents.length },
-          { value: 'livros', label: 'Livros', count: projeto.livros?.length ?? 0 },
         ]}
         value={activeTab}
         onChange={setActiveTab}
@@ -242,6 +243,12 @@ export function ProjectDetailMobileScreen({
             onCreate={onCreateEvent}
             onOpen={onOpenEvent}
           />
+        </section>
+      )}
+
+      {activeTab === 'leituras' && (
+        <section className="stack-md">
+          {booksSection}
         </section>
       )}
 
@@ -295,8 +302,6 @@ export function ProjectDetailMobileScreen({
           )}
         </section>
       )}
-
-      {activeTab === 'livros' && <ProjetoLivrosSection key={projeto.id} projeto={projeto} />}
 
       <BottomSheetModal open={isEditing} onClose={onCancelEdit} desktopMaxW="max-w-xl" zIndex="z-[110]" ariaLabel="Editar projeto">
         <OverlayHeader title="Editar projeto" onClose={onCancelEdit} />

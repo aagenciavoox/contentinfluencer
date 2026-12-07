@@ -1,5 +1,6 @@
 import { Text } from '../ui/Text';
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, FileText, Sparkles, Handshake, ChevronRight, Command, X, Library, Settings } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
@@ -7,6 +8,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePointerCoarse } from '../../hooks/usePointerCoarse';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { useVisualViewportBounds } from '../../hooks/useVisualViewportBounds';
 import { CONTENT_STATUS } from '../../features/contents/lib/contentPipeline';
 import { buildContentDetailRoute } from '../../features/contents/lib/contentDetailRoute';
 import { buildDetailBackState } from '../../lib/navigation/detailBack';
@@ -40,6 +42,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useBodyScrollLock(isOpen);
+  const viewport = useVisualViewportBounds(isOpen && isMobile);
 
   const navigation = paletteDestinations(getModuleFlags(state.preferences)).map(item => {
     const Icon = item.icon;
@@ -131,9 +134,16 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 
   if (!isOpen) return null;
 
-  return (
+  const content = (
     <AnimatePresence>
-      <div className={`fixed inset-0 z-[110] flex ${isMobile ? 'items-stretch' : 'items-start justify-center pt-[15vh] px-4'}`}>
+      <div
+        className={`fixed inset-0 z-[120] flex ${isMobile ? 'items-stretch' : 'items-start justify-center pt-[15vh] px-4'}`}
+        style={
+          isMobile && viewport
+            ? { top: viewport.offsetTop, height: viewport.height, bottom: 'auto' }
+            : undefined
+        }
+      >
         <motion.div 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -168,7 +178,12 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
               className="input-plain flex-1 h-14 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] px-3"
             />
             {!showKeyboardHints ? (
-              <button type="button" onClick={onClose} aria-label="Fechar busca" className="inline-flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--bg-hover)] rounded-[var(--radius-card)] touch-manipulation">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fechar busca"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-card)] bg-[var(--bg-hover)] touch-manipulation active:scale-95"
+              >
                 <X className="w-5 h-5" />
               </button>
             ) : (
@@ -179,7 +194,14 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
           </div>
 
           {/* Results */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] custom-scrollbar">
+          <div
+            className="flex-1 min-h-0 overflow-y-auto p-2 custom-scrollbar"
+            style={
+              isMobile
+                ? { paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))' }
+                : undefined
+            }
+          >
             {filteredResults.length > 0 ? (
               <div className="space-y-1">
                 {filteredResults.map((item, index) => (
@@ -236,4 +258,6 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
       </div>
     </AnimatePresence>
   );
+
+  return createPortal(content, document.body);
 }

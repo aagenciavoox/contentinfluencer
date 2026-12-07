@@ -19,6 +19,7 @@ interface BottomSheetProps {
   desktopMaxW?: string;
   zIndex?: string;
   ariaLabel?: string;
+  fitVisualViewport?: boolean;
 }
 
 export function BottomSheet({
@@ -28,6 +29,7 @@ export function BottomSheet({
   desktopMaxW = 'max-w-2xl',
   zIndex = Z_INDEX_MODAL,
   ariaLabel,
+  fitVisualViewport,
 }: BottomSheetProps) {
   // Interaction criterion: coarse pointer prefers sheet-like chrome, not viewport width.
   const touchPrimary = usePointerCoarse();
@@ -39,6 +41,7 @@ export function BottomSheet({
       placement="bottom"
       zIndex={zIndex}
       showMobileHandle={touchPrimary}
+      fitVisualViewport={fitVisualViewport ?? touchPrimary}
       ariaLabel={ariaLabel}
       panelInitial={
         touchPrimary

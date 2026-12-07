@@ -1,6 +1,8 @@
 import { Text } from './Text';
 import { useEffect, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useVisualViewportKeyboard } from '../../hooks/useVisualViewportKeyboard';
 import { AppButton } from './AppButton';
 import {
   applyAppUpdate,
@@ -12,6 +14,8 @@ import {
 /** Aviso persistente de nova versão. Slot próprio, acima do toast de salvamento. */
 export function AppUpdateToast() {
   const [, setTick] = useState(0);
+  const isMobile = useIsMobile();
+  const keyboard = useVisualViewportKeyboard();
   useEffect(() => subscribeAppUpdate(() => setTick(tick => tick + 1)), []);
 
   if (!isAppUpdateAvailable()) return null;
@@ -20,6 +24,7 @@ export function AppUpdateToast() {
   return (
     <div
       className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10rem)] z-[209] flex justify-center px-4 lg:bottom-28 lg:justify-end lg:pr-6"
+      style={isMobile && keyboard.open ? { bottom: keyboard.inset + 76 } : undefined}
       role="status"
       aria-live="polite"
     >

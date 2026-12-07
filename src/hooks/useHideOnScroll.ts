@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UIEvent } from 'react';
 
-export function useHideOnScroll(isMobile: boolean) {
+export function useHideOnScroll(isMobile: boolean, resetKey?: string) {
   const [isHidden, setIsHidden] = useState(false);
   const lastScrollTop = useRef(0);
 
   useEffect(() => {
-    if (!isMobile) {
-      setIsHidden(false);
-      lastScrollTop.current = 0;
-    }
-  }, [isMobile]);
+    setIsHidden(false);
+    lastScrollTop.current = 0;
+  }, [isMobile, resetKey]);
 
   const handleScroll = (event: UIEvent<HTMLElement>) => {
     if (!isMobile) return;
 
-    const currentScrollTop = event.currentTarget.scrollTop;
+    const element = event.currentTarget;
+    const currentScrollTop = element.scrollTop;
     const diff = currentScrollTop - lastScrollTop.current;
     const threshold = 12;
     const minScrollToHide = 80;
@@ -23,6 +22,14 @@ export function useHideOnScroll(isMobile: boolean) {
     if (currentScrollTop <= 24) {
       setIsHidden(false);
       lastScrollTop.current = 0;
+      return;
+    }
+
+    // No iOS, o bounce elástico no fim da página recua o scrollTop (diff < 0)
+    // e reabria o header sozinho. Ignora a zona de bounce inferior.
+    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (maxScrollTop > 0 && currentScrollTop >= maxScrollTop - 24) {
+      lastScrollTop.current = currentScrollTop;
       return;
     }
 

@@ -1,5 +1,5 @@
 import { Text } from './Text';
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useScrollEdgeFade } from '../../hooks/useScrollEdgeFade';
 import { cn } from '../../lib/utils';
 
@@ -53,12 +53,61 @@ export function SegmentTabs<T extends string = string>({
   fullWidth = false,
 }: SegmentTabsProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const hasMountedRef = useRef(false);
   const edgeFade = useScrollEdgeFade<HTMLDivElement>();
-  const { update: updateEdgeFade } = edgeFade;
+  const { ref: edgeFadeRef, update: updateEdgeFade } = edgeFade;
+
+  const setContainerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      containerRef.current = node;
+      edgeFadeRef(node);
+    },
+    [edgeFadeRef],
+  );
 
   useEffect(() => {
     updateEdgeFade();
   }, [options, value, updateEdgeFade]);
+
+  // Mantém a aba ativa visível quando a fileira rola na horizontal (ex.: etapas no celular),
+  // sem jamais mexer na rolagem vertical da página.
+  useEffect(() => {
+    const container = containerRef.current;
+    const isInitial = !hasMountedRef.current;
+    hasMountedRef.current = true;
+    if (!container || fullWidth) return;
+    if (container.scrollWidth <= container.clientWidth + 1) return;
+
+    const activeIndex = optionsRef.current.findIndex(option => option.id === value);
+    const activeButton = activeIndex >= 0 ? refs.current[activeIndex] : null;
+    if (!activeButton) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const buttonRect = activeButton.getBoundingClientRect();
+    const edgeMargin = 24;
+    const isClippedStart = buttonRect.left < containerRect.left + edgeMargin;
+    const isClippedEnd = buttonRect.right > containerRect.right - edgeMargin;
+
+    if (isClippedStart || isClippedEnd) {
+      const targetLeft =
+        container.scrollLeft +
+        (buttonRect.left - containerRect.left) -
+        (container.clientWidth - buttonRect.width) / 2;
+      const clampedLeft = Math.max(0, Math.min(targetLeft, container.scrollWidth - container.clientWidth));
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const behavior: ScrollBehavior = !isInitial && !prefersReducedMotion ? 'smooth' : 'auto';
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ left: clampedLeft, behavior });
+      } else {
+        container.scrollLeft = clampedLeft;
+      }
+    }
+  }, [value, fullWidth]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const current = options.findIndex(option => option.id === value);
@@ -75,7 +124,7 @@ export function SegmentTabs<T extends string = string>({
 
   return (
     <div
-      ref={edgeFade.ref}
+      ref={setContainerRef}
       className={cn('segment-tabs', fullWidth ? 'segment-tabs--full' : 'scroll-edge-fade', className)}
       role="tablist"
       aria-label={ariaLabel}

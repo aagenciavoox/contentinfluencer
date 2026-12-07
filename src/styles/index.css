@@ -2533,6 +2533,12 @@ html.mobile-app-shell .mobile-shell-scroll--header main > .desktop-content-frame
   height: 0;
 }
 
+html.mobile-app-shell .mobile-h-scroll {
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
 /* Fileira rolável com a borda esmaecida quando há mais itens escondidos (useScrollEdgeFade). */
 .scroll-edge-fade[data-fade-end] {
   -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--space-xl)), transparent);
@@ -2737,6 +2743,9 @@ html.mobile-app-shell .segment-tabs {
   max-width: 100%;
   min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
   gap: var(--space-sm);
   background: transparent;

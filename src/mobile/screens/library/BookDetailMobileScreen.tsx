@@ -12,7 +12,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { Anotacao, BibliotecaItem } from '../../../lib/database';
+import type { Anotacao, BibliotecaItem, Projeto } from '../../../lib/database';
 import { Dialog } from '../../../components/overlays/Dialog';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../components/overlays/OverlayFooter';
@@ -30,6 +30,7 @@ import { AnnotationNoteCard } from '../../../features/library/components/Annotat
 import { CoverFallback } from '../../../features/library/components/CoverFallback';
 import { CoverUploadField } from '../../../features/library/components/CoverUploadField';
 import { BookReadingPanel } from '../../../features/library/components/BookReadingPanel';
+import { BookProgressCard } from '../../../features/library/components/BookProgressCard';
 import type { AvaliacaoCriterios, CriterioAvaliacao } from '../../../features/library/lib/avaliacaoCriterios';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { MobileFilterSelect, MobileFilterSheet } from '../../components/MobileFilterSheet';
@@ -73,8 +74,21 @@ interface BookDetailMobileScreenProps {
   generoOptions: string[];
   infoLocal: BookInfoLocal;
   onInfoLocalPatch: (patch: Partial<BookInfoLocal>) => void;
+  onResetInfoLocal: () => void;
   onSaveInfo: () => void;
   infoSalvo: boolean;
+  projetos: Projeto[];
+  onUpdateProgress: (patch: {
+    paginasLidas: number | null;
+    totalPaginas: number | null;
+    percentualLido: number | null;
+  }) => void;
+  onUpdateGoal: (goal: {
+    metaDataInicio: string | null;
+    metaDataFim: string | null;
+    metaProgressoInicial: number | null;
+  }) => void;
+  onOpenProject: (projetoId: string) => void;
   onRequestDelete: () => void;
   filtroTipo: AnotacaoFiltro;
   onFiltroTipoChange: (filtro: AnotacaoFiltro) => void;
@@ -107,8 +121,13 @@ export function BookDetailMobileScreen({
   generoOptions,
   infoLocal,
   onInfoLocalPatch,
+  onResetInfoLocal,
   onSaveInfo,
   infoSalvo,
+  projetos,
+  onUpdateProgress,
+  onUpdateGoal,
+  onOpenProject,
   onRequestDelete,
   filtroTipo,
   onFiltroTipoChange,
@@ -163,12 +182,15 @@ export function BookDetailMobileScreen({
 
   const progressPercent =
     typeof infoLocal.totalPaginas === 'number' && infoLocal.totalPaginas > 0
-      ? Math.min(
-          100,
-          Math.round(
-            ((typeof infoLocal.paginasLidas === 'number' ? infoLocal.paginasLidas : 0) /
-              infoLocal.totalPaginas) *
-              100
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              ((typeof infoLocal.paginasLidas === 'number' ? infoLocal.paginasLidas : 0) /
+                infoLocal.totalPaginas) *
+                100
+            )
           )
         )
       : null;
@@ -181,13 +203,12 @@ export function BookDetailMobileScreen({
   };
 
   return (
-    <div
-      className="stack-md px-4"
-      // O shell zera o recuo lateral quando a rota esconde o header global.
-      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)' }}
-    >
+    <div className="stack-md px-4">
       {/* Cabeçalho compacto da obra (substitui MobileHeaderIOS via hideHeader) */}
-      <header className="flex items-center gap-2.5">
+      <header
+        className="sticky top-0 z-20 -mx-4 flex items-center gap-2.5 border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_92%,transparent)] px-4 pb-2.5 backdrop-blur-xl"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)' }}
+      >
         <button
           type="button"
           onClick={handleBack}
@@ -307,7 +328,7 @@ export function BookDetailMobileScreen({
                     </p>
                     <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
                       <div
-                        className="h-full rounded-full bg-[var(--text-primary)] transition-all"
+                        className="h-full rounded-full bg-[var(--brand-accent)] transition-all"
                         style={{ width: `${progressPercent}%` }}
                       />
                     </div>
@@ -355,6 +376,17 @@ export function BookDetailMobileScreen({
               Nova nota
             </AppButton>
           </div>
+
+          {/* Progresso e meta dinâmica direto na aba principal dos livros */}
+          {leituraNasAnotacoes ? (
+            <BookProgressCard
+              livro={livro}
+              projetos={projetos}
+              onUpdateProgress={onUpdateProgress}
+              onUpdateGoal={onUpdateGoal}
+              onOpenProject={onOpenProject}
+            />
+          ) : null}
 
           {/* Pílula recolhível Leitura e avaliação */}
           {leituraNasAnotacoes ? (
@@ -583,7 +615,7 @@ export function BookDetailMobileScreen({
                     paginasLidas: event.target.value === '' ? '' : Number(event.target.value),
                   })
                 }
-                className="min-h-11 w-full"
+                className="input min-h-11 w-full"
               />
             </label>
             <label className="block stack-sm">
@@ -597,13 +629,20 @@ export function BookDetailMobileScreen({
                     totalPaginas: event.target.value === '' ? '' : Number(event.target.value),
                   })
                 }
-                className="min-h-11 w-full"
+                className="input min-h-11 w-full"
               />
             </label>
           </div>
         </OverlayBody>
         <OverlayFooter className="px-4 pb-safe">
-          <AppButton variant="secondary" className="flex-1" onClick={() => setEditInfoOpen(false)}>
+          <AppButton
+            variant="secondary"
+            className="flex-1"
+            onClick={() => {
+              onResetInfoLocal();
+              setEditInfoOpen(false);
+            }}
+          >
             Cancelar
           </AppButton>
           <AppButton variant="primary" className="flex-1" onClick={handleSaveInfo} leftIcon={<Check className="h-4 w-4" />}>

@@ -324,6 +324,10 @@ export function registerBiblioteca(server: McpServer) {
         status: z.string().optional(),
         paginas_lidas: z.number().int().min(0).optional(),
         total_paginas: z.number().int().positive().optional(),
+        percentual_lido: z.number().int().min(0).max(100).nullable().optional(),
+        meta_data_inicio: dateSchema.nullable().optional(),
+        meta_data_fim: dateSchema.nullable().optional(),
+        meta_progresso_inicial: z.number().int().min(0).nullable().optional(),
         avaliacao: z.number().int().min(0).max(5).nullable().optional(),
         potencial_conteudo: z.number().int().min(1).max(3).nullable().optional(),
         notas_gerais: z.string().nullable().optional(),
@@ -345,9 +349,18 @@ export function registerBiblioteca(server: McpServer) {
         const finished = ['Lido', 'Assistido', 'Concluído'].includes(args.status);
         if (started && !current.data_inicio && args.data_inicio === undefined) patch.data_inicio = nowIso();
         if (finished && !current.data_fim && args.data_fim === undefined) patch.data_fim = nowIso();
+        if (args.status === 'Lido') {
+          const total = args.total_paginas ?? current.total_paginas;
+          if (total && total > 0 && args.paginas_lidas === undefined) patch.paginas_lidas = total;
+          if (args.percentual_lido === undefined) patch.percentual_lido = 100;
+        }
       }
       if (args.paginas_lidas !== undefined) patch.paginas_lidas = args.paginas_lidas;
       if (args.total_paginas !== undefined) patch.total_paginas = args.total_paginas;
+      if (args.percentual_lido !== undefined) patch.percentual_lido = args.percentual_lido;
+      if (args.meta_data_inicio !== undefined) patch.meta_data_inicio = args.meta_data_inicio;
+      if (args.meta_data_fim !== undefined) patch.meta_data_fim = args.meta_data_fim;
+      if (args.meta_progresso_inicial !== undefined) patch.meta_progresso_inicial = args.meta_progresso_inicial;
       if (args.avaliacao !== undefined) patch.avaliacao = args.avaliacao;
       if (args.potencial_conteudo !== undefined) patch.potencial_conteudo = args.potencial_conteudo;
       if (args.notas_gerais !== undefined) patch.notas_gerais = args.notas_gerais;

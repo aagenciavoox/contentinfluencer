@@ -886,11 +886,15 @@ export function BurstModeMobileScreen({
         <>
           <header
             className={cn(
-              'flex shrink-0 items-center gap-2 border-b px-3 py-2 transition-opacity',
+              'flex shrink-0 items-center gap-2 border-b py-2 transition-opacity',
               theme.border,
               controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-35'
             )}
-            style={{ paddingTop: 'max(env(safe-area-inset-top), 8px)' }}
+            style={{
+              paddingTop: 'max(env(safe-area-inset-top), 8px)',
+              paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+              paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+            }}
           >
             <button
               type="button"
@@ -960,7 +964,11 @@ export function BurstModeMobileScreen({
           >
             <div
               ref={containerRef}
-              className="relative h-full min-w-0 overflow-y-auto overscroll-contain px-4"
+              className="relative h-full min-w-0 overflow-y-auto overscroll-contain"
+              style={{
+                paddingLeft: 'max(env(safe-area-inset-left, 0px), 1rem)',
+                paddingRight: 'max(env(safe-area-inset-right, 0px), 1rem)',
+              }}
               onPointerDown={handlePrompterPointerDown}
               onScroll={handlePrompterScroll}
             >

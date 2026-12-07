@@ -5,6 +5,10 @@ import {FLOATING_MENU_HIDDEN_STYLE, FLOATING_MENU_Z_INDEX, useAnchoredPosition} 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {format, parseISO, startOfMonth} from 'date-fns';
 import {CalendarMiniMonth} from '../calendar/CalendarMiniMonth';
+import {BottomSheet} from '../overlays/BottomSheet';
+import {OverlayBody} from '../overlays/OverlayBody';
+import {OverlayHeader} from '../overlays/OverlayHeader';
+import {usePointerCoarse} from '../../hooks/usePointerCoarse';
 import {cn} from '../../lib/utils';
 
 interface PropertyDatePickerProps {
@@ -38,13 +42,14 @@ export function PropertyDatePicker({
   weekStartsOn = INICIO_DA_SEMANA,
   disabled = false,
 }: PropertyDatePickerProps) {
+  const touchPrimary = usePointerCoarse();
   const [open, setOpen] = useState(false);
   const selectedDate = useMemo(() => parseDateValue(value), [value]);
   const [monthDate, setMonthDate] = useState(() => startOfMonth(selectedDate ?? new Date()));
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef=useRef<HTMLDivElement>(null);
-  const position=useAnchoredPosition(open,triggerRef,popoverRef,{align:'end',matchWidth:false});
+  const position=useAnchoredPosition(open && !touchPrimary,triggerRef,popoverRef,{align:'end',matchWidth:false});
 
   useEffect(() => {
     if (selectedDate) {
@@ -53,7 +58,7 @@ export function PropertyDatePicker({
   }, [selectedDate]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || touchPrimary) return;
 
     const handlePointerDown = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node) && !popoverRef.current?.contains(event.target as Node)) {
@@ -92,7 +97,7 @@ export function PropertyDatePicker({
         className={cn(
           variant === 'property' ? 'property-input text-left' : '',
           variant === 'field' &&
-            'w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2 text-left t-body text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent-blue)] focus-visible:shadow-[var(--focus-ring)] disabled:opacity-60',
+            'w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2 pointer-coarse:min-h-11 text-left t-body text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent-blue)] focus-visible:shadow-[var(--focus-ring)] disabled:opacity-60',
           variant === 'property' && !selectedDate && 'property-row-value--empty',
           className,
         )}
@@ -103,7 +108,7 @@ export function PropertyDatePicker({
         {label}
       </button>
 
-      {open ? createPortal(
+      {open && !touchPrimary ? createPortal(
         <div
           ref={popoverRef}
           onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setOpen(false);triggerRef.current?.focus();}}}
@@ -132,6 +137,39 @@ export function PropertyDatePicker({
             </button>
           ) : null}
         </div>, document.body
+      ) : null}
+
+      {touchPrimary ? (
+        <BottomSheet
+          open={open}
+          onClose={() => setOpen(false)}
+          desktopMaxW="max-w-md"
+          zIndex={FLOATING_MENU_Z_INDEX}
+          ariaLabel={ariaLabel ?? 'Selecionar data'}
+        >
+          <OverlayHeader title={ariaLabel ?? 'Selecionar data'} onClose={() => setOpen(false)} />
+          <OverlayBody className="px-4 py-3 pb-safe">
+            <CalendarMiniMonth
+              monthDate={monthDate}
+              selectedDate={selectedDate ?? new Date()}
+              onSelectDate={handleSelectDate}
+              onMonthChange={setMonthDate}
+              weekStartsOn={weekStartsOn}
+            />
+            {selectedDate ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(null);
+                  setOpen(false);
+                }}
+                className="mt-3 flex min-h-11 w-full items-center justify-center rounded-[var(--radius-input)] px-3 py-2 t-label text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                Limpar data
+              </button>
+            ) : null}
+          </OverlayBody>
+        </BottomSheet>
       ) : null}
     </div>
   );

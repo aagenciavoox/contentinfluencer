@@ -1,6 +1,6 @@
 import { Text } from '../../components/ui/Text';
 import { TextCount } from '../../components/ui/TextCount';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize2, Pencil, X } from 'lucide-react';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
@@ -55,9 +55,23 @@ export function MobileScriptReader({
 
   useBodyScrollLock(isFullscreen);
 
+  useEffect(() => {
+    if (!isFullscreen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen]);
+
   const fullscreenOverlay = isFullscreen
     ? createPortal(
-        <div className="fixed inset-0 z-[130] flex flex-col bg-[var(--bg-primary)]">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          className="fixed inset-0 z-[130] flex flex-col bg-[var(--bg-primary)]"
+        >
           <header
             className="flex shrink-0 items-center gap-2 border-b border-[var(--border-color)] px-3"
             style={{ paddingTop: 'max(env(safe-area-inset-top), 8px)' }}
@@ -146,5 +160,5 @@ export function scriptExcerpt(content: string | null | undefined, maxLength = 14
   const text = htmlToReadableText(content).replace(/\s+/g, ' ').trim();
   if (!text) return null;
   if (text.length <= maxLength) return text;
-  return `${text.slice(0, maxLength).trim()}"¦`;
+  return `${text.slice(0, maxLength).trim()}…`;
 }

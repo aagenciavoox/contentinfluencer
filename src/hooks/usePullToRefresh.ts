@@ -3,12 +3,38 @@ import { useMobileScrollLock } from '../context/MobileScrollLockContext';
 
 const PULL_THRESHOLD = 72;
 const MAX_PULL = 112;
+const AXIS_LOCK_THRESHOLD = 8;
+
+type GestureAxis = 'none' | 'x' | 'y';
+
+function isInsideHorizontalScroller(target: EventTarget | null, stopAt: HTMLElement): boolean {
+  let node: Element | null =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+
+  while (node && node !== stopAt) {
+    if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 1) {
+      const overflowX = window.getComputedStyle(node).overflowX;
+      if (overflowX === 'auto' || overflowX === 'scroll') {
+        return true;
+      }
+    }
+    node = node.parentElement;
+  }
+
+  return false;
+}
 
 export function usePullToRefresh(onRefresh?: () => Promise<void>) {
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const startX = useRef(0);
   const startY = useRef(0);
   const pulling = useRef(false);
+  const gestureAxis = useRef<GestureAxis>('none');
   const pullDistanceRef = useRef(0);
   const isRefreshingRef = useRef(false);
   const containerRef = useRef<HTMLElement | null>(null);
@@ -23,6 +49,7 @@ export function usePullToRefresh(onRefresh?: () => Promise<void>) {
 
   const resetPull = useCallback(() => {
     pulling.current = false;
+    gestureAxis.current = 'none';
     pullDistanceRef.current = 0;
     setPullDistance(0);
   }, []);
@@ -55,30 +82,56 @@ export function usePullToRefresh(onRefresh?: () => Promise<void>) {
       document.documentElement.hasAttribute('data-scroll-locked');
 
     const handleTouchStart = (event: TouchEvent) => {
-      if (isPullDisabled() || container.scrollTop > 0) return;
-      startY.current = event.touches[0]?.clientY ?? 0;
+      if (
+        event.touches.length !== 1 ||
+        isPullDisabled() ||
+        container.scrollTop > 0 ||
+        isInsideHorizontalScroller(event.target, container)
+      ) {
+        return;
+      }
+      const touch = event.touches[0];
+      if (!touch) return;
+      startX.current = touch.clientX;
+      startY.current = touch.clientY;
+      gestureAxis.current = 'none';
       pulling.current = true;
     };
 
     const handleTouchMove = (event: TouchEvent) => {
       if (!pulling.current || isPullDisabled()) return;
 
-      if (container.scrollTop > 0) {
+      if (event.touches.length !== 1 || container.scrollTop > 0) {
         resetPull();
         return;
       }
 
-      const currentY = event.touches[0]?.clientY ?? startY.current;
-      const delta = currentY - startY.current;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const deltaX = touch.clientX - startX.current;
+      const deltaY = touch.clientY - startY.current;
 
-      if (delta <= 0) {
+      if (gestureAxis.current === 'none') {
+        const absX = Math.abs(deltaX);
+        const absY = Math.abs(deltaY);
+        if (Math.max(absX, absY) < AXIS_LOCK_THRESHOLD) {
+          return;
+        }
+        if (deltaY <= 0 || absX >= absY || deltaY <= absX * 1.25) {
+          resetPull();
+          return;
+        }
+        gestureAxis.current = 'y';
+      }
+
+      if (deltaY <= 0) {
         pullDistanceRef.current = 0;
         setPullDistance(0);
         return;
       }
 
       event.preventDefault();
-      const nextDistance = Math.min(delta * 0.45, MAX_PULL);
+      const nextDistance = Math.min(deltaY * 0.45, MAX_PULL);
       pullDistanceRef.current = nextDistance;
       setPullDistance(nextDistance);
     };

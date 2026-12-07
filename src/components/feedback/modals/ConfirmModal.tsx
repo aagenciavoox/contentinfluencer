@@ -56,7 +56,7 @@ export function ConfirmModal({
       <Text variant="body" className="mb-6 leading-relaxed text-[var(--text-primary)] opacity-80">
         {message}
       </Text>
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <div className="flex min-w-0 flex-col-reverse gap-3 sm:flex-row sm:flex-wrap">
         <AppButton
           variant="secondary"
           fullWidth

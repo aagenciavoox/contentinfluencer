@@ -3,7 +3,7 @@ import { dia } from '../../../lib/dates';
 import { formatarNota } from '../lib/avaliacaoCriterios';
 
 interface BookSummaryProps {
-  progresso: { atual: number; total: number } | null;
+  progresso: { atual: number; total: number | null; percentual?: number | null } | null;
   dataInicio: string | null;
   dataFim: string | null;
   /** Média de 0 a 5; nula quando ainda não há nota. */
@@ -23,14 +23,23 @@ function diaDaFicha(value: string) {
  * Linhas sem valor (sem datas, sem nota) não aparecem; anotações e roteiros sempre.
  */
 export function BookSummary({ progresso, dataInicio, dataFim, nota, anotacoes, roteiros }: BookSummaryProps) {
-  const percentual = progresso
-    ? Math.min(100, Math.round((progresso.atual / progresso.total) * 100))
-    : null;
+  const progressoTexto = (() => {
+    if (!progresso) return null;
+    if (progresso.total && progresso.total > 0) {
+      const percentual = Math.max(0, Math.min(100, Math.round((progresso.atual / progresso.total) * 100)));
+      return `${percentual}% · ${progresso.atual}/${progresso.total}`;
+    }
+    if (typeof progresso.percentual === 'number') {
+      return `${Math.max(0, Math.min(100, Math.round(progresso.percentual)))}%`;
+    }
+    if (progresso.atual > 0) {
+      return `Pág. ${progresso.atual}`;
+    }
+    return null;
+  })();
 
   const linhas: { rotulo: string; valor: string }[] = [
-    ...(progresso && percentual !== null
-      ? [{ rotulo: 'Progresso', valor: `${percentual}% · ${progresso.atual}/${progresso.total}` }]
-      : []),
+    ...(progressoTexto ? [{ rotulo: 'Progresso', valor: progressoTexto }] : []),
     ...(dataInicio ? [{ rotulo: 'Início', valor: diaDaFicha(dataInicio) }] : []),
     ...(dataFim ? [{ rotulo: 'Fim', valor: diaDaFicha(dataFim) }] : []),
     ...(nota !== null ? [{ rotulo: 'Nota', valor: `${formatarNota(Math.round(nota * 10) / 10)} de 5` }] : []),

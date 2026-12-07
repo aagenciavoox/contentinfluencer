@@ -547,14 +547,14 @@ function MobileQuickToolbar({ editor, toolbarStart }: {
   if (typeof document === 'undefined' || !writing) return null;
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 z-[160] px-3"
-      style={{ bottom: keyboard.open ? keyboard.inset : 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+      style={{ bottom: keyboard.open ? keyboard.inset + 8 : 'max(0.75rem, env(safe-area-inset-bottom))' }}>
       <div role="toolbar" aria-label="Formatação rápida" className="pointer-events-auto mx-auto flex max-w-lg items-center gap-0.5 overflow-x-auto scrollbar-none rounded-[var(--radius-pill)] border border-[var(--border-color)] bg-[var(--bg-secondary)] p-1 shadow-[var(--shadow-dropdown)]">
         {toolbarStart}
-        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => editor.chain().focus().toggleBold().run()}
+        <button type="button" onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()} onClick={() => editor.chain().focus().toggleBold().run()}
           aria-label="Negrito" aria-pressed={state.bold} className={controlClass(state.bold)}><Bold className="h-4 w-4" /></button>
-        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => editor.chain().focus().toggleItalic().run()}
+        <button type="button" onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()} onClick={() => editor.chain().focus().toggleItalic().run()}
           aria-label="Itálico" aria-pressed={state.italic} className={controlClass(state.italic)}><Italic className="h-4 w-4" /></button>
-        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => editor.chain().focus().undo().run()}
+        <button type="button" onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()} onClick={() => editor.chain().focus().undo().run()}
           disabled={!state.undo} aria-label="Desfazer" className={controlClass(false)}><Undo className="h-4 w-4" /></button>
       </div>
     </div>,

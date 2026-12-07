@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useVisualViewportKeyboard } from '../../hooks/useVisualViewportKeyboard';
 import { PageContainer } from './PageContainer';
 
 interface PageLayoutProps {
@@ -46,6 +47,7 @@ export function PageLayout({
   stickyHeader,
 }: PageLayoutProps) {
   const isMobile = useIsMobile();
+  const keyboard = useVisualViewportKeyboard();
   const resolvedStack =
     contentStack ?? (variant === 'settings' ? 'settings' : 'operational');
   const stackClassName =
@@ -115,7 +117,9 @@ export function PageLayout({
           className={cn(
             'sticky z-30 border-t border-[var(--border-strong)] bg-[var(--bg-elevated)]',
             isMobile
-              ? 'bottom-[calc(3.5rem+1px+max(0.25rem,env(safe-area-inset-bottom,0px)))]'
+              ? keyboard.open
+                ? 'bottom-0'
+                : 'bottom-[calc(3.5rem+1px+max(0.25rem,env(safe-area-inset-bottom,0px)))]'
               : 'bottom-0',
           )}
         >

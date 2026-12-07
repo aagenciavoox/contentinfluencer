@@ -42,7 +42,11 @@ export function MobileHeaderIOS({
 
   return (
     <header
-      className="fixed inset-x-0 top-0 z-[70] transition-transform duration-300 ease-out motion-reduce:transition-none"
+      aria-hidden={isHidden || undefined}
+      className={cn(
+        'fixed inset-x-0 top-0 z-[70] transition-transform duration-300 ease-out motion-reduce:transition-none',
+        isHidden && 'pointer-events-none',
+      )}
       style={{
         // Escondido, o header deixa a faixa da área segura: com a barra de status translúcida
         // do iOS, o conteúdo não passa por baixo do relógio.
@@ -66,6 +70,7 @@ export function MobileHeaderIOS({
             <button
               type="button"
               aria-label={leftActionLabel ?? 'Voltar'}
+              tabIndex={isHidden ? -1 : undefined}
               onClick={onLeftAction}
               className={MOBILE_HEADER_ACTION_CLASS}
             >
@@ -77,11 +82,18 @@ export function MobileHeaderIOS({
           )}
 
           {showBrandLogo ? (
-            <img
-              src="/brand/criaki-logo-light.png"
-              alt="Criaki"
-              className="mx-auto h-7 w-auto max-w-[7rem] object-contain object-center"
-            />
+            <>
+              <img
+                src="/brand/criaki-logo-dark.png"
+                alt="Criaki"
+                className="mx-auto h-7 w-auto max-w-[7rem] object-contain object-center [[data-theme=dark]_&]:hidden"
+              />
+              <img
+                src="/brand/criaki-logo-light.png"
+                alt="Criaki"
+                className="mx-auto hidden h-7 w-auto max-w-[7rem] object-contain object-center [[data-theme=dark]_&]:block"
+              />
+            </>
           ) : (
             <div className={cn('flex min-w-0 flex-1 flex-col justify-center', isCompactCenter ? 'items-center text-center' : 'items-start text-left')}>
               <Text
@@ -102,6 +114,7 @@ export function MobileHeaderIOS({
           <button
             type="button"
             aria-label={rightActionLabel ?? 'Buscar'}
+            tabIndex={isHidden ? -1 : undefined}
             onClick={onRightAction}
             className={MOBILE_HEADER_ACTION_CLASS}
           >

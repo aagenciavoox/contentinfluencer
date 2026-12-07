@@ -1,8 +1,9 @@
 import { InlineNotice } from '../../components/ui/InlineNotice';
 import { Text } from '../../components/ui/Text';
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { BookOpen, BookPlus, FileText, Lightbulb, Pin, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -26,6 +27,7 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
   const { state, ensureDataDomains, dispatch } = useAppContext();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const dragControls = useDragControls();
   const [isBookComposerOpen, setIsBookComposerOpen] = useState(false);
   const [isScriptComposerOpen, setIsScriptComposerOpen] = useState(false);
   const [fetchedBook, setFetchedBook] = useState<BibliotecaItem | null>(null);
@@ -163,89 +165,99 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
       ? 'O item fixado não está mais na biblioteca. Fixe outro para anotar.'
       : null;
 
+  const sheetOverlay = (
+    <AnimatePresence>
+      {open ? (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] bg-[var(--backdrop-medium)] backdrop-blur-[2px]"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+
+          <motion.section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ações rápidas"
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', damping: 28, stiffness: 340 }}
+            drag="y"
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={0.12}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 72 || info.velocity.y > 600) onClose();
+            }}
+            className="fixed inset-x-0 bottom-0 z-[120] rounded-t-[var(--radius-overlay)] border border-b-0 border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-[var(--shadow-modal)]"
+            style={{ paddingBottom: 'calc(max(1rem, env(safe-area-inset-bottom, 0px)) + 0.5rem)' }}
+          >
+            <div
+              className="relative flex h-14 touch-none cursor-grab items-start justify-center pt-3 active:cursor-grabbing"
+              onPointerDown={event => dragControls.start(event)}
+            >
+              <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
+              <IconButton
+                label="Fechar"
+                onClick={onClose}
+                onPointerDown={event => event.stopPropagation()}
+                className="absolute right-3 top-2 rounded-full border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-secondary)]"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </IconButton>
+            </div>
+
+            <div className={cn('grid gap-2 px-4 pb-3', actions.length > 3 ? 'grid-cols-2' : 'grid-cols-3')}>
+              {actions.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  onClick={action.onClick}
+                  disabled={action.disabled}
+                  className={cn(
+                    'flex min-h-11 flex-col items-center justify-center gap-2 rounded-[var(--radius-card-mobile)] md:rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-3 text-center touch-manipulation transition-colors active:scale-[0.98]',
+                    action.disabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--bg-hover)]'
+                  )}
+                >
+                  <div className={cn('rounded-[var(--radius-card)] p-2.5', action.accentClassName)}>
+                    {action.icon}
+                  </div>
+                  <Text variant="bodyStrong" as="span" className="text-[var(--text-primary)]">
+                    {action.label.replace('Nova ', '').replace('Novo ', '')}
+                  </Text>
+                </button>
+              ))}
+            </div>
+
+            {pinnedBook ? (
+              <Text variant="meta" as="p" className="px-4 pb-2 text-center text-[var(--text-tertiary)]">
+                <span className="inline-flex items-center gap-1">
+                  <Pin className="h-3 w-3 text-[var(--accent-purple)]" />
+                  Anotação em {pinnedBook.titulo}
+                </span>
+              </Text>
+            ) : pinNotice ? (
+              <div className="px-4 pb-3">
+                <InlineNotice
+                  texto={pinNotice}
+                  acao={{ rotulo: 'Abrir biblioteca', onClick: openLibraryToPin }}
+                />
+              </div>
+            ) : null}
+          </motion.section>
+        </>
+      ) : null}
+    </AnimatePresence>
+  );
+
   return (
     <>
-      <AnimatePresence>
-        {open ? (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[100] bg-[var(--backdrop-medium)] backdrop-blur-[2px]"
-              onClick={onClose}
-              aria-hidden="true"
-            />
-
-            <motion.section
-              role="dialog"
-              aria-modal="true"
-              aria-label="Ações rápidas"
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 28, stiffness: 340 }}
-              drag="y"
-              dragConstraints={{ top: 0, bottom: 0 }}
-              dragElastic={0.12}
-              onDragEnd={(_, info) => {
-                if (info.offset.y > 72 || info.velocity.y > 600) onClose();
-              }}
-              className="fixed inset-x-0 bottom-0 z-[110] rounded-t-[var(--radius-overlay)] border border-b-0 border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-[var(--shadow-modal)]"
-              style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--space-md))' }}
-            >
-              <div className="relative flex h-14 items-start justify-center pt-3">
-                <div className="h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
-                <IconButton
-                  label="Fechar"
-                  onClick={onClose}
-                  className="absolute right-3 top-2 rounded-full border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-secondary)]"
-                >
-                  <X className="h-4 w-4" aria-hidden />
-                </IconButton>
-              </div>
-
-              <div className={cn('grid gap-2 px-4 pb-3', actions.length > 3 ? 'grid-cols-2' : 'grid-cols-3')}>
-                {actions.map((action) => (
-                  <button
-                    key={action.label}
-                    type="button"
-                    onClick={action.onClick}
-                    disabled={action.disabled}
-                    className={cn(
-                      'flex min-h-11 flex-col items-center justify-center gap-2 rounded-[var(--radius-card-mobile)] md:rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-3 text-center transition-colors active:scale-[0.98]',
-                      action.disabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--bg-hover)]'
-                    )}
-                  >
-                    <div className={cn('rounded-[var(--radius-card)] p-2.5', action.accentClassName)}>
-                      {action.icon}
-                    </div>
-                    <Text variant="bodyStrong" as="span" className="text-[var(--text-primary)]">
-                      {action.label.replace('Nova ', '').replace('Novo ', '')}
-                    </Text>
-                  </button>
-                ))}
-              </div>
-
-              {pinnedBook ? (
-                <Text variant="meta" as="p" className="px-4 pb-2 text-center text-[var(--text-tertiary)]">
-                  <span className="inline-flex items-center gap-1">
-                    <Pin className="h-3 w-3 text-[var(--accent-purple)]" />
-                    Anotação em {pinnedBook.titulo}
-                  </span>
-                </Text>
-              ) : pinNotice ? (
-                <div className="px-4 pb-3">
-                  <InlineNotice
-                    texto={pinNotice}
-                    acao={{ rotulo: 'Abrir biblioteca', onClick: openLibraryToPin }}
-                  />
-                </div>
-              ) : null}
-            </motion.section>
-          </>
-        ) : null}
-      </AnimatePresence>
+      {typeof document !== 'undefined' ? createPortal(sheetOverlay, document.body) : null}
 
       <ScriptComposer
         open={isScriptComposerOpen}

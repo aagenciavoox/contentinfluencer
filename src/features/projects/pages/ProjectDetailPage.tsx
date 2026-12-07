@@ -41,7 +41,9 @@ import { AgendaEventoDialog } from '../components/AgendaEventoDialog';
 import { FuncaoDoRoteiro } from '../components/FuncaoDoRoteiro';
 import { ProjetoCorPicker } from '../components/ProjetoCorPicker';
 import { ProjetoEventoFields } from '../components/ProjetoEventoFields';
-import { ProjetoLivrosSection } from '../components/ProjetoLivrosSection';
+import { ProjectBooksSection } from '../components/ProjectBooksSection';
+import { isPeriodoLeitura, tituloLeitura } from '../lib/agendaEventos';
+import { generateUUID } from '../../../utils/uuid';
 import { ProjectMonthCalendar } from '../components/ProjectMonthCalendar';
 import { entregaDoProjeto } from '../lib/entrega';
 import { COR_PROJETO_PADRAO } from '../lib/projetoCores';
@@ -280,6 +282,78 @@ export function ProjectDetailPage() {
     setEventoDialog(null);
   };
 
+  const salvarLivroDoProjeto = (livro: ProjetoLivro, livroBibliotecaNovo?: BibliotecaItem) => {
+    const uid = user?.id || livro.userId;
+    const livroNormalizado: ProjetoLivro = {
+      ...livro,
+      userId: uid,
+      projetoId: projeto.id,
+    };
+    dispatch({
+      type: 'SAVE_PROJECT_BOOK',
+      payload: livroNormalizado,
+      livroBibliotecaNovo,
+    });
+
+    // Sincroniza o período de leitura no calendário do projeto como fonte única da verdade.
+    const eventoExistente = agendaItems.find(
+      ev => isPeriodoLeitura(ev.tipo) && ev.projetoLivroId === livroNormalizado.id,
+    );
+    const inicio = livroNormalizado.dataInicioMeta?.slice(0, 10) || null;
+    const fim = livroNormalizado.dataFimMeta?.slice(0, 10) || null;
+
+    if (inicio && fim) {
+      const payloadEvento: AgendaItem = {
+        id: eventoExistente?.id ?? generateUUID(),
+        userId: uid,
+        title: eventoExistente?.title || tituloLeitura(livroNormalizado.nome),
+        date: inicio,
+        dateEnd: fim,
+        time: null,
+        tipo: 'Período de leitura',
+        projetoId: projeto.id,
+        projetoLivroId: livroNormalizado.id,
+        bibliotecaItemId: livroNormalizado.bibliotecaItemId,
+        notes: eventoExistente?.notes ?? null,
+        createdAt: eventoExistente?.createdAt ?? new Date().toISOString(),
+      };
+      dispatch({
+        type: eventoExistente ? 'UPDATE_AGENDA_ITEM' : 'ADD_AGENDA_ITEM',
+        payload: payloadEvento,
+      });
+    } else if (eventoExistente) {
+      dispatch({ type: 'DELETE_AGENDA_ITEM', payload: eventoExistente.id });
+    }
+  };
+
+  const removerLivroDoProjeto = (livroId: string) => {
+    dispatch({
+      type: 'DELETE_PROJECT_BOOK',
+      payload: { projetoId: projeto.id, livroId },
+    });
+    for (const ev of agendaItems) {
+      if (isPeriodoLeitura(ev.tipo) && ev.projetoLivroId === livroId) {
+        dispatch({ type: 'DELETE_AGENDA_ITEM', payload: ev.id });
+      }
+    }
+  };
+
+  const atualizarProgressoLivro = (
+    book: BibliotecaItem,
+    patch: { paginasLidas: number | null; totalPaginas: number | null; percentualLido: number | null },
+  ) => {
+    dispatch({
+      type: 'UPDATE_BOOK',
+      payload: {
+        ...book,
+        paginasLidas: patch.paginasLidas,
+        totalPaginas: patch.totalPaginas,
+        percentualLido: patch.percentualLido,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+  };
+
   const handleEditFieldChange = <K extends keyof ProjectDetailEditFields>(
     key: K,
     value: ProjectDetailEditFields[K]
@@ -334,6 +408,15 @@ export function ProjectDetailPage() {
           onSave={salvarEvento}
           onDelete={evento => {
             dispatch({type: 'DELETE_AGENDA_ITEM', payload: evento.id});
+            if (isPeriodoLeitura(evento.tipo) && evento.projetoLivroId) {
+              const pl = (projeto.livros ?? []).find(l => l.id === evento.projetoLivroId);
+              if (pl && (pl.dataInicioMeta || pl.dataFimMeta)) {
+                dispatch({
+                  type: 'SAVE_PROJECT_BOOK',
+                  payload: { ...pl, dataInicioMeta: null, dataFimMeta: null, progressoInicial: null },
+                });
+              }
+            }
             setEventoDialog(null);
           }}
         />
@@ -359,6 +442,18 @@ export function ProjectDetailPage() {
           onCopyShareLink={shareUrl ? handleCopyShareLink : undefined}
           onOpenSharePage={shareUrl ? handleOpenSharePage : undefined}
           onCreateEvent={date => setEventoDialog({mode: 'create', date})}
+          booksSection={
+            <ProjectBooksSection
+              projeto={projeto}
+              agendaItems={agendaItems}
+              bibliotecaItems={state.bibliotecaItems}
+              userId={user?.id || projeto.userId}
+              onSaveProjectBook={salvarLivroDoProjeto}
+              onDeleteProjectBook={removerLivroDoProjeto}
+              onUpdateBookProgress={atualizarProgressoLivro}
+              onOpenBook={bookId => navigate(`/biblioteca/${bookId}`)}
+            />
+          }
           onOpenEvent={item => setEventoDialog({mode: 'edit', item})}
           tiposSalvos={tiposPersonalizadosUsados(state.projetos)}
           onVincularContent={vincularContent}
@@ -555,6 +650,22 @@ export function ProjectDetailPage() {
 
         <div className="stack-lg">
           <SectionCard
+            eyebrow="Biblioteca"
+            title="Leituras do projeto"
+          >
+            <ProjectBooksSection
+              projeto={projeto}
+              agendaItems={agendaItems}
+              bibliotecaItems={state.bibliotecaItems}
+              userId={user?.id || projeto.userId}
+              onSaveProjectBook={salvarLivroDoProjeto}
+              onDeleteProjectBook={removerLivroDoProjeto}
+              onUpdateBookProgress={atualizarProgressoLivro}
+              onOpenBook={bookId => navigate(`/biblioteca/${bookId}`)}
+            />
+          </SectionCard>
+
+          <SectionCard
             eyebrow="Contexto"
             title="Resumo do projeto"
             informative={!isEditing}
@@ -663,9 +774,6 @@ export function ProjectDetailPage() {
               </div>
             )}
           </SectionCard>
-          <Surface variant="outlined" padding="lg">
-            <ProjetoLivrosSection key={projeto.id} projeto={projeto} />
-          </Surface>
         </div>
       </div>
     </PageLayout>

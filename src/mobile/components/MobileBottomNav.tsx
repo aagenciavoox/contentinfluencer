@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Text } from '../../components/ui/Text';
+import { useVisualViewportKeyboard } from '../../hooks/useVisualViewportKeyboard';
 import { cn } from '../../lib/utils';
 import type { ModuleFlags } from '../../features/settings/lib/moduleFlags';
 import {
@@ -55,6 +56,7 @@ function MobileBottomNavItem({
 }
 
 export function MobileBottomNav({ onOpenCreateMenu, moduleFlags }: MobileBottomNavProps) {
+  const keyboard = useVisualViewportKeyboard();
   const leftItems = MOBILE_BOTTOM_NAV_LEFT.filter(item => !isNavItemHidden(item, moduleFlags));
   const rightItems = MOBILE_BOTTOM_NAV_RIGHT.filter(item => !isNavItemHidden(item, moduleFlags));
   // Com um módulo desligado, um lado fica com menos itens. Completa com vagas vazias para o
@@ -62,6 +64,9 @@ export function MobileBottomNav({ onOpenCreateMenu, moduleFlags }: MobileBottomN
   const sideSlots = Math.max(leftItems.length, rightItems.length, 1);
   const leftPadding = sideSlots - leftItems.length;
   const rightPadding = sideSlots - rightItems.length;
+
+  // Oculta a barra inferior enquanto o teclado virtual está aberto no iOS/mobile.
+  if (keyboard.open) return null;
 
   return (
     <nav aria-label="Navegação principal" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-[100]">

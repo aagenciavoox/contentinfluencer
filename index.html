@@ -2,7 +2,7 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <title>Criaki</title>
     <meta name="description" content="Seu estúdio de criação — ideias, roteiros, gravação e biblioteca no seu ritmo." />
@@ -20,6 +20,10 @@
         }
         if (savedTheme === 'dark' || savedTheme === 'light') {
           document.documentElement.setAttribute('data-theme', savedTheme);
+          var themeColor = savedTheme === 'dark' ? '#0C0C0C' : '#F6F5F3';
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
+            meta.setAttribute('content', themeColor);
+          });
         }
       } catch (e) {}
     </script>

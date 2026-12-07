@@ -219,16 +219,21 @@ export function AgendaEventoDialog({
         }
       }
 
-      if (projeto && !projetoLivroId) {
-        const existente = encontrarLivroDoProjeto(livros, {bibliotecaItemId, nome: nomeLivro});
+      if (projeto) {
+        const dataFimPeriodo = dataFim || data;
+        const existente = projetoLivroId
+          ? livros.find(l => l.id === projetoLivroId) ?? null
+          : encontrarLivroDoProjeto(livros, {bibliotecaItemId, nome: nomeLivro});
         if (existente) {
           projetoLivroId = existente.id;
           nomeLivro = existente.nome;
-          if (!existente.bibliotecaItemId && bibliotecaItemId) {
-            // Livro do projeto que só tinha nome passa a apontar para a Biblioteca.
-            const {id, projetoId, userId, nome, createdAt} = existente;
-            livroNovo = {id, projetoId, userId, nome, createdAt, bibliotecaItemId};
-          }
+          // Mantém as datas do período no livro do projeto em sincronia com o calendário.
+          livroNovo = {
+            ...existente,
+            bibliotecaItemId: existente.bibliotecaItemId || bibliotecaItemId,
+            dataInicioMeta: data,
+            dataFimMeta: dataFimPeriodo,
+          };
         } else {
           livroNovo = {
             id: generateUUID(),
@@ -236,6 +241,9 @@ export function AgendaEventoDialog({
             userId: item?.userId || '',
             nome: nomeLivro,
             bibliotecaItemId,
+            dataInicioMeta: data,
+            dataFimMeta: dataFimPeriodo,
+            progressoInicial: 0,
             createdAt: agora,
           };
           projetoLivroId = livroNovo.id;

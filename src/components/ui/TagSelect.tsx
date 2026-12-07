@@ -327,7 +327,7 @@ export function TagSelect({
               event.stopPropagation();
               setOpen(previous => !previous);
             }}
-            className="shrink-0 rounded-[var(--radius-input)] p-1 text-[var(--text-tertiary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+            className="shrink-0 inline-flex items-center justify-center rounded-[var(--radius-input)] p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[var(--text-tertiary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
             aria-label={open ? 'Fechar opções' : 'Abrir opções'}
           >
             {maxSelections === 1 ? <ChevronDown className="h-4 w-4" /> : <ChevronsUpDown className="h-4 w-4" />}
@@ -363,7 +363,7 @@ export function TagSelect({
                     role="option"
                     onClick={() => toggleOption(option.value)}
                     className={cn(
-                      'flex w-full items-center py-2 text-left t-body text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                      'flex w-full items-center py-2 pointer-coarse:min-h-11 text-left t-body text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                       option.indent ? 'pr-3 pl-8' : 'px-3',
                     )}
                   >

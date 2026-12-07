@@ -44,7 +44,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
   const { state, syncFromServer, dispatch, ensureDataDomains } = useAppContext();
-  const { isHidden, handleScroll } = useHideOnScroll(isMobile);
+  const { isHidden, handleScroll } = useHideOnScroll(isMobile, location.pathname);
   const moduleFlags = getModuleFlags(state.preferences);
 
   const routeMeta = useMemo(() => {

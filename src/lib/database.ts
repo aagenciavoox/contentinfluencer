@@ -426,6 +426,12 @@ export interface BibliotecaItem {
   potencialConteudo: number | null;
   totalPaginas: number | null;
   paginasLidas: number | null;
+  /** Progresso em percentual (0–100), usado em livros/e-books com ou sem totalPaginas. */
+  percentualLido?: number | null;
+  /** Meta pessoal de leitura do livro (início, prazo final e progresso ao definir a meta). */
+  metaDataInicio?: string | null;
+  metaDataFim?: string | null;
+  metaProgressoInicial?: number | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -439,7 +445,7 @@ export interface BibliotecaItem {
   progressoEventos?: BibliotecaProgressoEvento[];
 }
 
-export type BibliotecaUnidadeProgresso = 'paginas' | 'capitulos' | 'episodios' | 'minutos';
+export type BibliotecaUnidadeProgresso = 'paginas' | 'capitulos' | 'episodios' | 'minutos' | 'percentual';
 
 export interface BibliotecaProgressoEvento {
   id: string;
@@ -724,6 +730,10 @@ export interface ProjetoLivro {
   metaPaginasDia?: number | null;
   dataInicio?: string | null;
   dataFim?: string | null;
+  /** Meta de leitura dentro deste projeto (dataFimMeta preenchida = tem prazo). */
+  dataInicioMeta?: string | null;
+  dataFimMeta?: string | null;
+  progressoInicial?: number | null;
   createdAt: string;
 }
 
@@ -1758,6 +1768,10 @@ const mp = {
     dataInicio: r.data_inicio, dataFim: r.data_fim, avaliacao: r.avaliacao,
     notasGerais: r.notas_gerais, potencialConteudo: r.potencial_conteudo,
     totalPaginas: r.total_paginas, paginasLidas: r.paginas_lidas,
+    percentualLido: r.percentual_lido ?? null,
+    metaDataInicio: r.meta_data_inicio ?? null,
+    metaDataFim: r.meta_data_fim ?? null,
+    metaProgressoInicial: r.meta_progresso_inicial ?? null,
     createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
     generoIds: (r.item_generos || []).map((g: Row) => g.biblioteca_generos?.nome || g.genero_id),
     anotacoes: (r.anotacoes || []).filter((a: Row) => !a.deleted_at).map(mp.anotacao),
@@ -1862,6 +1876,9 @@ const mp = {
       metaPaginasDia: livro.meta_paginas_dia ?? null,
       dataInicio: livro.data_inicio ?? null,
       dataFim: livro.data_fim ?? null,
+      dataInicioMeta: livro.data_inicio_meta ?? null,
+      dataFimMeta: livro.data_fim_meta ?? null,
+      progressoInicial: livro.progresso_inicial ?? null,
       createdAt: livro.created_at,
     })),
   }),
@@ -4684,17 +4701,20 @@ async function anexarProgressoEventos(uid: string, items: BibliotecaItem[]): Pro
  * sem a tabela (migração pendente) ou sem permissão, só não registra.
  */
 async function registrarProgressoEvento(
-  item: Pick<BibliotecaItem, 'id' | 'userId' | 'tipo' | 'unidadeProgresso' | 'paginasLidas'>,
-  anterior: number | null,
+  item: Pick<BibliotecaItem, 'id' | 'userId' | 'tipo' | 'unidadeProgresso' | 'paginasLidas' | 'totalPaginas' | 'percentualLido'>,
+  anteriorPaginas: number | null,
+  anteriorPercentual: number | null,
 ): Promise<void> {
   if (!supabase) return;
-  const atual = item.paginasLidas ?? 0;
-  const delta = atual - (anterior ?? 0);
+  const usarPercentual = !(item.totalPaginas && item.totalPaginas > 0) && item.percentualLido != null;
+  const atual = usarPercentual ? (item.percentualLido ?? 0) : (item.paginasLidas ?? 0);
+  const anterior = usarPercentual ? (anteriorPercentual ?? 0) : (anteriorPaginas ?? 0);
+  const delta = atual - anterior;
   if (delta === 0) return;
   try {
     await supabase.from('biblioteca_progresso_eventos').insert({
       user_id: item.userId, item_id: item.id, delta, valor_atual: atual,
-      unidade: unidadeProgressoDoItem(item),
+      unidade: usarPercentual ? 'percentual' : unidadeProgressoDoItem(item),
     });
   } catch {
     // Histórico é opcional.
@@ -4706,25 +4726,51 @@ export async function saveBibliotecaItem(
 ): Promise<void> {
   if (!supabase) return;
   let progressoAnterior: number | null | undefined;
+  let percentualAnterior: number | null | undefined;
   try {
     const { data: atual } = await supabase.from('biblioteca_items')
-      .select('paginas_lidas').eq('id', item.id).maybeSingle();
-    progressoAnterior = atual ? (atual as Row).paginas_lidas ?? null : undefined;
+      .select('paginas_lidas, percentual_lido').eq('id', item.id).maybeSingle();
+    if (atual) {
+      progressoAnterior = (atual as Row).paginas_lidas ?? null;
+      percentualAnterior = (atual as Row).percentual_lido ?? null;
+    } else {
+      const { data: fallback } = await supabase.from('biblioteca_items')
+        .select('paginas_lidas').eq('id', item.id).maybeSingle();
+      progressoAnterior = fallback ? (fallback as Row).paginas_lidas ?? null : undefined;
+    }
   } catch {
     progressoAnterior = undefined;
   }
-  const { error } = await supabase.from('biblioteca_items').upsert({
+  const baseRow = {
     id: item.id, user_id: item.userId, tipo: item.tipo, titulo: item.titulo,
     autor_diretor: item.autorDiretor, capa_url: item.capaUrl, status: item.status,
     data_inicio: item.dataInicio, data_fim: item.dataFim, avaliacao: item.avaliacao,
     notas_gerais: item.notasGerais, potencial_conteudo: item.potencialConteudo,
     total_paginas: item.totalPaginas, paginas_lidas: item.paginasLidas,
     ...(item.ficha ? fichaParaColunas(item.ficha) : {}),
-  });
+  };
+  const metaCols = {
+    percentual_lido: item.percentualLido ?? null,
+    meta_data_inicio: item.metaDataInicio ?? null,
+    meta_data_fim: item.metaDataFim ?? null,
+    meta_progresso_inicial: item.metaProgressoInicial ?? null,
+  };
+  let { error } = await supabase.from('biblioteca_items').upsert({ ...baseRow, ...metaCols });
+  if (
+    error
+    && (
+      isMissingNamedColumn(error.message ?? '', 'percentual_lido')
+      || isMissingNamedColumn(error.message ?? '', 'meta_data_fim')
+      || isMissingNamedColumn(error.message ?? '', 'meta_data_inicio')
+      || isMissingNamedColumn(error.message ?? '', 'meta_progresso_inicial')
+    )
+  ) {
+    ({ error } = await supabase.from('biblioteca_items').upsert(baseRow));
+  }
   if (error) throw new Error(`biblioteca_items: ${error.message}`);
   // Item novo (sem linha antes) com progresso também registra, a partir de zero.
-  if (progressoAnterior !== undefined || (item.paginasLidas ?? 0) > 0) {
-    await registrarProgressoEvento(item, progressoAnterior ?? null);
+  if (progressoAnterior !== undefined || (item.paginasLidas ?? 0) > 0 || (item.percentualLido ?? 0) > 0) {
+    await registrarProgressoEvento(item, progressoAnterior ?? null, percentualAnterior ?? null);
   }
 }
 
@@ -5527,24 +5573,46 @@ export async function saveProjetoLivro(livro: ProjetoLivro, atualizarExistente =
     ...(livro.dataInicio !== undefined ? { data_inicio: livro.dataInicio } : {}),
     ...(livro.dataFim !== undefined ? { data_fim: livro.dataFim } : {}),
   };
+  const metaCols = {
+    ...(livro.dataInicioMeta !== undefined ? { data_inicio_meta: livro.dataInicioMeta } : {}),
+    ...(livro.dataFimMeta !== undefined ? { data_fim_meta: livro.dataFimMeta } : {}),
+    ...(livro.progressoInicial !== undefined ? { progresso_inicial: livro.progressoInicial } : {}),
+  };
   const tabela = supabase.from('projeto_livros');
-  const { error } = atualizarExistente
-    ? await tabela.update({ ...dadosLeitura, biblioteca_item_id: livro.bibliotecaItemId })
+  const baseRow = {
+    ...dadosLeitura,
+    id: livro.id,
+    projeto_id: livro.projetoId,
+    user_id: uid,
+    nome: livro.nome.trim(),
+    biblioteca_item_id: livro.bibliotecaItemId,
+  };
+  let { error } = atualizarExistente
+    ? await tabela.update({ ...dadosLeitura, ...metaCols, biblioteca_item_id: livro.bibliotecaItemId })
       .eq('id', livro.id).eq('projeto_id', livro.projetoId).select('id').single()
-    : await tabela.upsert({
-      ...dadosLeitura,
-      id: livro.id,
-      projeto_id: livro.projetoId,
-      user_id: uid,
-      nome: livro.nome.trim(),
-      biblioteca_item_id: livro.bibliotecaItemId,
-    });
+    : await tabela.upsert({ ...baseRow, ...metaCols });
+  if (
+    error
+    && (
+      isMissingNamedColumn(error.message ?? '', 'data_fim_meta')
+      || isMissingNamedColumn(error.message ?? '', 'data_inicio_meta')
+      || isMissingNamedColumn(error.message ?? '', 'progresso_inicial')
+    )
+  ) {
+    ({ error } = atualizarExistente
+      ? await tabela.update({ ...dadosLeitura, biblioteca_item_id: livro.bibliotecaItemId })
+        .eq('id', livro.id).eq('projeto_id', livro.projetoId).select('id').single()
+      : await tabela.upsert(baseRow));
+  }
   if (error) throw new Error(`projeto_livros: ${error.message}`);
 }
 
-export async function deleteProjetoLivro(projetoId: string, livroId: string): Promise<void> {
+export async function deleteProjetoLivro(projetoIdOrId: string, livroId?: string): Promise<void> {
   if (!supabase) return;
-  const { error } = await supabase.from('projeto_livros').delete().eq('projeto_id', projetoId).eq('id', livroId);
+  const query = supabase.from('projeto_livros').delete();
+  const { error } = livroId
+    ? await query.eq('projeto_id', projetoIdOrId).eq('id', livroId)
+    : await query.eq('id', projetoIdOrId);
   if (error) throw new Error(`projeto_livros: ${error.message}`);
 }
 

@@ -159,6 +159,8 @@ export type AppAction =
   | { type: 'DELETE_POST_IT';     payload: string }
   | { type: 'DELETE_POST_ITS';    payload: string[] }
   | { type: 'DELETE_AGENDA_ITEM'; payload: string }
+  | { type: 'SAVE_PROJECT_BOOK';  payload: ProjetoLivro; livroBibliotecaNovo?: BibliotecaItem }
+  | { type: 'DELETE_PROJECT_BOOK'; payload: { projetoId: string; livroId: string } }
   | { type: 'ADD_AGENDA';    payload: any }
   | { type: 'UPDATE_AGENDA'; payload: any }
   | { type: 'DELETE_AGENDA'; payload: string }
@@ -681,11 +683,27 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'UPDATE_BOOK':
       return {
         ...state,
-        bibliotecaItems: state.bibliotecaItems.map(b => (
-          b.id === action.payload.id
-            ? { ...b, ...action.payload, ficha: action.payload.ficha ?? b.ficha }
-            : b
-        )),
+        bibliotecaItems: state.bibliotecaItems.map(b => {
+          if (b.id !== action.payload.id) return b;
+          const next = { ...b, ...action.payload, ficha: action.payload.ficha ?? b.ficha };
+          // Atualiza o histórico de progresso em memória para o indicador "Hoje" refletir na hora.
+          const usarPct = !(next.totalPaginas && next.totalPaginas > 0) && next.percentualLido != null;
+          const valorAntes = usarPct ? (b.percentualLido ?? 0) : (b.paginasLidas ?? 0);
+          const valorDepois = usarPct ? (next.percentualLido ?? 0) : (next.paginasLidas ?? 0);
+          const delta = valorDepois - valorAntes;
+          if (delta !== 0) {
+            const evento = {
+              id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              itemId: b.id,
+              occurredAt: new Date().toISOString(),
+              delta,
+              valorAtual: valorDepois,
+              unidade: usarPct ? ('percentual' as const) : (next.unidadeProgresso ?? (next.tipo === 'manga' ? 'capitulos' : 'paginas')),
+            };
+            return { ...next, progressoEventos: [...(b.progressoEventos ?? []), evento] };
+          }
+          return next;
+        }),
       };
     case 'DELETE_BIBLIOTECA_ITEM':
     case 'DELETE_BOOK':
@@ -853,6 +871,17 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       };
     case 'DELETE_AGENDA_ITEM':
       return { ...state, agendaItems: state.agendaItems.filter(a => a.id !== action.payload) };
+    case 'SAVE_PROJECT_BOOK':
+      return comLivroNoProjeto(comLivroNaBiblioteca(state, action.livroBibliotecaNovo), action.payload);
+    case 'DELETE_PROJECT_BOOK':
+      return {
+        ...state,
+        projetos: state.projetos.map(projeto => (
+          projeto.id === action.payload.projetoId
+            ? { ...projeto, livros: (projeto.livros ?? []).filter(l => l.id !== action.payload.livroId) }
+            : projeto
+        )),
+      };
     case 'CONVERT_POST_IT': {
       const {content, postIt} = action.payload;
       const exists = state.contents.some(item => item.id === content.id);

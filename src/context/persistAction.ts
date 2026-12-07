@@ -510,6 +510,17 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await persistenceApi.deleteAgendaItem(action.payload);
       return;
 
+    case 'SAVE_PROJECT_BOOK':
+      if (action.livroBibliotecaNovo) {
+        await persistenceApi.saveBibliotecaItem({ ...action.livroBibliotecaNovo, userId });
+      }
+      await persistenceApi.saveProjetoLivro({ ...action.payload, userId });
+      return;
+
+    case 'DELETE_PROJECT_BOOK':
+      await persistenceApi.deleteProjetoLivro(action.payload.livroId);
+      return;
+
     case 'CONVERT_POST_IT':
       // O conteúdo precisa existir antes do vínculo (chave estrangeira).
       await persistContentRecord(action.payload.content, userId, persistenceApi);

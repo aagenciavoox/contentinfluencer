@@ -2,6 +2,8 @@ import { Text } from './Text';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useVisualViewportKeyboard } from '../../hooks/useVisualViewportKeyboard';
 import { cn } from '../../lib/utils';
 import { AppButton } from './AppButton';
 import {
@@ -15,6 +17,8 @@ import {
 
 export function SaveFeedbackToast() {
   const [feedback, setFeedback] = useState<SaveFeedbackState>(() => getSaveFeedbackState());
+  const isMobile = useIsMobile();
+  const keyboard = useVisualViewportKeyboard();
 
   useEffect(() => subscribeSaveFeedback(() => setFeedback(getSaveFeedbackState())), []);
 
@@ -30,6 +34,7 @@ export function SaveFeedbackToast() {
   return (
     <div
       className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-[210] flex justify-center px-4 lg:bottom-6 lg:justify-end lg:pr-6"
+      style={isMobile && keyboard.open ? { bottom: keyboard.inset + 12 } : undefined}
       role="status"
       aria-live="polite"
       onMouseEnter={pauseSaveFeedbackHide}
