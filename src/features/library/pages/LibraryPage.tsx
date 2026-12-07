@@ -42,7 +42,7 @@ import {
   statusesDaFase,
   type StatusFase,
 } from '../lib/libraryStatus';
-import { GENEROS_SUGERIDOS, GENEROS_POR_TIPO } from '../lib/libraryGenres';
+import { collectBibliotecaTags, mergeBibliotecaGeneros } from '../lib/libraryGenres';
 import { createIdeaContent } from '../../contents/lib/creationContent';
 import { pilarEscolhidoDaBiblioteca } from '../lib/pilarDeItemDaBiblioteca';
 import { LibrarySectionTabs } from '../components/LibrarySectionTabs';
@@ -342,20 +342,26 @@ export function LibraryPage() {
 
   const selectedTypeConfig = TYPE_CONFIG[form.tipo];
   const selectedStatusOptions = STATUS_BY_TYPE[form.tipo];
-  const selectedGenreOptions = (form.tipo === 'quadrinho' ? GENEROS_POR_TIPO.quadrinho : GENEROS_SUGERIDOS)
-    .map(genero => ({ value: genero, label: genero }));
+  const selectedGenreOptions = useMemo(
+    () =>
+      mergeBibliotecaGeneros(state.bibliotecaGeneros, state.bibliotecaItems, form.generos)
+        .map(genero => ({ value: genero, label: genero })),
+    [state.bibliotecaGeneros, state.bibliotecaItems, form.generos],
+  );
+  const selectedTagOptions = useMemo(
+    () =>
+      collectBibliotecaTags(state.bibliotecaItems, form.tagsPersonalizadas)
+        .map(tag => ({ value: tag, label: tag })),
+    [state.bibliotecaItems, form.tagsPersonalizadas],
+  );
   const mobilePrimaryBookId = typeof state.preferences.mobile_notes_primary_book_id === 'string'
     ? state.preferences.mobile_notes_primary_book_id
     : null;
 
-  const availableGenreFilters = useMemo(() => {
-    return Array.from(
-      new Set([
-        ...GENEROS_SUGERIDOS,
-        ...state.bibliotecaGeneros.map(genero => genero.nome),
-      ])
-    ).sort((left, right) => left.localeCompare(right, 'pt-BR'));
-  }, [state.bibliotecaGeneros]);
+  const availableGenreFilters = useMemo(
+    () => mergeBibliotecaGeneros(state.bibliotecaGeneros, state.bibliotecaItems),
+    [state.bibliotecaGeneros, state.bibliotecaItems],
+  );
 
   const contarConteudos = (livroId: string) => contentCounts.get(livroId) || 0;
 
@@ -545,7 +551,9 @@ export function LibraryPage() {
   };
 
   const getItemMeta = (itemId: string) =>
-    state.bibliotecaItems.find(item => item.id === itemId)?.ficha ?? {};
+    state.bibliotecaItems.find(item => item.id === itemId)?.ficha
+    ?? libraryItems.find(item => item.id === itemId)?.ficha
+    ?? {};
 
   // A obra guarda de onde veio: o "Biblioteca" do cabeçalho dela volta com os mesmos filtros.
   const openItem = (itemId: string, tab: 'anotacoes' | 'info') => {
@@ -579,6 +587,7 @@ export function LibraryPage() {
       onPatch={(patch: Partial<LibraryCreateFormValue>) => setForm(prev => ({ ...prev, ...patch }))}
       statusOptions={selectedStatusOptions}
       genreOptions={selectedGenreOptions}
+      tagOptions={selectedTagOptions}
       titlePlaceholder={selectedTypeConfig.titlePlaceholder}
       creatorLabel={selectedTypeConfig.creatorLabel}
       creatorPlaceholder={selectedTypeConfig.creatorPlaceholder}

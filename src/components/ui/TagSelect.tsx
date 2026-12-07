@@ -110,6 +110,7 @@ export function TagSelect({
   const inputRef = useRef<HTMLInputElement>(null);
   const controlRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const interactingWithListRef = useRef(false);
   // A lista vai num portal: nenhum `overflow` (folha, card, painel) a corta, e ela abre para
   // cima quando falta espaço embaixo.
   const position = useAnchoredPosition(open && !disabled, controlRef, listRef);
@@ -168,13 +169,20 @@ export function TagSelect({
   const addValue = (rawValue: string) => {
     const normalizedValue = normalizeTagToken(rawValue);
     if (!normalizedValue) return;
+    const matchedOption = options.find(
+      option =>
+        !option.disabled &&
+        (option.value.toLowerCase() === normalizedValue.toLowerCase() ||
+          (option.label ?? option.value).toLowerCase() === normalizedValue.toLowerCase()),
+    );
+    const resolvedValue = matchedOption ? matchedOption.value : normalizedValue;
     if (maxSelections === 1) {
-      if (values[0]?.toLowerCase() === normalizedValue.toLowerCase()) return;
-      onChange([normalizedValue]);
+      if (values[0]?.toLowerCase() === resolvedValue.toLowerCase()) return;
+      onChange([resolvedValue]);
       setQuery('');
       return;
     }
-    const next = appendUniqueTag(values, rawValue);
+    const next = appendUniqueTag(values, resolvedValue);
     if (next.length === values.length) return;
     if (maxSelections && next.length > maxSelections) return;
     onChange(next);
@@ -233,9 +241,14 @@ export function TagSelect({
     }
   };
 
-  const creatableMatch = query.trim()
-    ? !options.some(option => option.value.toLowerCase() === query.trim().toLowerCase()) &&
-      !values.some(value => value.toLowerCase() === query.trim().toLowerCase())
+  const normalizedQuery = normalizeTagToken(query);
+  const creatableMatch = normalizedQuery
+    ? !options.some(
+        option =>
+          option.value.toLowerCase() === normalizedQuery.toLowerCase() ||
+          (option.label ?? option.value).toLowerCase() === normalizedQuery.toLowerCase(),
+      ) &&
+      !values.some(value => value.toLowerCase() === normalizedQuery.toLowerCase())
     : false;
 
   return (
@@ -307,6 +320,12 @@ export function TagSelect({
                 onKeyDown={handleInputKeyDown}
                 onFocus={() => setOpen(true)}
                 onBlur={event => {
+                  if (interactingWithListRef.current) {
+                    window.setTimeout(() => {
+                      interactingWithListRef.current = false;
+                    }, 0);
+                    return;
+                  }
                   if (!creatable || !query.trim()) return;
                   const next = event.relatedTarget as Node | null;
                   if (containerRef.current?.contains(next) || listRef.current?.contains(next)) return;
@@ -361,7 +380,14 @@ export function TagSelect({
                     key={option.value}
                     type="button"
                     role="option"
-                    onClick={() => toggleOption(option.value)}
+                    onMouseDown={event => event.preventDefault()}
+                    onPointerDown={() => {
+                      interactingWithListRef.current = true;
+                    }}
+                    onClick={() => {
+                      interactingWithListRef.current = false;
+                      toggleOption(option.value);
+                    }}
                     className={cn(
                       'flex w-full items-center py-2 pointer-coarse:min-h-11 text-left t-body text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                       option.indent ? 'pr-3 pl-8' : 'px-3',
@@ -376,10 +402,17 @@ export function TagSelect({
             {creatable && creatableMatch ? (
               <button
                 type="button"
-                onClick={() => addValue(query)}
+                onMouseDown={event => event.preventDefault()}
+                onPointerDown={() => {
+                  interactingWithListRef.current = true;
+                }}
+                onClick={() => {
+                  interactingWithListRef.current = false;
+                  addValue(normalizedQuery);
+                }}
                 className="flex w-full items-center px-3 py-2 text-left t-body text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
               >
-                Adicionar &quot;{query.trim()}&quot;
+                Adicionar &quot;{normalizedQuery}&quot;
               </button>
             ) : null}
 

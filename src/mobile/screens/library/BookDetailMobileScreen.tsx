@@ -48,6 +48,7 @@ export interface BookInfoLocal {
   statusLeitura: StatusLeitura;
   capaUrl: string;
   generos: string[];
+  tagsPersonalizadas: string[];
   avaliacao?: 1 | 2 | 3 | 4 | 5;
   paginasLidas: number | '';
   totalPaginas: number | '';
@@ -72,6 +73,7 @@ interface BookDetailMobileScreenProps {
   onDownloadWord: () => void;
   baixandoWord: boolean;
   generoOptions: string[];
+  tagOptions: string[];
   infoLocal: BookInfoLocal;
   onInfoLocalPatch: (patch: Partial<BookInfoLocal>) => void;
   onResetInfoLocal: () => void;
@@ -119,6 +121,7 @@ export function BookDetailMobileScreen({
   onDownloadWord,
   baixandoWord,
   generoOptions,
+  tagOptions,
   infoLocal,
   onInfoLocalPatch,
   onResetInfoLocal,
@@ -307,6 +310,24 @@ export function BookDetailMobileScreen({
                     <div className="flex flex-wrap gap-1.5">
                       {infoLocal.generos.map((genero) => (
                         <Badge key={genero} variant="neutral">{genero}</Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <ValorVazio />
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <Text variant="label" uppercase className="">
+                    Tags personalizadas
+                  </Text>
+                </dt>
+                <dd className="mt-1">
+                  {infoLocal.tagsPersonalizadas.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {infoLocal.tagsPersonalizadas.map((tag) => (
+                        <Badge key={tag} variant="neutral">{tag}</Badge>
                       ))}
                     </div>
                   ) : (
@@ -573,7 +594,19 @@ export function BookDetailMobileScreen({
             values={infoLocal.generos}
             onChange={(generos) => onInfoLocalPatch({ generos })}
             options={generoOptions.map((genero) => ({ value: genero, label: genero }))}
-            placeholder="Selecione gêneros"
+            creatable
+            searchable
+            placeholder="Selecione ou digite gêneros"
+          />
+
+          <TagSelect
+            label="Tags personalizadas"
+            values={infoLocal.tagsPersonalizadas}
+            onChange={(tagsPersonalizadas) => onInfoLocalPatch({ tagsPersonalizadas })}
+            options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
+            creatable
+            searchable
+            placeholder="Ex.: comfort read, favorito de infância…"
           />
 
           {/* Livros avaliam por critério na aba Anotações. */}

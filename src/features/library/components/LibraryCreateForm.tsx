@@ -50,6 +50,7 @@ interface LibraryCreateFormProps {
   onPatch: (patch: Partial<LibraryCreateFormValue>) => void;
   statusOptions: StatusLeitura[];
   genreOptions: TagSelectOption[];
+  tagOptions?: TagSelectOption[];
   titlePlaceholder: string;
   creatorLabel: string;
   creatorPlaceholder: string;
@@ -73,6 +74,7 @@ export function LibraryCreateForm({
   onPatch,
   statusOptions,
   genreOptions,
+  tagOptions = [],
   titlePlaceholder,
   creatorLabel,
   creatorPlaceholder,
@@ -172,7 +174,7 @@ export function LibraryCreateForm({
 
       <div>
         <FieldLabel optional>Gêneros</FieldLabel>
-        <Text variant="meta" as="p" className="mb-2 text-[var(--text-secondary)]">Selecione um ou mais gêneros.</Text>
+        <Text variant="meta" as="p" className="mb-2 text-[var(--text-secondary)]">Selecione ou digite para adicionar novos gêneros.</Text>
         <TagSelect
           label="Gêneros"
           hideLabel
@@ -181,7 +183,7 @@ export function LibraryCreateForm({
           options={genreOptions}
           creatable
           searchable
-          placeholder="Digite e selecione gêneros"
+          placeholder="Selecione ou digite gêneros"
         />
       </div>
 
@@ -193,7 +195,9 @@ export function LibraryCreateForm({
           hideLabel
           values={value.tagsPersonalizadas}
           onChange={tagsPersonalizadas => onPatch({ tagsPersonalizadas })}
+          options={tagOptions}
           creatable
+          searchable
           placeholder="Ex.: comfort read, favorito de infância…"
         />
       </div>

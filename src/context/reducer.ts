@@ -3,6 +3,7 @@ import { comCoresDaSerie, nextFreeSerieColor, serieColorKey } from '../features/
 import { conteudoApagado, liberarConteudoApagado, liberarConteudosApagados, marcarConteudoApagado, marcarConteudosApagados } from '../lib/conteudosApagados.ts';
 import { exclusivaDoClube, moverConteudosDePasta, reordenarVinculos } from '../features/clubes/lib/clubeLista.ts';
 import { upsertContent } from '../features/contents/lib/contentBody';
+import { mergeGenerosNoEstado } from '../features/library/lib/libraryGenres';
 import { removerLivroId } from '../lib/livroIds.ts';
 import { isAppTheme, type AppTheme } from '../lib/themeStorage';
 import {
@@ -678,11 +679,24 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     // ─── Biblioteca ─────────────────────────────────────────────────────────
     case 'ADD_BIBLIOTECA_ITEM':
     case 'ADD_BOOK':
-      return { ...state, bibliotecaItems: [action.payload, ...state.bibliotecaItems] };
+      return {
+        ...state,
+        bibliotecaItems: [action.payload, ...state.bibliotecaItems],
+        bibliotecaGeneros: mergeGenerosNoEstado(
+          state.bibliotecaGeneros,
+          action.payload.generoIds,
+          action.payload.userId ?? '',
+        ),
+      };
     case 'UPDATE_BIBLIOTECA_ITEM':
     case 'UPDATE_BOOK':
       return {
         ...state,
+        bibliotecaGeneros: mergeGenerosNoEstado(
+          state.bibliotecaGeneros,
+          action.payload.generoIds,
+          action.payload.userId ?? '',
+        ),
         bibliotecaItems: state.bibliotecaItems.map(b => {
           if (b.id !== action.payload.id) return b;
           const next = { ...b, ...action.payload, ficha: action.payload.ficha ?? b.ficha };

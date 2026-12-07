@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useUnsavedChangesRegistration } from '../../../hooks/useUnsavedChangesRegistration';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Dialog } from '../../../components/overlays/Dialog';
@@ -24,7 +24,7 @@ import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { Anotacao, BibliotecaItem, Content, type ContentPlataforma, fetchBibliotecaItemById, Projeto } from '../../../lib/database';
 import { generateUUID as _uuid } from '../../../utils/uuid';
-import { GENEROS_SUGERIDOS } from '../lib/libraryGenres';
+import { collectBibliotecaTags, mergeBibliotecaGeneros } from '../lib/libraryGenres';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { CONFIRM, type ConfirmState } from '../../../lib/uiCopy';
 import { createIdeaContent, createScriptWithPublications, promoteContentToScript } from '../../contents/lib/creationContent';
@@ -120,6 +120,7 @@ function montarInfoLocal(livro: BibliotecaItem | undefined) {
     dataFim: livro?.dataFim ?? '',
     avaliacao: livro?.avaliacao as 1 | 2 | 3 | 4 | 5 | undefined,
     generos: livro?.generoIds ? [...livro.generoIds] : [] as GeneroLivro[],
+    tagsPersonalizadas: metadata.tagsPersonalizadas ? [...metadata.tagsPersonalizadas] : ([] as string[]),
     paginasLidas: livro?.paginasLidas ?? ('' as number | ''),
     totalPaginas: livro?.totalPaginas ?? ('' as number | ''),
     percentualLido: livro?.percentualLido ?? null,
@@ -348,7 +349,17 @@ export function BookDetailPage() {
   }, [fichaId, hasLivro, id, infoJson, isMobile]);
   const infoJsonRef = useRef(infoJson);
   infoJsonRef.current = infoJson;
+  const infoLocalRef = useRef(infoLocal);
+  infoLocalRef.current = infoLocal;
   const infoPendente = infoJson !== infoSavedSnapshotRef.current;
+  const generoOptions = useMemo(
+    () => mergeBibliotecaGeneros(state.bibliotecaGeneros, state.bibliotecaItems, infoLocal.generos),
+    [state.bibliotecaGeneros, state.bibliotecaItems, infoLocal.generos],
+  );
+  const tagOptions = useMemo(
+    () => collectBibliotecaTags(state.bibliotecaItems, infoLocal.tagsPersonalizadas),
+    [state.bibliotecaItems, infoLocal.tagsPersonalizadas],
+  );
   useEffect(() => () => {
     if (infoJsonRef.current !== infoSavedSnapshotRef.current) void salvarInfoRef.current();
   }, []);
@@ -519,7 +530,7 @@ export function BookDetailPage() {
 
   // Notas gerais, quem indicou, por que escolheu e potencial saíram da tela;
   // o que já estava gravado segue no item pelo ...livro e pelo ...metadata.
-  const handleSalvarInfo = async (info = infoLocal) => {
+  const handleSalvarInfo = async (info = infoLocalRef.current) => {
     const json = JSON.stringify(info);
     try {
       await dispatch({
@@ -556,6 +567,7 @@ export function BookDetailPage() {
           paisAutor: info.paisAutor,
           racaAutor: info.racaAutor,
           duracaoPorEpisodio: info.duracaoPorEpisodio,
+          tagsPersonalizadas: info.tagsPersonalizadas,
           capitulosCobertos,
           ...(info.avaliacaoCriterios ? { avaliacaoCriterios: info.avaliacaoCriterios } : {}),
         },
@@ -1289,7 +1301,8 @@ export function BookDetailPage() {
             onCriterioChange={handleMudarCriterio}
             onDownloadWord={handleBaixarWord}
             baixandoWord={baixandoWord}
-            generoOptions={[...GENEROS_SUGERIDOS]}
+            generoOptions={generoOptions}
+            tagOptions={tagOptions}
             infoLocal={infoLocal}
             onInfoLocalPatch={(patch) => setInfoLocal((prev) => ({ ...prev, ...patch }))}
             onResetInfoLocal={() => setInfoLocal(montarInfoLocal(livro))}
@@ -1474,11 +1487,25 @@ export function BookDetailPage() {
                 <div className="mt-4">
                   <TagSelect
                     label="Gêneros"
-                    hint="Selecione um ou mais gêneros para categorizar esta obra."
+                    hint="Selecione ou digite para adicionar novos gêneros."
                     values={infoLocal.generos}
                     onChange={generos => setInfoLocal(prev => ({ ...prev, generos: generos as GeneroLivro[] }))}
-                    options={GENEROS_SUGERIDOS.map(genero => ({ value: genero, label: genero }))}
-                    placeholder="Selecione gêneros"
+                    options={generoOptions.map(genero => ({ value: genero, label: genero }))}
+                    creatable
+                    searchable
+                    placeholder="Selecione ou digite gêneros"
+                  />
+                </div>
+                <div className="mt-4">
+                  <TagSelect
+                    label="Tags personalizadas"
+                    hint="Organize o acervo com tags próprias. Selecione ou digite para criar novas."
+                    values={infoLocal.tagsPersonalizadas}
+                    onChange={tagsPersonalizadas => setInfoLocal(prev => ({ ...prev, tagsPersonalizadas }))}
+                    options={tagOptions.map(tag => ({ value: tag, label: tag }))}
+                    creatable
+                    searchable
+                    placeholder="Ex.: comfort read, favorito de infância…"
                   />
                 </div>
               </section>

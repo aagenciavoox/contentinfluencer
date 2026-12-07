@@ -4780,20 +4780,33 @@ export async function saveItemGeneros(itemId: string, generoIds: string[]): Prom
   if (!uid) return;
 
   await supabase.from('item_generos').delete().eq('item_id', itemId);
-  const uniqueNames = Array.from(
-    new Set(generoIds.map(nome => nome.trim()).filter(Boolean)),
-  );
+  const normalizeGenero = (nome: string) => nome.trim().replace(/\s+/g, ' ');
+  const uniqueByLower = new Map<string, string>();
+  for (const rawName of generoIds) {
+    const normalized = normalizeGenero(rawName);
+    if (!normalized) continue;
+    const key = normalized.toLocaleLowerCase('pt-BR');
+    if (!uniqueByLower.has(key)) {
+      uniqueByLower.set(key, normalized);
+    }
+  }
+  const uniqueNames = Array.from(uniqueByLower.values());
   if (uniqueNames.length === 0) return;
 
   const { data: existingGeneros, error: fetchError } = await supabase
     .from('biblioteca_generos')
     .select('id, nome')
-    .eq('user_id', uid)
-    .in('nome', uniqueNames);
+    .eq('user_id', uid);
   if (fetchError) throw new Error(`biblioteca_generos fetch: ${fetchError.message}`);
 
-  const existingByName = new Map((existingGeneros || []).map((genero: Row) => [genero.nome, genero.id]));
-  const missingNames = uniqueNames.filter(nome => !existingByName.has(nome));
+  const existingByLower = new Map<string, string>();
+  for (const genero of (existingGeneros || []) as Row[]) {
+    const key = normalizeGenero(String(genero.nome ?? '')).toLocaleLowerCase('pt-BR');
+    if (key && !existingByLower.has(key)) {
+      existingByLower.set(key, String(genero.id));
+    }
+  }
+  const missingNames = uniqueNames.filter(nome => !existingByLower.has(nome.toLocaleLowerCase('pt-BR')));
 
   if (missingNames.length > 0) {
     const { data: insertedGeneros, error: insertGeneroError } = await supabase
@@ -4808,14 +4821,25 @@ export async function saveItemGeneros(itemId: string, generoIds: string[]): Prom
       )
       .select('id, nome');
     if (insertGeneroError) throw new Error(`biblioteca_generos insert: ${insertGeneroError.message}`);
-    (insertedGeneros || []).forEach((genero: Row) => existingByName.set(genero.nome, genero.id));
+    (insertedGeneros || []).forEach((genero: Row) => {
+      const key = normalizeGenero(String(genero.nome ?? '')).toLocaleLowerCase('pt-BR');
+      if (key && !existingByLower.has(key)) {
+        existingByLower.set(key, String(genero.id));
+      }
+    });
   }
 
+  const generoIdSet = Array.from(
+    new Set(
+      uniqueNames
+        .map(nome => existingByLower.get(nome.toLocaleLowerCase('pt-BR')))
+        .filter((generoId): generoId is string => !!generoId),
+    ),
+  );
+  if (generoIdSet.length === 0) return;
+
   const { error } = await supabase.from('item_generos').insert(
-    uniqueNames
-      .map(nome => existingByName.get(nome))
-      .filter((generoId): generoId is string => !!generoId)
-      .map(generoId => ({ item_id: itemId, genero_id: generoId }))
+    generoIdSet.map(generoId => ({ item_id: itemId, genero_id: generoId }))
   );
   if (error) throw new Error(`item_generos: ${error.message}`);
 }

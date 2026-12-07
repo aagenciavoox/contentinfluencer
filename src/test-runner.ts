@@ -148,6 +148,7 @@ await import('./features/analytics/lib/libraryAnalytics.test.ts');
 await import('./features/analytics/lib/libraryPeriods.test.ts');
 await import('./features/analytics/lib/libraryPeriodAnalysis.test.ts');
 await import('./features/library/lib/libraryGenreIcons.test.ts');
+await import('./features/library/lib/libraryGenres.test.ts');
 await import('./features/analises/lib/publicacoes.test.ts');
 await import('./features/analises/lib/leituras.test.ts');
 await import('./features/library/lib/libraryCoverFile.test.ts');
