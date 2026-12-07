@@ -347,7 +347,17 @@ html, body {
 html.mobile-app-shell,
 html.mobile-app-shell body {
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+}
+
+/* PWA instalado no iOS (standalone): 100% e 100dvh podem ficar menores que a tela física,
+   deixando uma faixa vazia sob a barra inferior. 100vh força o canvas até a borda real. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html.mobile-app-shell,
+  html.mobile-app-shell body {
+    height: 100vh;
+  }
 }
 
 html.mobile-app-shell #root {
