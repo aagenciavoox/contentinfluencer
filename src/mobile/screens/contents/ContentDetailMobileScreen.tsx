@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, ChevronLeft, MoreHorizontal, Settings2, Trash2 } from 'lucide-react';
 import { BottomSheetModal } from '../../../components/feedback/modals/BottomSheetModal';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
+import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Text } from '../../../components/ui/Text';
 import type { Content } from '../../../lib/database';
@@ -10,7 +11,6 @@ import { resolveContentDetailBack } from '../../../lib/navigation/detailBack';
 import { returnTo } from '../../../lib/navigation/goBack';
 import { useVisualViewportKeyboard } from '../../../hooks/useVisualViewportKeyboard';
 import { MobileSegmentTabs } from '../../components/MobileSegmentTabs';
-import { MobileSectionHeader } from '../../components/MobileSectionHeader';
 import type { ContentDetailTab, ContentPrimaryAction, ContentPrimaryActionId, PostingAlert } from '../../../features/contents/lib/contentPipeline';
 import { cn } from '../../../lib/utils';
 
@@ -34,6 +34,8 @@ interface ContentDetailMobileScreenProps {
   blockOrder?: number | null;
   section: ReactNode;
   operationalPanel: ReactNode;
+  /** Conteúdo por aba do sheet "Detalhes editoriais" (Roteiro / Publicação). */
+  editorialTabContent?: (tab: 'roteiro' | 'publicacao', openDraft: () => void) => ReactNode;
   /** Modo de escrita e tipografia, no menu do cabeçalho. */
   scriptMenu?: ReactNode;
   /** Rascunho de apoio, aberto a partir desse menu. */
@@ -62,6 +64,7 @@ export function ContentDetailMobileScreen({
   blockOrder,
   section,
   operationalPanel,
+  editorialTabContent,
   scriptMenu,
   draftPane,
   draftOpen = false,
@@ -77,6 +80,15 @@ export function ContentDetailMobileScreen({
   const location = useLocation();
   const keyboard = useVisualViewportKeyboard();
   const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
+  const [sheetTab, setSheetTab] = useState<'roteiro' | 'publicacao'>('roteiro');
+  const openDetailsSheet = () => {
+    setSheetTab(activeTab === 'publicacao' ? 'publicacao' : 'roteiro');
+    setDetailsSheetOpen(true);
+  };
+  const openDraftFromSheet = () => {
+    setDetailsSheetOpen(false);
+    onDraftOpenChange?.(true);
+  };
   const hasPrimaryAction = primaryAction.id !== 'none';
   const secondaryAction = primaryAction.secondary;
   const isScriptTab = activeTab === 'roteiro';
@@ -125,88 +137,158 @@ export function ContentDetailMobileScreen({
     <BottomSheetModal
       open={detailsSheetOpen}
       onClose={() => setDetailsSheetOpen(false)}
+      ariaLabel={isIdea ? 'Detalhes da ideia' : 'Detalhes editoriais'}
       desktopMaxW="max-w-md"
       zIndex="z-[120]"
     >
-        <OverlayBody className="stack-lg pb-safe">
-        <MobileSectionHeader
-          icon={Settings2}
-          tone="blue"
-          title={isIdea ? 'Detalhes da ideia' : 'Detalhes editoriais'}
-          description={isIdea ? 'Organize sem precisar planejar a produção agora.' : `${stageLabel} · ${blockLabel}`}
-          className="mb-0"
-        />
-        {scriptMenu}
-        {draftPane ? (
+      <OverlayHeader
+        title={isIdea ? 'Detalhes da ideia' : 'Detalhes editoriais'}
+        subtitle={isIdea ? 'Organize sem precisar planejar a produção agora.' : `${stageLabel} · ${blockLabel}`}
+        onClose={() => setDetailsSheetOpen(false)}
+        className="px-4 py-3"
+      />
+      <OverlayBody className="stack-md p-4 pb-safe">
+        {!isIdea && editorialTabContent ? (
+          <>
+            <div
+              className="flex gap-4 border-b border-[var(--border-color)]"
+              role="tablist"
+              aria-label="Seções de detalhes editoriais"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sheetTab === 'roteiro'}
+                onClick={() => setSheetTab('roteiro')}
+                className={cn(
+                  'min-h-11 border-b-2 t-button transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                  sheetTab === 'roteiro'
+                    ? 'border-[var(--brand-accent)] text-[var(--brand-accent)]'
+                    : 'border-transparent text-[var(--text-secondary)]',
+                )}
+              >
+                Roteiro
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sheetTab === 'publicacao'}
+                onClick={() => setSheetTab('publicacao')}
+                className={cn(
+                  'min-h-11 border-b-2 t-button transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                  sheetTab === 'publicacao'
+                    ? 'border-[var(--brand-accent)] text-[var(--brand-accent)]'
+                    : 'border-transparent text-[var(--text-secondary)]',
+                )}
+              >
+                Publicação
+              </button>
+            </div>
+
+            {editorialTabContent(sheetTab, openDraftFromSheet)}
+
+            {sheetTab === 'publicacao' && postingAlerts.length > 0 ? (
+              <div className="stack-xs">
+                {postingAlerts.map(alert => (
+                  <Text key={alert.id} variant="meta" className="text-[var(--text-secondary)]">
+                    {alert.message}
+                  </Text>
+                ))}
+              </div>
+            ) : null}
+
+            {sheetTab === 'publicacao' && isScriptTab && tabOptions.length > 1 ? (
+              <div className="stack-xs border-t border-[var(--border-color)] pt-3">
+                <Text variant="eyebrow" as="p" className="text-[var(--text-tertiary)]">
+                  Ir para aba
+                </Text>
+                <MobileSegmentTabs
+                  rounded="tight"
+                  tabs={tabOptions}
+                  value={activeTab}
+                  onChange={tab => {
+                    onTabChange(tab);
+                    setDetailsSheetOpen(false);
+                  }}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {scriptMenu}
+            {draftPane ? (
+              <AppButton
+                variant="secondary"
+                onClick={openDraftFromSheet}
+                className="min-h-11 w-full justify-center"
+              >
+                Rascunho
+              </AppButton>
+            ) : null}
+            {postingAlerts.length > 0 ? (
+              <div className="stack-sm">
+                {postingAlerts.map(alert => (
+                  <Text key={alert.id} variant="secondary">
+                    {alert.message}
+                  </Text>
+                ))}
+              </div>
+            ) : null}
+            {operationalPanel}
+            {isScriptTab && tabOptions.length > 1 ? (
+              <MobileSegmentTabs
+                rounded="tight"
+                tabs={tabOptions}
+                value={activeTab}
+                onChange={tab => {
+                  onTabChange(tab);
+                  setDetailsSheetOpen(false);
+                }}
+              />
+            ) : null}
+          </>
+        )}
+
+        <div className="stack-xs pt-2">
+          {hasPrimaryAction ? (
+            <AppButton
+              variant="primary"
+              onClick={() => {
+                setDetailsSheetOpen(false);
+                onPrimaryAction();
+              }}
+              disabled={isSaving || primaryAction.disabled}
+              className="min-h-12 w-full justify-center"
+            >
+              {primaryAction.label}
+            </AppButton>
+          ) : null}
+          {hasPrimaryAction && secondaryAction ? (
+            <AppButton
+              variant="secondary"
+              onClick={() => {
+                setDetailsSheetOpen(false);
+                onPrimaryAction(secondaryAction.id);
+              }}
+              disabled={isSaving}
+              className="min-h-11 w-full justify-center"
+            >
+              {secondaryAction.label}
+            </AppButton>
+          ) : null}
           <AppButton
-            variant="secondary"
+            variant="ghost"
+            leftIcon={<Trash2 className="h-4 w-4" />}
             onClick={() => {
               setDetailsSheetOpen(false);
-              onDraftOpenChange?.(true);
+              onDelete();
             }}
-            className="min-h-11 w-full justify-center"
+            className="min-h-11 w-full justify-center text-[var(--danger)] hover:text-[var(--danger)]"
           >
-            Rascunho
+            Mover para a lixeira
           </AppButton>
-        ) : null}
-        {postingAlerts.length > 0 ? (
-          <div className="stack-sm">
-            {postingAlerts.map(alert => (
-              <Text key={alert.id} variant="secondary">
-                {alert.message}
-              </Text>
-            ))}
-          </div>
-        ) : null}
-        {operationalPanel}
-        {isScriptTab && tabOptions.length > 1 ? (
-          <MobileSegmentTabs
-            rounded="tight"
-            tabs={tabOptions}
-            value={activeTab}
-            onChange={tab => {
-              onTabChange(tab);
-              setDetailsSheetOpen(false);
-            }}
-          />
-        ) : null}
-        {hasPrimaryAction ? (
-          <AppButton
-            variant="primary"
-            onClick={() => {
-              setDetailsSheetOpen(false);
-              onPrimaryAction();
-            }}
-            disabled={isSaving || primaryAction.disabled}
-            className="min-h-11 w-full justify-center"
-          >
-            {primaryAction.label}
-          </AppButton>
-        ) : null}
-        {hasPrimaryAction && secondaryAction ? (
-          <AppButton
-            variant="secondary"
-            onClick={() => {
-              setDetailsSheetOpen(false);
-              onPrimaryAction(secondaryAction.id);
-            }}
-            disabled={isSaving}
-            className="min-h-11 w-full justify-center"
-          >
-            {secondaryAction.label}
-          </AppButton>
-        ) : null}
-        <AppButton
-          variant="ghost"
-          leftIcon={<Trash2 className="h-4 w-4" />}
-          onClick={() => {
-            setDetailsSheetOpen(false);
-            onDelete();
-          }}
-          className="w-full justify-center text-[var(--accent-red)] hover:text-[var(--accent-red)]"
-        >
-          Mover para a lixeira
-        </AppButton>
+        </div>
       </OverlayBody>
     </BottomSheetModal>
   );
@@ -286,7 +368,7 @@ export function ContentDetailMobileScreen({
               <button
                 type="button"
                 aria-label="Abrir detalhes"
-                onPointerDown={event => activateWhileEditing(event, () => setDetailsSheetOpen(true))}
+                onPointerDown={event => activateWhileEditing(event, openDetailsSheet)}
                 className={cn(
                   'relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
                   'text-[var(--text-secondary)] touch-manipulation active:scale-95',
@@ -355,7 +437,7 @@ export function ContentDetailMobileScreen({
           ) : null}
           <AppButton
             variant="secondary"
-            onClick={() => setDetailsSheetOpen(true)}
+            onClick={openDetailsSheet}
             leftIcon={<Settings2 className="h-4 w-4" />}
             className="min-h-11 w-full justify-center"
           >

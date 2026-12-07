@@ -7,6 +7,7 @@ import {resolveContentDetailBack} from '../../../../lib/navigation/detailBack';
 import {returnTo} from '../../../../lib/navigation/goBack';
 import {SendToRecordingSheet} from '../../../../mobile/components/SendToRecordingSheet';
 import {ConfirmModal} from '../../../../components/feedback/modals/ConfirmModal';
+import {AppButton} from '../../../../components/ui/AppButton';
 import {useAppContext} from '../../../../context/AppContext';
 import {useAuth} from '../../../../context/AuthContext';
 import {isCarouselStorageAvailable, isYoutubeStorageAvailable, type Content, type WritingMode} from '../../../../lib/database';
@@ -998,7 +999,7 @@ export function ContentDetailShell({
   );
 
   const mobileScriptMenu = !isIdea ? (
-    <div className="stack-md">
+    <div className="stack-sm">
       {pecaDeTexto || !podeTrocarModoDeEscrita(writingMode) ? null : (
         <WritingModeSelect
           value={writingMode}
@@ -1009,7 +1010,7 @@ export function ContentDetailShell({
         />
       )}
       <RoteiroTypographyControls
-        layout="stack"
+        layout="rows"
         typography={typography}
         onChange={setTypography}
       />
@@ -1048,6 +1049,39 @@ export function ContentDetailShell({
           isSaving={isDeleting}
           postingAlerts={postingAlerts}
           stageLabel={currentStageLabel}
+          editorialTabContent={
+            isIdea
+              ? undefined
+              : (sheetTab, openDraft) => (
+                  <ContentOperationalPanel
+                    draft={draft}
+                    series={state.series}
+                    pilares={state.pilares}
+                    onChange={handleDraftChange}
+                    density="compact"
+                    showTitle={false}
+                    hidePublishSchedule={activeTab === 'publicacao'}
+                    mobileSummary
+                    mobileTab={sheetTab}
+                    mobileDraftRow={
+                      mobileDraftPane ? (
+                        <>
+                          <span className="t-secondary text-[var(--text-primary)]">Rascunho</span>
+                          <AppButton
+                            variant="secondary"
+                            size="xs"
+                            onClick={openDraft}
+                            className="min-h-11 px-3"
+                          >
+                            Abrir
+                          </AppButton>
+                        </>
+                      ) : undefined
+                    }
+                    mobileTextFormatting={mobileScriptMenu}
+                  />
+                )
+          }
           operationalPanel={
             isIdea ? (
               <IdeaOrganizationPanel

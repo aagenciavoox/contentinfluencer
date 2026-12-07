@@ -86,8 +86,8 @@ export function RoteiroTypographyControls({
   typography: RoteiroTypography;
   onChange: (updates: Partial<RoteiroTypography>) => void;
   variant?: 'field' | 'toolbar' | 'panel';
-  /** `stack` empilha fonte e tamanho, para o menu do celular. */
-  layout?: 'inline' | 'stack';
+  /** `stack` empilha fonte e tamanho; `rows` mostra linhas de ajuste no sheet do celular. */
+  layout?: 'inline' | 'stack' | 'rows';
 }) {
   useEffect(() => {
     if (variant === 'panel') preloadRoteiroFonts();
@@ -201,6 +201,42 @@ export function RoteiroTypographyControls({
           >
             <Plus className="h-3.5 w-3.5" aria-hidden />
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (layout === 'rows') {
+    return (
+      <div className="divide-y divide-[var(--border-color)]" title={TITLE}>
+        <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+          <Text variant="secondary" as="span" className="text-[var(--text-primary)]">
+            Fonte
+          </Text>
+          <div className="w-[58%] max-w-[14rem]">
+            <SelectField
+              block
+              ariaLabel="Fonte do roteiro"
+              leadingIcon={<Type className="h-3.5 w-3.5 text-[var(--text-secondary)]" />}
+              value={typography.font}
+              onChange={font => onChange({font: font as RoteiroFontId})}
+              options={FONT_OPTIONS}
+            />
+          </div>
+        </div>
+        <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+          <Text variant="secondary" as="span" className="text-[var(--text-primary)]">
+            Tamanho
+          </Text>
+          <div className="w-[58%] max-w-[14rem]">
+            <SelectField
+              block
+              ariaLabel="Tamanho da fonte do roteiro"
+              value={String(typography.size)}
+              onChange={size => onChange({size: Number(size)})}
+              options={SIZE_OPTIONS}
+            />
+          </div>
         </div>
       </div>
     );

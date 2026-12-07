@@ -30,7 +30,7 @@ import { AnnotationNoteCard } from '../../../features/library/components/Annotat
 import { CoverFallback } from '../../../features/library/components/CoverFallback';
 import { CoverUploadField } from '../../../features/library/components/CoverUploadField';
 import { BookReadingPanel } from '../../../features/library/components/BookReadingPanel';
-import { BookProgressCard } from '../../../features/library/components/BookProgressCard';
+import { MobileBookProgressCard } from './MobileBookProgressCard';
 import type { AvaliacaoCriterios, CriterioAvaliacao } from '../../../features/library/lib/avaliacaoCriterios';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { MobileFilterSelect, MobileFilterSheet } from '../../components/MobileFilterSheet';
@@ -357,7 +357,51 @@ export function BookDetailMobileScreen({
       ) : null}
 
       {tab === 'anotacoes' ? (
-        <div className="stack-sm">
+        <div className="stack-md">
+          {/* Progresso e meta dinâmica no topo da aba principal dos livros */}
+          {leituraNasAnotacoes ? (
+            <MobileBookProgressCard
+              livro={livro}
+              projetos={projetos}
+              onUpdateProgress={onUpdateProgress}
+              onUpdateGoal={onUpdateGoal}
+              onOpenProject={onOpenProject}
+            />
+          ) : null}
+
+          {/* Card recolhível Leitura e avaliação */}
+          {leituraNasAnotacoes ? (
+            <Surface variant="outlined" padding="none" className="overflow-hidden bg-[var(--bg-secondary)]">
+              <button
+                type="button"
+                aria-expanded={readingOpen}
+                onClick={() => setReadingOpen(open => !open)}
+                className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2 t-body-strong text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden />
+                  <span>Leitura e avaliação</span>
+                </span>
+                <ChevronDown
+                  className={cn('h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform', readingOpen && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+              {readingOpen ? (
+                <div className="border-t border-[var(--border-color)] p-4">
+                  <BookReadingPanel
+                    status={infoLocal.statusLeitura}
+                    statusOptions={statusLeituraOptions}
+                    onStatusChange={onStatusChange}
+                    criterios={infoLocal.avaliacaoCriterios}
+                    onCriterioChange={onCriterioChange}
+                    className="border-0 bg-transparent p-0"
+                  />
+                </div>
+              ) : null}
+            </Surface>
+          ) : null}
+
           {/* Título da seção + CTA Nova nota */}
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -371,53 +415,11 @@ export function BookDetailMobileScreen({
               size="sm"
               onClick={onOpenAnnotationComposer}
               leftIcon={<PenLine className="h-4 w-4" aria-hidden />}
-              className="shrink-0"
+              className="min-h-11 shrink-0"
             >
               Nova nota
             </AppButton>
           </div>
-
-          {/* Progresso e meta dinâmica direto na aba principal dos livros */}
-          {leituraNasAnotacoes ? (
-            <BookProgressCard
-              livro={livro}
-              projetos={projetos}
-              onUpdateProgress={onUpdateProgress}
-              onUpdateGoal={onUpdateGoal}
-              onOpenProject={onOpenProject}
-            />
-          ) : null}
-
-          {/* Pílula recolhível Leitura e avaliação */}
-          {leituraNasAnotacoes ? (
-            <div className="stack-xs">
-              <button
-                type="button"
-                aria-expanded={readingOpen}
-                onClick={() => setReadingOpen(open => !open)}
-                className="inline-flex min-h-11 self-start items-center gap-2 rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3.5 py-2 t-label text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-              >
-                <BookOpen className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden />
-                <span>Leitura e avaliação</span>
-                <ChevronDown
-                  className={cn('h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform', readingOpen && 'rotate-180')}
-                  aria-hidden
-                />
-              </button>
-              {readingOpen ? (
-                <Surface variant="outlined" padding="sm" className="bg-[var(--bg-secondary)]">
-                  <BookReadingPanel
-                    status={infoLocal.statusLeitura}
-                    statusOptions={statusLeituraOptions}
-                    onStatusChange={onStatusChange}
-                    criterios={infoLocal.avaliacaoCriterios}
-                    onCriterioChange={onCriterioChange}
-                    className="border-0 bg-transparent p-0"
-                  />
-                </Surface>
-              ) : null}
-            </div>
-          ) : null}
 
           {livro.anotacoes.length > 0 ? (
             <MobileSearchBar

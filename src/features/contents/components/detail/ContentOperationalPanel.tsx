@@ -104,6 +104,12 @@ interface ContentOperationalPanelProps {
    * O restante entra recolhido em "Organização".
    */
   mobileSummary?: boolean;
+  /** Aba ativa dentro do sheet "Detalhes editoriais" no celular. */
+  mobileTab?: 'all' | 'roteiro' | 'publicacao';
+  /** Linha de rascunho de apoio no grupo "Fluxo de trabalho" do celular. */
+  mobileDraftRow?: ReactNode;
+  /** Controles de modo de escrita / tipografia no recolhível "Formatação do texto". */
+  mobileTextFormatting?: ReactNode;
 }
 
 function AsideAccordion({
@@ -499,6 +505,9 @@ export function ContentOperationalPanel({
   sectionsOpen = false,
   hidePublishSchedule = false,
   mobileSummary = false,
+  mobileTab = 'all',
+  mobileDraftRow,
+  mobileTextFormatting,
 }: ContentOperationalPanelProps) {
   const {state, ensureDataDomains} = useAppContext();
   const navigate = useNavigate();
@@ -1188,53 +1197,126 @@ export function ContentOperationalPanel({
   );
 
   if (mobileSummary) {
+    const showRoteiroTab = mobileTab === 'all' || mobileTab === 'roteiro';
+    const showPublicacaoTab = mobileTab === 'all' || mobileTab === 'publicacao';
+    const serieOptions = [
+      {value: '', label: 'Selecionar série'},
+      ...seriesPrincipais.map(serie => ({value: serie.id, label: serie.name})),
+    ];
+
     return (
       <>
         {avisoTrocaSerie}
         <div className="stack-md">
-          <div className="stack-xs">
-            <Text variant="label" as="span">Etapa</Text>
-            <ContentStatusField
-              boxed
-              status={draft.status}
-              publishDate={draft.publishDate}
-              postedAt={draft.postedAt ?? null}
-              allowedStatuses={allowedStatuses}
-              onStatusChange={status => onChange({status})}
-            />
-          </div>
-          <TagSelect
-            label="Série"
-            id="mobile-ficha-serie"
-            maxSelections={1}
-            placeholder="Selecionar série…"
-            values={seriePrincipal ? [seriePrincipal.id] : []}
-            onChange={values => pedirTrocaSerie(values[0] ?? null)}
-            options={seriesPrincipais.map(serie => ({value: serie.id, label: serie.name}))}
-            controlClassName="min-h-11"
-          />
-          {hidePublishSchedule ? null : (
-            <div className="stack-xs">
-              <Text variant="label" as="span">Data de publicação</Text>
-              <PropertyDatePicker
-                variant="field"
-                ariaLabel="Data de publicação"
-                placeholder="Selecionar data"
-                className="h-11 bg-[var(--bg-primary)] py-0"
-                value={publishDateOnly || null}
-                onChange={mudarPublicacao}
-              />
+          {showRoteiroTab ? (
+            <>
+              <div>
+                <Text variant="eyebrow" as="p" className="mb-1 text-[var(--text-tertiary)]">
+                  Fluxo de trabalho
+                </Text>
+                <div className="divide-y divide-[var(--border-color)]">
+                  <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+                    <Text variant="secondary" as="span" className="text-[var(--text-primary)]">
+                      Etapa
+                    </Text>
+                    <div className="w-[58%] max-w-[14rem]">
+                      <ContentStatusField
+                        boxed
+                        status={draft.status}
+                        publishDate={draft.publishDate}
+                        postedAt={draft.postedAt ?? null}
+                        allowedStatuses={allowedStatuses}
+                        onStatusChange={status => onChange({status})}
+                      />
+                    </div>
+                  </div>
+                  {mobileDraftRow ? (
+                    <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+                      {mobileDraftRow}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              <div>
+                <Text variant="eyebrow" as="p" className="mb-1 text-[var(--text-tertiary)]">
+                  Classificação
+                </Text>
+                <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+                  <Text variant="secondary" as="span" className="text-[var(--text-primary)]">
+                    Série
+                  </Text>
+                  <div className="w-[58%] max-w-[14rem]">
+                    <SelectField
+                      block
+                      ariaLabel="Série"
+                      value={seriePrincipal?.id ?? ''}
+                      onChange={value => pedirTrocaSerie(value || null)}
+                      options={serieOptions}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[var(--border-color)] border-t border-[var(--border-color)]">
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-1 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+                    <Text variant="bodyStrong" as="span">
+                      Organização
+                    </Text>
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180" aria-hidden />
+                  </summary>
+                  <div className="stack-md pb-3 pt-2">
+                    {fichaRestante}
+                  </div>
+                </details>
+
+                {mobileTextFormatting ? (
+                  <details className="group">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-1 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+                      <Text variant="bodyStrong" as="span">
+                        Formatação do texto
+                      </Text>
+                      <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180" aria-hidden />
+                    </summary>
+                    <div className="stack-sm pb-3 pt-1">
+                      {mobileTextFormatting}
+                    </div>
+                  </details>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+
+          {showPublicacaoTab && !hidePublishSchedule ? (
+            <div className="stack-sm">
+              <Text variant="eyebrow" as="p" className="text-[var(--text-tertiary)]">
+                Planejamento
+              </Text>
+              <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+                <Text variant="secondary" as="span" className="text-[var(--text-primary)]">
+                  Data de publicação
+                </Text>
+                <div className="w-[58%] max-w-[14rem]">
+                  <PropertyDatePicker
+                    variant="field"
+                    ariaLabel="Data de publicação"
+                    placeholder="Selecionar data"
+                    className="h-11 bg-[var(--bg-primary)] py-0"
+                    value={publishDateOnly || null}
+                    onChange={mudarPublicacao}
+                  />
+                </div>
+              </div>
+              <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                A data é planejamento; não altera automaticamente a etapa.
+              </Text>
             </div>
-          )}
-          <details className="group overflow-hidden rounded-[var(--radius-input)] border border-[var(--border-color)]">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-              <Text variant="bodyStrong" as="span">Organização</Text>
-              <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180" aria-hidden />
-            </summary>
-            <div className="stack-md border-t border-[var(--border-color)] p-3">
-              {fichaRestante}
-            </div>
-          </details>
+          ) : showPublicacaoTab && hidePublishSchedule ? (
+            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+              A data e os horários de publicação já estão disponíveis na aba Publicação.
+            </Text>
+          ) : null}
         </div>
       </>
     );
