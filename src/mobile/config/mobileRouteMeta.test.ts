@@ -28,8 +28,9 @@ assert.equal(resolved.hideHeader, true);
 assert.equal(resolved.hideBottomNav, true);
 
 const home = getMobileRouteMeta('/hoje');
-assert.equal(home.hideHeader, true);
+assert.equal(home.hideHeader, undefined);
 assert.equal(home.hideBottomNav, undefined);
+assert.equal(home.mode, undefined);
 
 const criacao = getMobileRouteMeta('/criacao');
 assert.equal(criacao.hideHeader, undefined);
@@ -51,7 +52,10 @@ const legendas = getMobileRouteMeta('/criacao/legendas');
 assert.equal(legendas.title, 'Legendas');
 assert.equal(legendas.mode, 'back');
 assert.equal(legendas.backTo, '/criacao');
-assert.equal(getMobileRouteMeta('/criacao/legendas', '?item=content-1').backTo, '/criacao/legendas');
+assert.equal(legendas.hideBottomNav, false);
+const legendasItem = getMobileRouteMeta('/criacao/legendas', '?item=content-1');
+assert.equal(legendasItem.backTo, '/criacao/legendas');
+assert.equal(legendasItem.hideBottomNav, true);
 
 const transcricao = getMobileRouteMeta('/criacao/transcricao');
 assert.equal(transcricao.title, 'Transcrição');
@@ -93,14 +97,18 @@ assert.equal(getMobileRouteMeta('/series/serie-1/temporadas/t-1').backTo, '/seri
 // Menu do celular: as abas não têm botão à esquerda; o que abre pela tela Menu volta para ela.
 assert.equal(getMobileRouteMeta('/menu').title, 'Menu');
 assert.equal(getMobileRouteMeta('/menu').mode, undefined);
+assert.equal(getMobileRouteMeta('/hoje').mode, undefined);
 assert.equal(getMobileRouteMeta('/criacao').mode, undefined);
-assert.equal(getMobileRouteMeta('/biblioteca').mode, undefined);
+assert.equal(getMobileRouteMeta('/biblioteca').mode, 'back');
+assert.equal(getMobileRouteMeta('/biblioteca').backTo, '/menu');
 assert.equal(getMobileRouteMeta('/biblioteca/analise').title, 'Biblioteca');
-assert.equal(getMobileRouteMeta('/biblioteca/analise').mode, undefined);
+assert.equal(getMobileRouteMeta('/biblioteca/analise').mode, 'back');
 assert.equal(getMobileRouteMeta('/biblioteca/anotacoes').title, 'Biblioteca');
-assert.equal(getMobileRouteMeta('/biblioteca/anotacoes').mode, undefined);
+assert.equal(getMobileRouteMeta('/biblioteca/anotacoes').mode, 'back');
 assert.equal(getMobileRouteMeta('/biblioteca/livro-1').hideHeader, true);
 assert.equal(getMobileRouteMeta('/gravacao').mode, undefined);
+assert.equal(getMobileRouteMeta('/calendario').hideBottomNav, true);
+assert.equal(getMobileRouteMeta('/planejamento').hideHeader, true);
 
 const recordingBlock = getMobileRouteMeta('/gravacao/bloco-123');
 assert.equal(recordingBlock.mode, 'back');

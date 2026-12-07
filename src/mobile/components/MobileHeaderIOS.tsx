@@ -16,12 +16,16 @@ interface MobileHeaderIOSProps {
   onLeftAction?: () => void;
   onRightAction?: () => void;
   rightActionIcon?: ReactNode;
+  /** Substitui o botão padrão da direita quando a tela precisa de 2 ícones (ex.: Filtros + Saúde). */
+  rightActions?: ReactNode;
+  /** Mídia compacta à esquerda do título centralizado (ex.: capa da obra). */
+  leadingMedia?: ReactNode;
 }
 
-/** Botão redondo do cabeçalho mobile (voltar, busca). 44px, com moldura. */
+/** Botão de ação do cabeçalho mobile (44px, limpo e consistente com o padrão unificado). */
 export const MOBILE_HEADER_ACTION_CLASS = cn(
-  'flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)]',
-  'bg-[var(--bg-secondary)] text-[var(--text-primary)] touch-manipulation active:scale-95',
+  'flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-input)]',
+  'bg-transparent text-[var(--text-primary)] touch-manipulation active:scale-95 active:bg-[var(--bg-hover)]',
   'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
 );
 
@@ -37,8 +41,11 @@ export function MobileHeaderIOS({
   onLeftAction,
   onRightAction,
   rightActionIcon,
+  rightActions,
+  leadingMedia,
 }: MobileHeaderIOSProps) {
   const isCompactCenter = titleVariant === 'compact-center';
+  const hasDoubleRight = Boolean(rightActions);
 
   return (
     <header
@@ -54,35 +61,34 @@ export function MobileHeaderIOS({
       }}
     >
       <div
-        className="border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_92%,transparent)] px-4 backdrop-blur-xl"
+        className="border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_94%,transparent)] px-3 backdrop-blur-xl"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
-        {/* Escondido, só a faixa da área segura continua na tela. A fileira some e sai do toque:
-            antes a metade de baixo dos botões ficava visível sob o relógio e não respondia. */}
+        {/* Grade simétrica de 3 colunas: mantém o título sempre centralizado mesmo com 1 ou 2 ícones. */}
         <div
           className={cn(
-            'flex h-14 max-h-14 items-center gap-2 transition-opacity duration-200 motion-reduce:transition-none',
+            'grid h-14 max-h-14 items-center transition-opacity duration-200 motion-reduce:transition-none',
+            hasDoubleRight ? 'grid-cols-[88px_minmax(0,1fr)_88px]' : 'grid-cols-[44px_minmax(0,1fr)_44px]',
             isHidden && 'pointer-events-none opacity-0',
           )}
           inert={isHidden}
         >
-          {mode === 'back' ? (
-            <button
-              type="button"
-              aria-label={leftActionLabel ?? 'Voltar'}
-              tabIndex={isHidden ? -1 : undefined}
-              onClick={onLeftAction}
-              className={MOBILE_HEADER_ACTION_CLASS}
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-          ) : (
-            // Vaga do mesmo tamanho do botão da direita, para o título continuar no centro.
-            <span aria-hidden className="h-11 w-11 shrink-0" />
-          )}
+          <div className="flex h-11 min-w-0 items-center justify-start">
+            {mode === 'back' ? (
+              <button
+                type="button"
+                aria-label={leftActionLabel ?? 'Voltar'}
+                tabIndex={isHidden ? -1 : undefined}
+                onClick={onLeftAction}
+                className={MOBILE_HEADER_ACTION_CLASS}
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+            ) : null}
+          </div>
 
           {showBrandLogo ? (
-            <>
+            <div className="flex min-w-0 items-center justify-center">
               <img
                 src="/brand/criaki-logo-dark.png"
                 alt="Criaki"
@@ -93,33 +99,40 @@ export function MobileHeaderIOS({
                 alt="Criaki"
                 className="mx-auto hidden h-7 w-auto max-w-[7rem] object-contain object-center [[data-theme=dark]_&]:block"
               />
-            </>
+            </div>
           ) : (
-            <div className={cn('flex min-w-0 flex-1 flex-col justify-center', isCompactCenter ? 'items-center text-center' : 'items-start text-left')}>
-              <Text
-                variant="pageTitle"
-                truncate
-                className="w-full tracking-tight text-[var(--text-primary)]"
-              >
-                {title}
-              </Text>
-              {subtitle ? (
-                <Text variant="meta" truncate className="w-full leading-tight">
-                  {subtitle}
+            <div className={cn('flex min-w-0 items-center gap-2', isCompactCenter ? 'justify-center text-center' : 'justify-start text-left')}>
+              {leadingMedia}
+              <div className={cn('flex min-w-0 flex-col justify-center', isCompactCenter ? 'items-center text-center' : 'items-start text-left')}>
+                <Text
+                  variant="pageTitle"
+                  truncate
+                  className="w-full tracking-tight text-[var(--text-primary)]"
+                >
+                  {title}
                 </Text>
-              ) : null}
+                {subtitle ? (
+                  <Text variant="meta" truncate className="w-full leading-tight">
+                    {subtitle}
+                  </Text>
+                ) : null}
+              </div>
             </div>
           )}
 
-          <button
-            type="button"
-            aria-label={rightActionLabel ?? 'Buscar'}
-            tabIndex={isHidden ? -1 : undefined}
-            onClick={onRightAction}
-            className={MOBILE_HEADER_ACTION_CLASS}
-          >
-            {rightActionIcon ?? <Search className="h-4 w-4" />}
-          </button>
+          <div className="flex h-11 min-w-0 items-center justify-end">
+            {rightActions ?? (
+              <button
+                type="button"
+                aria-label={rightActionLabel ?? 'Buscar'}
+                tabIndex={isHidden ? -1 : undefined}
+                onClick={onRightAction}
+                className={MOBILE_HEADER_ACTION_CLASS}
+              >
+                {rightActionIcon ?? <Search className="h-4 w-4" />}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </header>

@@ -477,15 +477,6 @@ export function AgendaMobileScreen({
               </AppButton>
             ) : null}
           </div>
-
-          <div className="flex items-center justify-end gap-2">
-            <AppButton variant="secondary" onClick={onAddPostedVideo} aria-label="Registrar vídeo publicado" leftIcon={<Radio className="h-4 w-4" aria-hidden />}>
-              Já publiquei
-            </AppButton>
-            <AppButton variant="primary" onClick={onAddAgenda} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
-              Novo evento
-            </AppButton>
-          </div>
         </div>
 
         <MobileLayerChips
@@ -530,9 +521,9 @@ export function AgendaMobileScreen({
               >
                 <div
                   className={cn(
-                    'flex h-6 w-6 items-center justify-center rounded-full t-label ',
-                    isToday && 'bg-[var(--accent)] text-[var(--bg-primary)]',
-                    isSelected && !isToday && 'ring-1 ring-[var(--text-primary)] text-[var(--text-primary)]',
+                    'flex h-7 w-7 items-center justify-center rounded-full t-label',
+                    isSelected && 'bg-[var(--brand-accent-strong)] text-[var(--brand-on-accent)]',
+                    isToday && !isSelected && 'bg-[var(--brand-accent-soft)] text-[var(--brand-accent-text)]',
                     // Dia de outro mês: texto terciário em vez de opacidade 20% (que derrubava o contraste).
                     !isToday && !isSelected && (isCurrentMonth ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]')
                   )}
@@ -554,16 +545,7 @@ export function AgendaMobileScreen({
           })}
         </div>
       </section>
-      ) : (
-        <div className="flex items-center justify-end gap-2">
-          <AppButton variant="secondary" onClick={onAddPostedVideo} aria-label="Registrar vídeo publicado" leftIcon={<Radio className="h-4 w-4" aria-hidden />}>
-            Já publiquei
-          </AppButton>
-          <AppButton variant="primary" onClick={onAddAgenda} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
-            Novo evento
-          </AppButton>
-        </div>
-      )}
+      ) : null}
 
       <section className="stack-md">
         <MobileSearchBar
@@ -750,6 +732,18 @@ export function AgendaMobileScreen({
           )) : null}
         </section>
       ) : null}
+      {/* Espaço para a barra fixa inferior e ações fixas da Agenda (substitui bottom nav nesta tela). */}
+      <div aria-hidden className="h-20" />
+      <div className="fixed inset-x-0 bottom-0 z-[90] border-t border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+        <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
+          <AppButton variant="secondary" fullWidth onClick={onAddPostedVideo} aria-label="Registrar vídeo publicado" leftIcon={<Radio className="h-4 w-4" aria-hidden />}>
+            Já publiquei
+          </AppButton>
+          <AppButton variant="primary" fullWidth onClick={onAddAgenda} leftIcon={<Plus className="h-4 w-4" aria-hidden />}>
+            Novo evento
+          </AppButton>
+        </div>
+      </div>
     </div>
   );
 }

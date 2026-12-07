@@ -55,8 +55,8 @@ export const MOBILE_MENU_ROUTE = '/menu';
 
 /** Left side of mobile bottom nav (before FAB). */
 export const MOBILE_BOTTOM_NAV_LEFT: NavItemDefinition[] = [
+  { to: '/hoje', label: 'Hoje', icon: SunMedium },
   { to: '/criacao', label: 'Criação', icon: PenLine, badgeKey: 'editorial' },
-  { to: '/biblioteca', label: 'Biblioteca', icon: Library, badgeKey: 'library', module: 'library' },
 ];
 
 /** Right side of mobile bottom nav (after FAB). */

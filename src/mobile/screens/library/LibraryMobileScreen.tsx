@@ -10,6 +10,7 @@ import { MobileSearchBar } from '../../components/MobileSearchBar';
 import { AppButton } from '../../../components/ui/AppButton';
 import { EMPTY } from '../../../lib/uiCopy';
 import { Text } from '../../../components/ui/Text';
+import { Surface } from '../../../components/ui/Surface';
 import { CoverFallback } from '../../../features/library/components/CoverFallback';
 import { LibrarySectionTabs } from '../../../features/library/components/LibrarySectionTabs';
 import type { BibliotecaCapaFilter } from '../../../features/library/components/LibraryToolbar';
@@ -116,78 +117,113 @@ function MobileCoverCard({
     }
   };
 
+  const progressPct =
+    item.totalPaginas && item.totalPaginas > 0 && item.paginasLidas != null
+      ? Math.max(0, Math.min(100, Math.round((item.paginasLidas / item.totalPaginas) * 100)))
+      : null;
+
   return (
-    <article className="relative aspect-[2/3] overflow-hidden rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-secondary)]">
+    <article className="min-w-0 stack-xs">
+      <div className="relative aspect-[2/3] overflow-hidden rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-xs">
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={item.titulo}
+          className="block h-full w-full text-left active:opacity-95 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        >
+          {hasCover ? (
+            <img
+              src={item.capaUrl}
+              alt={item.titulo}
+              className="h-full w-full object-cover"
+              onError={() => setBroken(true)}
+            />
+          ) : (
+            <div className="h-full w-full overflow-hidden">
+              <CoverFallback title={item.titulo} typeLabel={typeLabel} />
+            </div>
+          )}
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={isPrimary}
+          aria-label={isPrimary ? `${item.titulo} é o livro atual` : `Fixar ${item.titulo} como livro atual`}
+          onClick={event => {
+            event.stopPropagation();
+            onTogglePrimary();
+          }}
+          className="absolute right-1.5 top-1.5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        >
+          <span
+            className={cn(
+              'inline-flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-xs transition-colors',
+              isPrimary ? 'bg-[var(--overlay-scrim)]' : 'bg-[var(--overlay-scrim)]',
+            )}
+          >
+            <Pin
+              className={cn(
+                'h-4 w-4 transition-colors',
+                isPrimary
+                  ? 'fill-[var(--brand-accent-strong)] text-[var(--brand-accent-strong)]'
+                  : 'text-white',
+              )}
+              aria-hidden
+            />
+          </span>
+        </button>
+
+        {!hasCover ? (
+          <>
+            <button
+              type="button"
+              onClick={event => {
+                event.stopPropagation();
+                fileInputRef.current?.click();
+              }}
+              disabled={uploading}
+              className="absolute bottom-1.5 right-1.5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--overlay-scrim)] text-white focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              aria-label={`Enviar capa de ${item.titulo}`}
+            >
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImagePlus className="h-4 w-4" aria-hidden />}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              className="hidden"
+              onChange={event => void handleUpload(event.target.files?.[0])}
+            />
+          </>
+        ) : null}
+      </div>
+
       <button
         type="button"
         onClick={onOpen}
-        aria-label={item.titulo}
-        className="block h-full w-full text-left active:opacity-95 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        className="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
       >
-        {hasCover ? (
-          <img
-            src={item.capaUrl}
-            alt={item.titulo}
-            className="h-full w-full object-cover"
-            onError={() => setBroken(true)}
-          />
-        ) : (
-          <div className="h-full w-full overflow-hidden">
-            <CoverFallback title={item.titulo} typeLabel={typeLabel} />
-          </div>
-        )}
+        <Text variant="bodyStrong" truncate className="leading-snug">
+          {item.titulo}
+        </Text>
+        <Text variant="meta" truncate>
+          {item.autorDiretor
+            ? progressPct !== null
+              ? `${item.autorDiretor} · ${progressPct}%`
+              : item.autorDiretor
+            : progressPct !== null
+              ? `${progressPct}% lido`
+              : item.status}
+        </Text>
       </button>
 
-      <button
-        type="button"
-        aria-pressed={isPrimary}
-        aria-label={isPrimary ? `${item.titulo} é o livro atual` : `Fixar ${item.titulo} como livro atual`}
-        onClick={event => {
-          event.stopPropagation();
-          onTogglePrimary();
-        }}
-        className="absolute right-1.5 top-1.5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-      >
-        <span
-          className={cn(
-            'inline-flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-xs transition-colors',
-            isPrimary ? 'bg-[var(--overlay-scrim)]' : 'bg-[var(--overlay-scrim)]',
-          )}
-        >
-          <Pin
-            className={cn(
-              'h-4 w-4 transition-colors',
-              isPrimary
-                ? 'fill-[var(--brand-accent-strong)] text-[var(--brand-accent-strong)]'
-                : 'text-white',
-            )}
-            aria-hidden
+      {progressPct !== null ? (
+        <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+          <div
+            className="h-full rounded-full bg-[var(--brand-accent)]"
+            style={{ width: `${progressPct}%` }}
           />
-        </span>
-      </button>
-
-      {!hasCover ? (
-        <>
-          <button
-            type="button"
-            onClick={event => {
-              event.stopPropagation();
-              fileInputRef.current?.click();
-            }}
-            disabled={uploading}
-            className="absolute bottom-1.5 right-1.5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--overlay-scrim)] text-white focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-            aria-label={`Enviar capa de ${item.titulo}`}
-          >
-            {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImagePlus className="h-4 w-4" aria-hidden />}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            className="hidden"
-            onChange={event => void handleUpload(event.target.files?.[0])}
-          />
-        </>
+        </div>
       ) : null}
     </article>
   );
@@ -284,45 +320,113 @@ export function LibraryMobileScreen({
     onFiltroCapaChange('Todos');
   };
 
+  const currentHeroBook = useMemo(() => {
+    const currentItems = items.filter(item => isCurrentStatus(item.status));
+    if (currentItems.length === 0) return null;
+    if (mobilePrimaryBookId) {
+      const pinned = currentItems.find(item => item.id === mobilePrimaryBookId);
+      if (pinned) return pinned;
+    }
+    return [...currentItems].sort(
+      (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime(),
+    )[0];
+  }, [items, mobilePrimaryBookId]);
+
+  const currentHeroPct =
+    currentHeroBook && currentHeroBook.totalPaginas && currentHeroBook.totalPaginas > 0 && currentHeroBook.paginasLidas != null
+      ? Math.max(0, Math.min(100, Math.round((currentHeroBook.paginasLidas / currentHeroBook.totalPaginas) * 100)))
+      : null;
+
   return (
     <div className="stack-md pt-2">
-      {libraryTotal > 0 ? (
-        <Text variant="meta">
-          {libraryTotal === 1 ? '1 obra' : `${libraryTotal.toLocaleString('pt-BR')} obras`}
-        </Text>
-      ) : null}
-      {/* Seção (Acervo / Panorama / Anotações) usa as mesmas abas nas três rotas.
-          Momento (Agora / Fila / Feitos) é filtro: chip baixo e contornado, abaixo da aba. */}
       <div className="stack-sm">
         <LibrarySectionTabs />
 
-        <FilterChips<LibraryMobileTab>
-          ariaLabel="Filtrar por momento"
-          size="sm"
-          layout="scroll"
-          options={[
-            { id: 'current', label: 'Em andamento', count: tabCounts.current },
-            { id: 'wishlist', label: 'Próximos', count: tabCounts.wishlist },
-            { id: 'done', label: 'Concluídos', count: tabCounts.done },
-          ]}
-          value={activeTab}
-          onChange={setActiveTab}
+        <MobileSearchBar
+          value={search}
+          onChange={setSearch}
+          placeholder="Buscar livros ou autores"
+          onFilterClick={() => setIsFilterSheetOpen(true)}
+          filterLabel="Abrir filtros da biblioteca"
+          activeFilterCount={
+            (typeFilter !== 'all' ? 1 : 0)
+            + (statusFilter !== 'all' ? 1 : 0)
+            + (filtroCapa !== 'Todos' ? 1 : 0)
+          }
+          filterIndicator="dot"
+          rounded="tight"
         />
       </div>
 
-      <MobileSearchBar
-        value={search}
-        onChange={setSearch}
-        placeholder="Buscar livros ou autores"
-        onFilterClick={() => setIsFilterSheetOpen(true)}
-        filterLabel="Abrir filtros da biblioteca"
-        activeFilterCount={
-          (typeFilter !== 'all' ? 1 : 0)
-          + (statusFilter !== 'all' ? 1 : 0)
-          + (filtroCapa !== 'Todos' ? 1 : 0)
-        }
-        filterIndicator="dot"
-        rounded="tight"
+      {/* Continue lendo (destaque do livro ativo no topo do Acervo) */}
+      {currentHeroBook && !hasActiveFilters ? (
+        <section className="stack-xs" aria-label="Continue lendo">
+          <div className="flex items-center justify-between gap-2">
+            <Text variant="sectionTitle" as="h2">Continue lendo</Text>
+            <button
+              type="button"
+              onClick={() => onOpenItem(currentHeroBook.id)}
+              className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+            >
+              Abrir livro ›
+            </button>
+          </div>
+          <Surface variant="outlined" padding="sm" className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onOpenItem(currentHeroBook.id)}
+              aria-label={`Abrir ${currentHeroBook.titulo}`}
+              className="h-24 w-16 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+            >
+              {currentHeroBook.capaUrl ? (
+                <img src={currentHeroBook.capaUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <CoverFallback title={currentHeroBook.titulo} typeLabel={TYPE_LABELS[currentHeroBook.tipo]} compact />
+              )}
+            </button>
+            <div className="min-w-0 flex-1 stack-xs">
+              <Text variant="itemTitle" truncate>{currentHeroBook.titulo}</Text>
+              {currentHeroBook.autorDiretor ? (
+                <Text variant="meta" truncate>{currentHeroBook.autorDiretor}</Text>
+              ) : null}
+              {currentHeroPct !== null ? (
+                <>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--brand-accent)]"
+                      style={{ width: `${currentHeroPct}%` }}
+                    />
+                  </div>
+                  <Text variant="meta">
+                    {currentHeroBook.paginasLidas ?? 0} / {currentHeroBook.totalPaginas} págs. · {currentHeroPct}%
+                  </Text>
+                </>
+              ) : (
+                <Text variant="meta">{currentHeroBook.status}</Text>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenItem(currentHeroBook.id)}
+                className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              >
+                Atualizar ›
+              </button>
+            </div>
+          </Surface>
+        </section>
+      ) : null}
+
+      <FilterChips<LibraryMobileTab>
+        ariaLabel="Filtrar por momento"
+        size="sm"
+        layout="scroll"
+        options={[
+          { id: 'current', label: 'Lendo', count: tabCounts.current },
+          { id: 'wishlist', label: 'Próximos', count: tabCounts.wishlist },
+          { id: 'done', label: 'Concluídos', count: tabCounts.done },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
       />
 
       <QueryViewState

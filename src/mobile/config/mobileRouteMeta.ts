@@ -48,10 +48,7 @@ function isContentScriptTab(search: string) {
 
 export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMeta {
   if (pathname === '/biblioteca/analise' || pathname === '/biblioteca/anotacoes') {
-    return {
-      title: GLOSSARY.biblioteca,
-      titleVariant: 'compact-center',
-    };
+    return fromMenu(GLOSSARY.biblioteca);
   }
 
   if (pathname.startsWith('/biblioteca/')) {
@@ -242,7 +239,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
     case '/hoje':
       return {
         title: 'Hoje',
-        hideHeader: true,
+        titleVariant: 'compact-center',
       };
     case '/criacao': {
       const tab = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search).get('tab');
@@ -267,14 +264,18 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
         titleVariant: 'compact-center',
       };
     }
-    case '/criacao/legendas':
+    case '/criacao/legendas': {
+      const hasItem = new URLSearchParams(search).has('item');
       return {
         title: 'Legendas',
+        subtitle: hasItem ? 'Publicação por conta' : undefined,
         mode: 'back',
-        // Com um item aberto (`?item=`), voltar leva para a fila.
-        backTo: new URLSearchParams(search).has('item') ? '/criacao/legendas' : '/criacao',
+        // Com um item aberto (`?item=`), voltar leva para a fila e a barra fixa de ações substitui a bottom nav.
+        backTo: hasItem ? '/criacao/legendas' : '/criacao',
         titleVariant: 'compact-center',
+        hideBottomNav: hasItem,
       };
+    }
     case '/criacao/transcricao':
       return {
         title: 'Transcrição',
@@ -293,10 +294,17 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
         titleVariant: 'compact-center',
       };
     case '/calendario':
-      return fromMenu('Calendário');
+      return {
+        ...fromMenu('Calendário'),
+        subtitle: 'Agenda e compromissos',
+        hideBottomNav: true,
+      };
     case '/planejamento':
     case '/programacao':
-      return fromMenu('Planejamento');
+      return {
+        ...fromMenu('Planejamento'),
+        hideHeader: true,
+      };
     case '/series':
       return fromMenu('Séries e quadros');
     case '/editorial':
@@ -306,10 +314,7 @@ export function getMobileRouteMeta(pathname: string, search = ''): MobileRouteMe
     case '/contas':
       return fromMenu('Contas e horários');
     case '/biblioteca':
-      return {
-        title: GLOSSARY.biblioteca,
-        titleVariant: 'compact-center',
-      };
+      return fromMenu(GLOSSARY.biblioteca);
     case '/projetos':
       return fromMenu('Projetos');
     case '/gravacao':

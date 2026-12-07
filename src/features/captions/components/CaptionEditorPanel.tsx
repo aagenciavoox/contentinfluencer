@@ -20,6 +20,7 @@ import { useEditorialPlano } from '../../editorial/components/plano/useEditorial
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { alternarDestino } from '../../editorial/lib/destinations';
 import { useCopyScript } from '../lib/useCopyScript';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 
 interface CaptionEditorPanelProps {
   content: Content;
@@ -50,6 +51,7 @@ export function CaptionEditorPanel({
   hasHydrationError = false,
   onRetryHydration,
 }: CaptionEditorPanelProps) {
+  const isMobile = useIsMobile();
   const { settings } = useEditorialPlano();
   const activePublicacoes = useMemo(() => {
     return content.plataformas.filter(p => !publicacaoJaPostada(p, content));
@@ -570,14 +572,16 @@ export function CaptionEditorPanel({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <AppButton
-                size="xs"
-                variant={copiedPronto ? 'primary' : 'secondary'}
-                onClick={handleCopyReadyCaption}
-                leftIcon={copiedPronto ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              >
-                {copiedPronto ? 'Copiada' : 'Copiar legenda'}
-              </AppButton>
+              {!isMobile ? (
+                <AppButton
+                  size="xs"
+                  variant={copiedPronto ? 'primary' : 'secondary'}
+                  onClick={handleCopyReadyCaption}
+                  leftIcon={copiedPronto ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                >
+                  {copiedPronto ? 'Copiada' : 'Copiar legenda'}
+                </AppButton>
+              ) : null}
               <MoreMenu size="sm" items={menuItems} trigger={<MoreVertical className="h-3.5 w-3.5" />} />
             </div>
           </div>
@@ -702,21 +706,22 @@ export function CaptionEditorPanel({
             ) : null}
           </div>
 
-          {/* Rodapé de ações em lote */}
-          {(activePublicacoes.length > 1 || (hasNextPending && onNextPending)) ? (
+          {/* Rodapé de ações em lote (desktop mantém inline; mobile usa barra fixa no rodapé) */}
+          {(activePublicacoes.length > 1 || (!isMobile && hasNextPending && onNextPending)) ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-              <div>
+              <div className={isMobile ? 'w-full' : undefined}>
                 {activePublicacoes.length > 1 ? (
                   <AppButton
                     size="sm"
                     variant="secondary"
+                    fullWidth={isMobile}
                     onClick={() => setCopyModalOpen(true)}
                   >
                     Copiar para outras contas
                   </AppButton>
                 ) : null}
               </div>
-              {hasNextPending && onNextPending ? (
+              {!isMobile && hasNextPending && onNextPending ? (
                 <AppButton
                   size="sm"
                   variant="ghost"
@@ -730,6 +735,35 @@ export function CaptionEditorPanel({
           ) : null}
         </Surface>
       )}
+
+      {/* Barra fixa inferior no mobile (substitui bottom nav no editor de legenda) */}
+      {isMobile && publicacao ? (
+        <>
+          <div aria-hidden className="h-20" />
+          <div className="fixed inset-x-0 bottom-0 z-[90] border-t border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+            <div className={cn('mx-auto grid max-w-md gap-2', hasNextPending && onNextPending ? 'grid-cols-2' : 'grid-cols-1')}>
+              {hasNextPending && onNextPending ? (
+                <AppButton
+                  variant="secondary"
+                  fullWidth
+                  rightIcon={<ArrowRight className="h-4 w-4" />}
+                  onClick={onNextPending}
+                >
+                  Próximo pendente
+                </AppButton>
+              ) : null}
+              <AppButton
+                variant="primary"
+                fullWidth
+                onClick={handleCopyReadyCaption}
+                leftIcon={copiedPronto ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              >
+                {copiedPronto ? 'Copiada' : 'Copiar legenda'}
+              </AppButton>
+            </div>
+          </div>
+        </>
+      ) : null}
 
       {/* Copy Modal */}
       {publicacao ? (

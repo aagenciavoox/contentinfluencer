@@ -11,16 +11,17 @@ import {
   startOfWeek,
 } from 'date-fns';
 import {ptBR} from 'date-fns/locale';
-import {ArrowDownToLine, MoreHorizontal, Plus, SlidersHorizontal, StickyNote, X} from 'lucide-react';
+import {Activity, ArrowDownToLine, Plus, SlidersHorizontal, StickyNote, X} from 'lucide-react';
+import {useNavigate} from 'react-router-dom';
 import {CalendarPeriodNav} from '../../../components/calendar';
 import {Dialog} from '../../../components/overlays/Dialog';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {Badge} from '../../../components/ui/Badge';
-import {MoreMenu, type MoreMenuItem} from '../../../components/ui/MoreMenu';
 import {DisclosureButton} from '../../../components/ui/DisclosureButton';
 import {SegmentTabs} from '../../../components/ui/SegmentTabs';
 import {Text} from '../../../components/ui/Text';
 import {MobileFilterSelect, MobileFilterSheet} from '../../../mobile/components/MobileFilterSheet';
+import {MOBILE_HEADER_ACTION_CLASS, MobileHeaderIOS} from '../../../mobile/components/MobileHeaderIOS';
 import {CreationRedeQuickFilter} from '../../creation/components/CreationRedeQuickFilter';
 import {redesDoFiltroRapido} from '../../creation/lib/creationRedeFilter';
 import {ROTULO_REDE_DO_FILTRO} from '../../contas/lib/contas';
@@ -33,7 +34,7 @@ import {fimDeSemana} from '../lib/periodoPlanejamento';
 import {formatosDoFiltro, type FiltroCalendario} from '../lib/filtroCalendario';
 import {SemDataPanel} from './SemDataPanel';
 import {pontosParaRevisar, type AvisoOrientacao} from '../lib/orientacaoEditorial';
-import {classeDiaPausaPublicacao, linhasDaRegua} from '../lib/reguaFrequencia';
+import {classeDiaPausaPublicacao} from '../lib/reguaFrequencia';
 import type {Continuidade} from '../lib/saudeIndicadores';
 import {PlanejamentoSaudeDrawer, type AbaSaudeDrawer} from './PlanejamentoSaudeDrawer';
 
@@ -250,9 +251,7 @@ export function PlanejamentoMobileView({
   const [addSheetTarget, setAddSheetTarget] = useState<{date: string | null; label?: string} | null>(null);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const revisar = pontosParaRevisar(avisos);
-  const totalAjustes = revisar > 0 ? revisar : avisos.length;
   const undatedId = useId();
-  const linhasRegua = useMemo(() => linhasDaRegua(continuidade), [continuidade]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const currentWeekRef = useRef<HTMLElement | null>(null);
   const didInitialScrollRef = useRef(false);
@@ -279,22 +278,17 @@ export function PlanejamentoMobileView({
     onFiltroChange?.({redes: [], formato: null});
   };
 
+  const navigate = useNavigate();
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedDayKey(null);
+  }, [month, vista]);
+
   const abrirSaude = (aba: AbaSaudeDrawer) => {
     setAbaSaude(aba);
     setSaudeDrawerAberto(true);
   };
-
-  const opcoesMenu: MoreMenuItem[] = [
-    {id: 'editorial', label: 'Editorial', onClick: onEditorial},
-    {
-      id: 'ajustes',
-      label: totalAjustes > 0 ? `Ajustes (${totalAjustes})` : 'Ajustes',
-      onClick: () => abrirSaude('ajustes'),
-    },
-    ...(linhasRegua.length > 0
-      ? [{id: 'ritmo', label: `Ritmo (${linhasRegua.length})`, onClick: () => abrirSaude('ritmo')}]
-      : []),
-  ];
 
   useEffect(() => {
     const abrirRitmo = () => {
@@ -367,11 +361,59 @@ export function PlanejamentoMobileView({
     currentWeekRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
   }, [month, vista, weeks]);
 
+  const visibleWeekDays = useMemo(() => {
+    if (!selectedDayKey) return weekDays;
+    return weekDays.filter(day => dateKey(day) === selectedDayKey);
+  }, [selectedDayKey, weekDays]);
+
   return (
-    <div ref={containerRef} className="mx-auto w-full min-w-0 max-w-2xl pb-20 stack-md">
-      <div className="stack-sm">
-        {/* Faixa 1 fixa no topo: Período (reusando CalendarPeriodNav) + filtro + opções */}
-        <div className="sticky top-0 z-20 -mx-1 flex items-center justify-between gap-1.5 bg-[var(--bg-primary)]/95 px-1 py-1.5 backdrop-blur-sm">
+    <div ref={containerRef} className="mobile-shell-scroll--header mx-auto w-full min-w-0 max-w-2xl px-4 pb-20 stack-md">
+      <MobileHeaderIOS
+        title="Planejamento"
+        mode="back"
+        titleVariant="compact-center"
+        leftActionLabel="Voltar para o menu"
+        onLeftAction={() => navigate('/menu')}
+        rightActions={
+          <div className="flex items-center justify-end">
+            {hasAnyFilterOption ? (
+              <button
+                type="button"
+                onClick={() => setFilterSheetOpen(true)}
+                aria-label={activeFilterCount > 0 ? `Filtros (${activeFilterCount} ativos)` : 'Filtros'}
+                aria-pressed={activeFilterCount > 0}
+                className={cn(MOBILE_HEADER_ACTION_CLASS, 'relative')}
+              >
+                <SlidersHorizontal className="h-5 w-5" aria-hidden />
+                {activeFilterCount > 0 ? (
+                  <span
+                    className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--brand-accent)]"
+                    aria-hidden
+                  />
+                ) : null}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => abrirSaude('ajustes')}
+              aria-label={revisar > 0 ? `Ajustes e ritmo: ${revisar} ajustes` : 'Ajustes e ritmo'}
+              className={cn(MOBILE_HEADER_ACTION_CLASS, 'relative')}
+            >
+              <Activity className="h-5 w-5" aria-hidden />
+              {revisar > 0 ? (
+                <span
+                  className="absolute right-2 top-2 h-2 w-2 rounded-full border border-[var(--bg-primary)] bg-[var(--accent-orange)]"
+                  aria-hidden
+                />
+              ) : null}
+            </button>
+          </div>
+        }
+      />
+
+      <div className="border-b border-[var(--border-color)] pb-2 stack-sm">
+        {/* Período + alternador Mês/Semana lado a lado */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CalendarPeriodNav
             anchorDate={month}
             onAnchorDateChange={onMonthChange}
@@ -389,59 +431,79 @@ export function PlanejamentoMobileView({
             className="min-w-0 flex-1 flex-nowrap gap-1"
           />
 
-          <div className="flex shrink-0 items-center gap-1">
-            {hasAnyFilterOption ? (
-              <button
-                type="button"
-                onClick={() => setFilterSheetOpen(true)}
-                aria-label={activeFilterCount > 0 ? `Filtros (${activeFilterCount} ativos)` : 'Abrir filtros'}
-                aria-pressed={activeFilterCount > 0}
-                className={cn(
-                  'relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-[var(--radius-input)] border px-2.5 transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-                  activeFilterCount > 0
-                    ? 'border-[var(--text-primary)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
-                )}
-              >
-                <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden />
-                {activeFilterCount > 0 ? (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--text-primary)] px-1 t-label tabular-nums text-[var(--bg-primary)]">
-                    {activeFilterCount}
-                  </span>
-                ) : null}
-              </button>
-            ) : null}
-
-            <MoreMenu
-              align="right"
-              label="Opções do planejamento"
-              items={opcoesMenu}
-              trigger={
-                <span className="relative inline-flex items-center justify-center">
-                  <MoreHorizontal className="h-4 w-4" aria-hidden />
-                  {revisar > 0 ? (
-                    <span
-                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[var(--accent-orange)]"
-                      aria-hidden
-                    />
-                  ) : null}
-                </span>
-              }
-            />
-          </div>
+          <SegmentTabs<VistaPlanejamento>
+            ariaLabel="Vista"
+            value={vista}
+            onChange={mode => onVistaChange(mode)}
+            options={[
+              {id: 'mes', label: 'Mês'},
+              {id: 'semana', label: 'Semana'},
+            ]}
+          />
         </div>
 
-        {/* Faixa 2: Vista full-width estilo iOS */}
-        <SegmentTabs<VistaPlanejamento>
-          ariaLabel="Vista"
-          value={vista}
-          onChange={mode => onVistaChange(mode)}
-          fullWidth
-          options={[
-            {id: 'mes', label: 'Mês'},
-            {id: 'semana', label: 'Semana'},
-          ]}
-        />
+        {/* Weekstrip selecionável na visão semanal */}
+        {vista === 'semana' ? (
+          <>
+            <div className="grid grid-cols-7 gap-1" role="group" aria-label="Dias da semana">
+              {weekDays.map(day => {
+                const key = dateKey(day);
+                const count = byDate.get(key)?.length ?? 0;
+                const isSelected = selectedDayKey === key;
+                const isToday = key === todayKey;
+                const weekdayShort = format(day, 'EEE', {locale: ptBR}).replace('.', '');
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedDayKey(prev => (prev === key ? null : key))}
+                    className={cn(
+                      'flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-input)] border transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                      isSelected
+                        ? 'border-[var(--brand-accent)] bg-[var(--brand-accent-soft)] text-[var(--brand-accent-text)]'
+                        : isToday
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                          : 'border-transparent bg-transparent text-[var(--text-secondary)]',
+                    )}
+                  >
+                    <span className="t-meta capitalize text-inherit">{weekdayShort}</span>
+                    <span className="t-body-strong tabular-nums text-inherit">{format(day, 'd')}</span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        count > 0 ? 'bg-[var(--brand-accent)]' : 'bg-transparent',
+                      )}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex min-h-9 items-center justify-between gap-2">
+              <Text variant="meta">
+                Semana · {itemsLabel(totalResultadosPeriodo)}
+              </Text>
+              {selectedDayKey ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayKey(null)}
+                  className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                >
+                  Ver todos
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onEditorial}
+                  className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                >
+                  Editorial ›
+                </button>
+              )}
+            </div>
+          </>
+        ) : null}
 
         {activeFilterCount > 0 ? (
           <div className="mobile-h-scroll scrollbar-none flex items-center gap-1.5 overflow-x-auto">
@@ -494,7 +556,7 @@ export function PlanejamentoMobileView({
 
       {vista === 'semana' ? (
         <DayList
-          days={weekDays}
+          days={visibleWeekDays}
           month={month}
           todayKey={todayKey}
           byDate={byDate}

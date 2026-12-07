@@ -57,7 +57,7 @@ export function AppShell() {
       ? location.pathname.split('/')[2]
       : null;
 
-    return resolveMobileRouteMeta(location.pathname, {
+    const base = resolveMobileRouteMeta(location.pathname, {
       contentTitle: contentId
         ? state.contents.find(item => item.id === contentId)?.title
         : null,
@@ -68,6 +68,18 @@ export function AppShell() {
         ? state.recordingBlocks.find(block => block.id === recordingId)?.name
         : null,
     }, location.search);
+    if (location.pathname === '/hoje' && !base.subtitle) {
+      const formatted = new Intl.DateTimeFormat('pt-BR', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      }).format(new Date());
+      return {
+        ...base,
+        subtitle: formatted.charAt(0).toUpperCase() + formatted.slice(1),
+      };
+    }
+    return base;
   }, [location.pathname, location.search, state.bibliotecaItems, state.contents, state.recordingBlocks]);
 
   const handleOpenCreateMenu = useCallback(() => {

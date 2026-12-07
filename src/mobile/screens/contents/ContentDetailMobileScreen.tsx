@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, ChevronLeft, MoreHorizontal, Settings2, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { BottomSheetModal } from '../../../components/feedback/modals/BottomSheetModal';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
@@ -327,9 +327,12 @@ export function ContentDetailMobileScreen({
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
-            <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col items-center justify-center text-center">
+              <Text variant="pageTitle" as="h1" truncate className="w-full tracking-tight text-[var(--text-primary)]">
+                {isIdea ? 'Ideia' : 'Editor'}
+              </Text>
               {saveHint ? (
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex max-w-full items-center justify-center gap-1.5">
                   <span
                     className={
                       saveState === 'error'
@@ -340,12 +343,16 @@ export function ContentDetailMobileScreen({
                     }
                     aria-hidden
                   />
-                  <Text variant="meta" truncate>
+                  <Text
+                    variant="meta"
+                    truncate
+                    className={saveState === 'saved' ? 'text-[var(--success)]' : undefined}
+                  >
                     {saveHint}
                   </Text>
                 </div>
               ) : (
-                <Text variant="meta" truncate>
+                <Text variant="meta" truncate className="w-full">
                   {stageLabel}
                 </Text>
               )}
@@ -356,7 +363,7 @@ export function ContentDetailMobileScreen({
                 aria-label="Fechar o teclado"
                 onPointerDown={event => activateWhileEditing(event, dismissKeyboard)}
                 className={cn(
-                  'relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
+                  'relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-input)]',
                   'border border-[var(--brand-accent-strong)] bg-[var(--brand-accent-strong)] text-[var(--brand-on-accent)]',
                   'touch-manipulation active:scale-95',
                   'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring-brand)]',
@@ -367,15 +374,15 @@ export function ContentDetailMobileScreen({
             ) : (
               <button
                 type="button"
-                aria-label="Abrir detalhes"
+                aria-label="Detalhes editoriais"
                 onPointerDown={event => activateWhileEditing(event, openDetailsSheet)}
                 className={cn(
-                  'relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
-                  'text-[var(--text-secondary)] touch-manipulation active:scale-95',
+                  'relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-input)]',
+                  'text-[var(--text-primary)] touch-manipulation active:scale-95 active:bg-[var(--bg-hover)]',
                   'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                 )}
               >
-                <MoreHorizontal className="h-5 w-5" />
+                <SlidersHorizontal className="h-5 w-5" />
               </button>
             )}
           </div>

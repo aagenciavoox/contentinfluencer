@@ -41,13 +41,14 @@ function MobileBottomNavItem({
         isActive ? 'text-[var(--brand-accent-text)]' : 'text-[var(--text-tertiary)]',
       )}
     >
-      {isActive ? (
-        <span
-          aria-hidden
-          className="absolute left-1/2 top-0 h-0.5 w-6 -translate-x-1/2 rounded-full bg-[var(--brand-accent)]"
-        />
-      ) : null}
-      <Icon className={cn('h-6 w-6 shrink-0', isActive ? 'stroke-[2.25]' : 'stroke-[1.75]')} aria-hidden />
+      <span
+        className={cn(
+          'inline-flex items-center justify-center rounded-[var(--radius-input)] px-3 py-1 transition-colors duration-200 motion-reduce:transition-none',
+          isActive && 'bg-[var(--brand-accent-soft)]',
+        )}
+      >
+        <Icon className={cn('h-5 w-5 shrink-0', isActive ? 'stroke-[2.1]' : 'stroke-[1.75]')} aria-hidden />
+      </span>
       <Text variant="label" as="span" truncate className="max-w-full text-inherit">
         {label}
       </Text>

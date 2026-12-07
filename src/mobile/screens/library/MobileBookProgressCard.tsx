@@ -485,7 +485,7 @@ export function MobileBookProgressCard({
                 max={modoEntrada === 'percentual' ? 100 : (totalEfetivo ?? undefined)}
                 value={valorInput}
                 onChange={e => setValorInput(e.target.value)}
-                className="w-full min-w-0 border-0 bg-transparent t-page-title leading-none tabular-nums text-[var(--text-primary)] outline-none"
+                className="w-full min-w-0 border-0 bg-transparent t-section-title leading-none tabular-nums text-[var(--text-primary)] outline-none"
                 placeholder={modoEntrada === 'percentual' ? '0' : '0'}
               />
               <span className="shrink-0 whitespace-nowrap t-secondary text-[var(--text-secondary)]">

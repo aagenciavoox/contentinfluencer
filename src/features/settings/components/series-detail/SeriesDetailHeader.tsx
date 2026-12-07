@@ -1,8 +1,9 @@
-import { BookmarkPlus, Calendar, ListPlus, Plus } from 'lucide-react';
+import { BookmarkPlus, Calendar, ChevronDown, ListPlus, Plus } from 'lucide-react';
 import { statusDaSerie } from '../../lib/statusSerie';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
 import { MoreMenu, type MoreMenuItem } from '../../../../components/ui/MoreMenu';
+import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import { DesktopPageHeader } from '../../../../layouts/page/DesktopPageHeader';
 import { PAGE_SECTION } from '../../../../layouts/navigation/navConfig';
@@ -80,65 +81,83 @@ export function SeriesDetailHeader({
 
   if (celular) {
     return (
-      <div className="w-full stack-lg">
-        <div className="flex flex-col gap-4">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
+      <div className="w-full stack-md">
+        <Surface variant="outlined" padding="md" className="stack-sm">
+          <div className="flex min-w-0 items-center gap-3">
             {capa ? (
-              <img src={capa} alt="" className="h-16 w-16 shrink-0 rounded-[var(--radius-card)] object-cover" />
+              <img src={capa} alt="" className="h-12 w-12 shrink-0 rounded-[var(--radius-input)] object-cover" />
             ) : (
               <div
-                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-card)]"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--radius-input)]"
                 style={{ backgroundColor: `${serie.cor || '#e11d48'}18`, color: serie.cor || '#e11d48' }}
                 aria-hidden="true"
               >
                 <Text variant="sectionTitle" as="span">{iniciais}</Text>
               </div>
             )}
-            <div className="min-w-0 flex-1 stack-sm">
+            <div className="min-w-0 flex-1 stack-xs">
               {depoisDaVolta ? (
-                <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                <Text variant="meta" as="p" truncate className="text-[var(--text-secondary)]">
                   {depoisDaVolta}
                 </Text>
               ) : null}
-              <div className="flex flex-wrap items-center gap-2">
-                <Text variant="pageTitle" as="h1" className="text-[var(--text-primary)]">{titulo}</Text>
+              <Text variant="sectionTitle" as="h1" className="text-[var(--text-primary)] leading-tight">
+                {titulo}
+              </Text>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {tipo !== 'serie' ? <Badge variant="neutral">{TIPO_AGRUPAMENTO_LABEL[tipo]}</Badge> : null}
                 <Badge variant={selo.variant}>{selo.rotulo}</Badge>
               </div>
-              {descricao ? (
-                <Text variant="secondary" as="p" className="max-w-3xl">{descricao}</Text>
-              ) : null}
-              <span className="flex items-center gap-2 text-[var(--text-secondary)]">
-                <Calendar className="h-4 w-4 shrink-0" aria-hidden />
-                <Text variant="secondary" as="span">{cadencia}</Text>
-              </span>
             </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <AppButton
-              variant="primary"
-              onClick={adicionar ? adicionar.onEpisodio : onCreate}
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              Novo episódio
-            </AppButton>
             <MoreMenu items={menuMobile} label={`Mais ações de ${titulo}`} />
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-baseline gap-3 border-t border-[var(--border-color)] pt-[var(--space-md)]">
-          <Text variant="sectionTitle" as="h2">Episódios</Text>
-          <Text variant="sectionTitle" as="span" className="tabular-nums">{totais.total}</Text>
-          <span className="hidden h-5 self-center border-l border-[var(--border-color)] sm:block" aria-hidden />
-          <Text variant="secondary" as="p">
-            {[
-              contagem(totais.ideias, 'ideia', 'ideias'),
-              contagem(totais.roteiros, 'roteiro', 'roteiros'),
-              contagem(totais.producao, 'em produção', 'em produção'),
-              contagem(totais.postados, 'postado', 'postados'),
-            ].join(' · ')}
-          </Text>
+          {descricao ? (
+            <details className="group border-t border-[var(--border-color)] pt-1">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 t-label text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+                <span>Sobre a série</span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform group-open:rotate-180" aria-hidden />
+              </summary>
+              <Text variant="secondary" as="p" className="pb-2">
+                {descricao}
+              </Text>
+            </details>
+          ) : null}
+
+          <span className="flex items-center gap-2 text-[var(--text-secondary)]">
+            <Calendar className="h-4 w-4 shrink-0" aria-hidden />
+            <Text variant="meta" as="span">{cadencia}</Text>
+          </span>
+
+          <AppButton
+            variant="primary"
+            fullWidth
+            onClick={adicionar ? adicionar.onEpisodio : onCreate}
+            leftIcon={<Plus className="h-4 w-4" />}
+          >
+            Novo episódio
+          </AppButton>
+        </Surface>
+
+        <div className="stack-xs">
+          <div className="flex items-baseline gap-2">
+            <Text variant="sectionTitle" as="h2">Episódios</Text>
+            <Text variant="meta" as="span" className="tabular-nums">· {totais.total}</Text>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={totais.ideias > 0 ? 'warning' : 'neutral'}>
+              {contagem(totais.ideias, 'ideia', 'ideias')}
+            </Badge>
+            <Badge variant="neutral">
+              {contagem(totais.roteiros, 'roteiro', 'roteiros')}
+            </Badge>
+            <Badge variant="neutral">
+              {contagem(totais.producao, 'em produção', 'em produção')}
+            </Badge>
+            <Badge variant={totais.postados > 0 ? 'success' : 'neutral'}>
+              {contagem(totais.postados, 'postado', 'postados')}
+            </Badge>
+          </div>
         </div>
       </div>
     );

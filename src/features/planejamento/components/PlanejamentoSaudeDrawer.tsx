@@ -153,14 +153,19 @@ export function PlanejamentoSaudeDrawer({
           aria-labelledby={abaAtiva === 'ajustes' ? tabAjustesId : tabRitmoId}
         >
           {abaAtiva === 'ajustes' ? (
-            <AjustesGruposPainel
-              avisos={avisos}
-              avisoAtivoId={avisoAtivoId}
-              onLocalizar={localizarEFechar}
-              onFoiDeProposito={onFoiDeProposito}
-              onQueroFazerAMais={onQueroFazerAMais}
-              onLimparDestaque={onLimparDestaque}
-            />
+            <div className="stack-sm">
+              <Text variant="meta" as="p">
+                Meta do período · cada indicador é independente.
+              </Text>
+              <AjustesGruposPainel
+                avisos={avisos}
+                avisoAtivoId={avisoAtivoId}
+                onLocalizar={localizarEFechar}
+                onFoiDeProposito={onFoiDeProposito}
+                onQueroFazerAMais={onQueroFazerAMais}
+                onLimparDestaque={onLimparDestaque}
+              />
+            </div>
           ) : temRitmo ? (
             <ReguaDeFrequenciaPainel continuidade={continuidade} />
           ) : (
@@ -173,11 +178,11 @@ export function PlanejamentoSaudeDrawer({
         </div>
       </OverlayBody>
 
-      <OverlayFooter className="justify-between bg-[var(--bg-primary)] pb-safe">
-        <AppButton variant="secondary" size="sm" onClick={abrirAnaliseCompleta}>
+      <OverlayFooter className="grid grid-cols-2 gap-2 bg-[var(--bg-primary)] pb-safe">
+        <AppButton variant="primary" fullWidth onClick={abrirAnaliseCompleta}>
           Ver análise completa
         </AppButton>
-        <AppButton variant="ghost" size="sm" onClick={onClose}>
+        <AppButton variant="secondary" fullWidth onClick={onClose}>
           Fechar
         </AppButton>
       </OverlayFooter>
