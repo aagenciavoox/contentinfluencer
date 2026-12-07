@@ -45,7 +45,7 @@ function badgeDoEstado(estado: NonNullable<ReturnType<typeof calcularMetaLeitura
   if (estado === 'agendado') return { label: 'Agendado', variant: 'neutral' as const };
   if (estado === 'adiantado') return { label: 'Adiantado', variant: 'success' as const };
   if (estado === 'no_prazo') return { label: 'No ritmo', variant: 'neutral' as const };
-  if (estado === 'atrasado') return { label: 'Ritmo ajustado', variant: 'warning' as const };
+  if (estado === 'ritmo_ajustado') return { label: 'Ritmo ajustado', variant: 'warning' as const };
   if (estado === 'vencido') return { label: 'Prazo vencido', variant: 'warning' as const };
   return null;
 }
@@ -485,7 +485,8 @@ export function MobileBookProgressCard({
                 max={modoEntrada === 'percentual' ? 100 : (totalEfetivo ?? undefined)}
                 value={valorInput}
                 onChange={e => setValorInput(e.target.value)}
-                className="w-full min-w-0 border-0 bg-transparent t-section-title leading-none tabular-nums text-[var(--text-primary)] outline-none"
+                className="w-full min-w-0 border-0 bg-transparent text-[length:var(--font-size-section-title-mobile)] leading-none tabular-nums text-[var(--text-primary)] outline-none"
+                style={{ fontWeight: 600 }}
                 placeholder={modoEntrada === 'percentual' ? '0' : '0'}
               />
               <span className="shrink-0 whitespace-nowrap t-secondary text-[var(--text-secondary)]">

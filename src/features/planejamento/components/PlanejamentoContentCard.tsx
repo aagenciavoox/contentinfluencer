@@ -128,8 +128,8 @@ export function PlanejamentoContentCard({
   const contasRealizadas = contas ? contas.filter(conta => conta.situacao === 'realizada').length : 0;
   const contasVencidas = contas ? contas.filter(conta => conta.situacao === 'vencida').length : 0;
   const publicadoParcial = posted && totalContas > 1 && contasRealizadas > 0 && contasRealizadas < totalContas;
-  const atrasado = !posted && contasVencidas > 0;
-  const programado = !posted && !atrasado && (publicacao.estado === 'programado' || Boolean(contas?.some(conta => conta.programado)));
+  const vencido = !posted && contasVencidas > 0;
+  const programado = !posted && !vencido && (publicacao.estado === 'programado' || Boolean(contas?.some(conta => conta.programado)));
   const urlPublicacao = posted
     ? content?.plataformas
         ?.map(plataforma => plataforma.postUrl?.trim())
@@ -231,14 +231,14 @@ export function PlanejamentoContentCard({
   const rotuloPilarOuSerie = posted
     ? [nomePilar, nomeSerie].filter(Boolean).join(' · ')
     : nomeSerie || nomePilar || null;
-  const temSeloContexto = Boolean(episodio || pausada || atrasado || programado || posted);
+  const temSeloContexto = Boolean(episodio || pausada || vencido || programado || posted);
   const ariaLabel = [
     `Roteiro: ${publicacao.titulo}`,
     nomePilar ? `Pilar: ${nomePilar}` : null,
     `Etapa: ${
       publicadoParcial
         ? `${contasRealizadas} de ${totalContas} publicado`
-        : atrasado
+        : vencido
           ? 'Pode ser retomado'
           : programado
             ? 'Programado'
@@ -320,8 +320,8 @@ export function PlanejamentoContentCard({
         'planner-card group relative flex flex-col justify-between p-2.5 text-left cursor-pointer select-none',
         posted
           ? 'planner-card--publicado'
-          : atrasado
-            ? 'planner-card--atrasado'
+          : vencido
+            ? 'planner-card--vencido'
             : cor && 'planner-card--pilar',
         draggable && !aviso && 'cursor-grab active:cursor-grabbing',
         selected && 'planner-card--selected',
@@ -392,7 +392,7 @@ export function PlanejamentoContentCard({
                 Pausa
               </Badge>
             ) : null}
-            {atrasado ? (
+            {vencido ? (
               <Badge variant="warning" className="inline-flex items-center gap-1 px-1.5 py-0">
                 <AlertCircle className="h-2.5 w-2.5 shrink-0" aria-hidden />
                 Atraso

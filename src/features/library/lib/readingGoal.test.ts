@@ -52,9 +52,9 @@ test('suporta acompanhamento em % mesmo sem totalPaginas', () => {
   );
 });
 
-test('recalcula nova meta diária quando atrasado e quando adiantado', () => {
+test('recalcula nova meta diária quando precisa ajustar o ritmo e quando adiantado', () => {
   // 300 páginas em 10 dias (01/12 a 10/12) -> meta original 30 págs/dia
-  const atrasado = calcularMetaLeitura({
+  const ajustado = calcularMetaLeitura({
     progresso: normalizarProgressoLivro({ status: 'Lendo', paginasLidas: 90, totalPaginas: 300 }),
     dataInicioMeta: '2026-12-01',
     dataFimMeta: '2026-12-10',
@@ -62,14 +62,14 @@ test('recalcula nova meta diária quando atrasado e quando adiantado', () => {
     lidoHoje: 0,
     hoje: '2026-12-05', // 6 dias restantes (05..10)
   });
-  assert.ok(atrasado);
-  assert.equal(atrasado.estado, 'atrasado');
-  assert.equal(atrasado.diasTotais, 10);
-  assert.equal(atrasado.diasRestantes, 6);
-  assert.equal(atrasado.faltam, 210);
-  assert.equal(atrasado.metaOriginalPorDia, 30);
-  assert.equal(atrasado.novaMetaPorDia, 35);
-  assert.equal(atrasado.deltaMetaPorDia, 5);
+  assert.ok(ajustado);
+  assert.equal(ajustado.estado, 'ritmo_ajustado');
+  assert.equal(ajustado.diasTotais, 10);
+  assert.equal(ajustado.diasRestantes, 6);
+  assert.equal(ajustado.faltam, 210);
+  assert.equal(ajustado.metaOriginalPorDia, 30);
+  assert.equal(ajustado.novaMetaPorDia, 35);
+  assert.equal(ajustado.deltaMetaPorDia, 5);
 
   const adiantado = calcularMetaLeitura({
     progresso: normalizarProgressoLivro({ status: 'Lendo', paginasLidas: 180, totalPaginas: 300 }),

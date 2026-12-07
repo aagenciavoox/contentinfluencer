@@ -32,7 +32,7 @@ export function BrandGuidePanel() {
   const itens = useMemo(() => lerItensDoGuia(state.preferences, nomesDasSeries), [state.preferences, nomesDasSeries]);
   const fichas = itens.filter(item => item.tipo === 'ficha');
   const pronto = isDomainReady('bootstrap') && isDomainReady('production');
-  const falhou = domainStatus.bootstrap === 'error' || domainStatus.production === 'error';
+  const comErro = domainStatus.bootstrap === 'error' || domainStatus.production === 'error';
 
   const editar = (item: ItemDoGuia) => setDialogo({ modo: 'editar', item });
   const criar = (tipo: TipoDeItemDoGuia) => setDialogo({ modo: 'criar', item: criarItemDoGuia(generateUUID(), tipo) });
@@ -67,7 +67,7 @@ export function BrandGuidePanel() {
   return (
     <section aria-label="Guia de Marca" className="stack-xl">
       <QueryViewState
-        status={pronto ? 'ready' : falhou ? 'error' : 'loading'}
+        status={pronto ? 'ready' : comErro ? 'error' : 'loading'}
         emptyTitle="Guia de Marca"
         emptyDescription="Cadastre as referências que você usa nos seus conteúdos."
         errorMessage="Não foi possível carregar o guia de marca."

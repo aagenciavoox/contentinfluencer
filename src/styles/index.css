@@ -3136,7 +3136,7 @@ html.mobile-app-shell .segment-tabs--full .segment-tabs-item-active {
   background: color-mix(in srgb, var(--card-accent) 10%, var(--bg-elevated));
 }
 
-.planner-card--atrasado {
+.planner-card--vencido {
   --card-divider: color-mix(in srgb, var(--warning) 28%, var(--border-subtle));
   border-color: color-mix(in srgb, var(--warning) 48%, var(--border-subtle));
   background: color-mix(in srgb, var(--warning) 12%, var(--bg-elevated));
@@ -3151,7 +3151,7 @@ html.mobile-app-shell .segment-tabs--full .segment-tabs-item-active {
   border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border-subtle));
 }
 
-.planner-card--atrasado:hover {
+.planner-card--vencido:hover {
   border-color: color-mix(in srgb, var(--warning) 70%, var(--border-subtle));
 }
 

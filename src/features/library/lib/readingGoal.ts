@@ -19,7 +19,7 @@ export type EstadoMetaLeitura =
   | 'concluido'
   | 'no_prazo'
   | 'adiantado'
-  | 'atrasado'
+  | 'ritmo_ajustado'
   | 'vencido';
 
 export interface MetaLeituraCalculada {
@@ -317,7 +317,7 @@ export function calcularMetaLeitura(input: CalcularMetaLeituraInput): MetaLeitur
   } else if (deltaMetaPorDia < 0) {
     estado = 'adiantado';
   } else if (deltaMetaPorDia > 0) {
-    estado = 'atrasado';
+    estado = 'ritmo_ajustado';
   } else {
     estado = 'no_prazo';
   }

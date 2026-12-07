@@ -42,7 +42,7 @@ function badgeDoEstado(estado: NonNullable<ReturnType<typeof calcularMetaLeitura
   if (estado === 'agendado') return { label: 'Agendado', variant: 'neutral' as const };
   if (estado === 'adiantado') return { label: 'Adiantado', variant: 'success' as const };
   if (estado === 'no_prazo') return { label: 'No ritmo', variant: 'neutral' as const };
-  if (estado === 'atrasado') return { label: 'Ritmo ajustado', variant: 'warning' as const };
+  if (estado === 'ritmo_ajustado') return { label: 'Ritmo ajustado', variant: 'warning' as const };
   if (estado === 'vencido') return { label: 'Prazo vencido', variant: 'warning' as const };
   return null;
 }
