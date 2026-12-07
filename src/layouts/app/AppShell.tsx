@@ -141,7 +141,7 @@ export function AppShell() {
     if (scroller) scroller.scrollTop = 0;
   }, [isMobile, location.pathname]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isMobile) return;
 
     document.documentElement.classList.add('mobile-app-shell');
@@ -154,7 +154,7 @@ export function AppShell() {
   // Mesmas cores das meta tags theme-color de index.html.
   const resolvedTheme = useResolvedTheme(state.theme);
   useEffect(() => {
-    const color = resolvedTheme === 'dark' ? '#0C0C0C' : '#F6F5F3';
+    const color = resolvedTheme === 'dark' ? '#0F0F0E' : '#F6F5F3';
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach(meta => {
       meta.setAttribute('content', color);
     });
@@ -172,7 +172,7 @@ export function AppShell() {
     return (
       <MobileScrollLockProvider>
         <div
-          className="h-dvh overflow-hidden bg-[var(--bg-primary)]"
+          className="h-full overflow-hidden bg-[var(--bg-primary)]"
           data-mobile-header-hidden={isHidden && !routeMeta.hideHeader ? '' : undefined}
         >
         <CommandPalette

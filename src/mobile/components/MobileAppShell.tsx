@@ -79,7 +79,7 @@ export function MobileAppShell({
   }, []);
 
   return (
-    <div className={cn('relative flex h-dvh flex-col overflow-hidden bg-[var(--bg-primary)]', className)}>
+    <div className={cn('relative flex h-full flex-col overflow-hidden bg-[var(--bg-primary)]', className)}>
       {/* Sem o cabeçalho global, a faixa da área segura do topo fica coberta: o conteúdo que rola
           não passa por baixo do relógio. Sem área segura (barra de status opaca), mede 0. */}
       {hideHeader ? <div aria-hidden className="mobile-status-bar-backdrop" /> : header}
