@@ -120,4 +120,78 @@ assert.equal(withHistory.completed, 2);
 const byName = buildLibraryPeriodAnalysis([item('g', 'livro', 'Lido', { generoIds: ['Terror'] })], year, 'todos');
 assert.deepEqual(byName.genres.map(entry => entry.label), ['Terror']);
 
+// Autoria: aplicabilidade por formato, normalização, exclusão de apagados/sem autoria e recorte acervo vs. período.
+const authorshipItems: BibliotecaItem[] = [
+  item('a1', 'livro', 'Lido', {
+    dataFim: d(2026, 2),
+    ficha: { generoAutor: 'mulher', paisAutor: 'EUA', racaAutor: 'preto' },
+  }),
+  item('a2', 'manga', 'Lendo', {
+    ficha: { generoAutor: ' Feminino ', paisAutor: 'Estados Unidos', racaAutor: 'Preta' },
+  }),
+  item('a3', 'quadrinho', 'Lido', {
+    dataFim: d(2025, 6),
+    ficha: { generoAutor: 'homem' },
+  }),
+  item('a4', 'livro', 'Quero ler', {
+    ficha: {},
+  }),
+  item('a5-filme', 'filme', 'Assistido', {
+    dataFim: d(2026, 4),
+    ficha: { generoAutor: 'Mulher', paisAutor: 'Brasil', racaAutor: 'Branca' },
+  }),
+  item('a6-serie', 'série', 'Assistindo', {
+    ficha: { generoAutor: 'Homem' },
+  }),
+  item('a7-anime', 'anime', 'Assistido', {
+    dataFim: d(2026, 5),
+    ficha: { paisAutor: 'Japão' },
+  }),
+  item('a8-apagado', 'livro', 'Lido', {
+    dataFim: d(2026, 3),
+    deletedAt: d(2026, 4),
+    ficha: { generoAutor: 'Mulher', paisAutor: 'Brasil', racaAutor: 'Branca' },
+  }),
+];
+
+const authAll = buildLibraryPeriodAnalysis(authorshipItems, year, 'todos');
+assert.equal(authAll.authorship.applicable, true);
+assert.equal(authAll.authorship.collection.total, 4, 'só livro, mangá e quadrinho ativos entram');
+assert.equal(authAll.authorship.collection.filledAny, 3);
+assert.deepEqual(authAll.authorship.collection.fields, [
+  {
+    campo: 'generoAutor',
+    rotulo: 'Gênero',
+    filled: 3,
+    groups: [{ label: 'Mulher', count: 2 }, { label: 'Homem', count: 1 }],
+  },
+  {
+    campo: 'paisAutor',
+    rotulo: 'País',
+    filled: 2,
+    groups: [{ label: 'Estados Unidos', count: 2 }],
+  },
+  {
+    campo: 'racaAutor',
+    rotulo: 'Raça',
+    filled: 2,
+    groups: [{ label: 'Preta', count: 2 }],
+  },
+]);
+
+assert.equal(authAll.authorship.completedInPeriod.total, 1, 'no período de 2026, só a1 foi concluído');
+assert.equal(authAll.authorship.completedInPeriod.filledAny, 1);
+assert.deepEqual(authAll.authorship.completedInPeriod.fields, [
+  { campo: 'generoAutor', rotulo: 'Gênero', filled: 1, groups: [{ label: 'Mulher', count: 1 }] },
+  { campo: 'paisAutor', rotulo: 'País', filled: 1, groups: [{ label: 'Estados Unidos', count: 1 }] },
+  { campo: 'racaAutor', rotulo: 'Raça', filled: 1, groups: [{ label: 'Preta', count: 1 }] },
+]);
+
+assert.equal(buildLibraryPeriodAnalysis(authorshipItems, year, 'livro').authorship.applicable, true);
+assert.equal(buildLibraryPeriodAnalysis(authorshipItems, year, 'manga').authorship.applicable, true);
+assert.equal(buildLibraryPeriodAnalysis(authorshipItems, year, 'quadrinho').authorship.applicable, true);
+assert.equal(buildLibraryPeriodAnalysis(authorshipItems, year, 'filme').authorship.applicable, false);
+assert.equal(buildLibraryPeriodAnalysis(authorshipItems, year, 'série').authorship.applicable, false);
+assert.equal(buildLibraryPeriodAnalysis(authorshipItems, year, 'anime').authorship.applicable, false);
+
 console.log('libraryPeriodAnalysis tests passed');

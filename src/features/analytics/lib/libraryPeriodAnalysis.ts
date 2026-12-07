@@ -1,4 +1,12 @@
 import type { BibliotecaGenero, BibliotecaItem, BibliotecaItemMeta, BibliotecaUnidadeProgresso } from '../../../lib/database';
+import {
+  CAMPOS_AUTORIA,
+  contarAutoria,
+  rotuloAutoria,
+  temAutoria,
+  type CampoAutoria,
+  type ContagemAutoria,
+} from '../../library/lib/autoria.ts';
 import { periodKeyForDate, type LibraryPeriodGrouping } from './libraryPeriods.ts';
 
 /**
@@ -139,6 +147,23 @@ export interface LibraryFormatRow {
   minutes: number | null;
 }
 
+export interface LibraryAuthorshipField {
+  campo: CampoAutoria;
+  rotulo: string;
+  /** Quantas obras elegíveis têm este campo preenchido. */
+  filled: number;
+  /** Valores normalizados, do mais comum ao menos comum. */
+  groups: ContagemAutoria[];
+}
+
+export interface LibraryAuthorshipSummary {
+  /** Total de obras elegíveis (livro, mangá, quadrinho) no recorte. */
+  total: number;
+  /** Obras elegíveis com pelo menos um campo de autoria preenchido. */
+  filledAny: number;
+  fields: LibraryAuthorshipField[];
+}
+
 export interface LibraryPeriodAnalysis {
   inCollection: number;
   completed: number;
@@ -152,6 +177,32 @@ export interface LibraryPeriodAnalysis {
   topAnnotated: Array<{ id: string; title: string; tipo: BibliotecaItem['tipo']; notes: number }>;
   genres: Array<{ id: string; label: string; count: number }>;
   ratings: { count: number; average: number | null; distribution: Array<{ stars: number; count: number }> };
+  authorship: {
+    /** True quando o formato selecionado inclui tipos com autoria (todos, livro, manga, quadrinho). */
+    applicable: boolean;
+    /** Todas as obras elegíveis no acervo (respeitando o filtro de formato). */
+    collection: LibraryAuthorshipSummary;
+    /** Obras elegíveis concluídas no período selecionado (respeitando o filtro de formato). */
+    completedInPeriod: LibraryAuthorshipSummary;
+  };
+}
+
+function summarizeAuthorship(items: ReadonlyArray<BibliotecaItem>): LibraryAuthorshipSummary {
+  const eligible = items.filter(item => temAutoria(item.tipo));
+  const fichas = eligible.map(item => item.ficha);
+  const filledAny = fichas.filter(ficha =>
+    CAMPOS_AUTORIA.some(({ campo }) => rotuloAutoria(campo, ficha?.[campo]) !== null),
+  ).length;
+  const fields: LibraryAuthorshipField[] = CAMPOS_AUTORIA.map(({ campo, rotulo }) => {
+    const groups = contarAutoria(fichas, campo);
+    return {
+      campo,
+      rotulo,
+      filled: groups.reduce((sum, entry) => sum + entry.count, 0),
+      groups,
+    };
+  });
+  return { total: eligible.length, filledAny, fields };
 }
 
 export function buildLibraryPeriodAnalysis(
@@ -173,6 +224,7 @@ export function buildLibraryPeriodAnalysis(
   let notes = 0;
   const annotated: LibraryPeriodAnalysis['topAnnotated'] = [];
   const activeItems: LibraryPeriodAnalysis['activeItems'] = [];
+  const completedItems: BibliotecaItem[] = [];
   const genreCounts = new Map<string, number>();
   const ratingValues: number[] = [];
 
@@ -195,6 +247,7 @@ export function buildLibraryPeriodAnalysis(
     if (isCompleted) {
       completed += 1;
       row.completed += 1;
+      completedItems.push(item);
       if (history.length === 0) consumed = progress.current;
       if (typeof item.avaliacao === 'number' && item.avaliacao > 0) ratingValues.push(item.avaliacao);
     }
@@ -248,6 +301,11 @@ export function buildLibraryPeriodAnalysis(
       count: ratingValues.length,
       average: ratingValues.length ? ratingValues.reduce((sum, value) => sum + value, 0) / ratingValues.length : null,
       distribution,
+    },
+    authorship: {
+      applicable: format === 'todos' || temAutoria(format),
+      collection: summarizeAuthorship(items),
+      completedInPeriod: summarizeAuthorship(completedItems),
     },
   };
 }

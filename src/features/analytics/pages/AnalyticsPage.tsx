@@ -21,6 +21,7 @@ import {
 } from '../lib/libraryPeriodAnalysis';
 import {
   LibraryActiveCard,
+  LibraryAuthorshipCard,
   LibraryConsumptionTable,
   LibraryFormatChips,
   LibraryGenresCard,
@@ -109,6 +110,9 @@ export function AnalyticsPage() {
           <LibraryGenresCard analysis={analysis} loading={loading} />
           <LibraryRatingsCard analysis={analysis} loading={loading} onRate={() => navigate('/biblioteca?status=concluidos')} />
         </div>
+        {analysis.authorship.applicable ? (
+          <LibraryAuthorshipCard analysis={analysis} loading={loading} />
+        ) : null}
       </div>
     </PageLayout>
   );

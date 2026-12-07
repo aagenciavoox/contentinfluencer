@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { AppButton } from '../../../components/ui/AppButton';
 import { FilterChips } from '../../../components/ui/FilterChips';
+import { SegmentTabs } from '../../../components/ui/SegmentTabs';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
@@ -30,6 +31,7 @@ import {
   formatConsumption,
   formatInfo,
   formatProgress,
+  type LibraryAuthorshipField,
   type LibraryFormatFilter,
   type LibraryPeriodAnalysis,
 } from '../lib/libraryPeriodAnalysis';
@@ -439,6 +441,112 @@ export function LibraryRatingsCard({ analysis, loading, onRate }: { analysis: Li
               </li>
             ))}
           </ul>
+        </div>
+      )}
+    </Surface>
+  );
+}
+
+const AUTHORSHIP_LIMIT = 6;
+
+export function LibraryAuthorshipCard({ analysis, loading }: { analysis: LibraryPeriodAnalysis; loading: boolean }) {
+  const [scope, setScope] = useState<'acervo' | 'periodo'>('acervo');
+  const [expandedFields, setExpandedFields] = useState<Partial<Record<LibraryAuthorshipField['campo'], boolean>>>({});
+  const summary = scope === 'acervo' ? analysis.authorship.collection : analysis.authorship.completedInPeriod;
+  const subtitle = loading || summary.total === 0
+    ? undefined
+    : scope === 'acervo'
+      ? `${summary.filledAny.toLocaleString('pt-BR')} de ${plural(summary.total, 'obra', 'obras')} com autoria preenchida`
+      : `${summary.filledAny.toLocaleString('pt-BR')} de ${plural(summary.total, 'obra concluída', 'obras concluídas')} no período com autoria preenchida`;
+
+  return (
+    <Surface variant="outlined" padding="lg" className={CARD_CLASS}>
+      <CardHeader
+        title="Autoria"
+        subtitle={subtitle}
+        aside={(
+          <SegmentTabs<'acervo' | 'periodo'>
+            ariaLabel="Recorte da autoria"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { id: 'acervo', label: 'No acervo' },
+              { id: 'periodo', label: 'No período' },
+            ]}
+          />
+        )}
+      />
+      {loading ? (
+        <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-3" aria-busy="true">
+          {['a', 'b', 'c'].map(key => <Skeleton key={key} className="h-24 w-full" />)}
+        </div>
+      ) : summary.filledAny === 0 ? (
+        scope === 'periodo' && analysis.authorship.collection.filledAny > 0 ? (
+          <div className="mt-4 flex flex-col items-start gap-3">
+            <Text variant="meta">Nenhuma obra concluída neste período tem gênero, país ou raça da autoria preenchidos.</Text>
+            <AppButton variant="secondary" size="sm" onClick={() => setScope('acervo')}>
+              Ver autoria no acervo
+            </AppButton>
+          </div>
+        ) : (
+          <div className="mt-4 flex flex-col items-start gap-3">
+            <Text variant="meta">Preencha gênero, país ou raça do autor na ficha de livros, mangás ou quadrinhos para acompanhar a autoria aqui.</Text>
+            <AccentLink to="/biblioteca">Abrir acervo</AccentLink>
+          </div>
+        )
+      ) : (
+        <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-3">
+          {summary.fields.map(field => {
+            const expanded = Boolean(expandedFields[field.campo]);
+            const visibleGroups = expanded ? field.groups : field.groups.slice(0, AUTHORSHIP_LIMIT);
+            return (
+              <section
+                key={field.campo}
+                className="min-w-0 border-t border-[var(--border-subtle)] pt-4 first:border-t-0 first:pt-0 md:border-t-0 md:pt-0"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <Text variant="bodyStrong">{field.rotulo}</Text>
+                  <Text variant="meta" className="tabular-nums">
+                    {field.filled > 0 ? plural(field.filled, 'obra', 'obras') : 'Sem registros'}
+                  </Text>
+                </div>
+                {field.groups.length === 0 ? (
+                  <Text variant="meta" className="mt-3 block">Nenhum valor preenchido.</Text>
+                ) : (
+                  <>
+                    <ul className="mt-3 flex flex-col gap-3">
+                      {visibleGroups.map(group => {
+                        const percent = field.filled > 0 ? Math.round((group.count / field.filled) * 100) : 0;
+                        return (
+                          <li key={group.label}>
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="min-w-0 truncate t-body text-[var(--text-primary)]">{group.label}</span>
+                              <span className="shrink-0 t-meta tabular-nums text-[var(--text-secondary)]">
+                                {group.count.toLocaleString('pt-BR')} · {percent}%
+                              </span>
+                            </div>
+                            <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]" aria-hidden>
+                              <span className="block h-full rounded-full bg-[var(--brand-accent)]" style={{ width: `${percent}%` }} />
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {field.groups.length > AUTHORSHIP_LIMIT ? (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedFields(prev => ({ ...prev, [field.campo]: !expanded }))}
+                        aria-expanded={expanded}
+                        className="mt-3 inline-flex items-center pointer-coarse:min-h-11 t-body-strong text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                      >
+                        {expanded ? 'Mostrar menos' : `Mostrar todos (${field.groups.length})`}
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
     </Surface>
