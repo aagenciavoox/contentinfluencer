@@ -1,8 +1,6 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { Navigate, useLocation, useParams, type RouteObject } from 'react-router-dom';
 import { AppShell } from '../../layouts/app/AppShell';
-import { CampanhaPublicaPage } from '../../features/projects/pages/CampanhaPublicaPage';
-import { MenuMobileScreen } from '../../mobile/screens/menu/MenuMobileScreen';
 import { LoginRoute, RequireAuth } from './RequireAuth';
 import { ModuleRoute } from './ModuleRoute';
 import { RouteDataBoundary } from './RouteDataBoundary';
@@ -10,30 +8,32 @@ import { LegacyCreationRedirect } from '../../features/creation/components/Legac
 import { ChunkLoadError } from './ChunkLoadError';
 import { routeLoaders } from './routePrefetch';
 
-const Creation = lazy(() => routeLoaders.creation().then(module => ({ default: module.Creation })));
-const Legendas = lazy(() => routeLoaders.captions().then(module => ({ default: module.Legendas })));
-const Transcricao = lazy(() => routeLoaders.transcription().then(module => ({ default: module.Transcricao })));
-const ContentDetail = lazy(() => routeLoaders.contentDetail().then(module => ({ default: module.ContentDetail })));
-const EditorialCalendar = lazy(() => routeLoaders.calendar().then(module => ({ default: module.EditorialCalendar })));
-const Planejamento = lazy(() => routeLoaders.planejamento().then(module => ({ default: module.Planejamento })));
-const Editorial = lazy(() => routeLoaders.editorial().then(module => ({ default: module.Editorial })));
-const Biblioteca = lazy(() => routeLoaders.library().then(module => ({ default: module.Biblioteca })));
-const Analise = lazy(() => routeLoaders.libraryAnalysis().then(module => ({ default: module.Analise })));
+const CampanhaPublicaPage = lazy(() => import('../../features/projects/pages/CampanhaPublicaPage').then(module => ({ default: module.CampanhaPublicaPage })));
+const MenuMobileScreen = lazy(() => import('../../mobile/screens/menu/MenuMobileScreen').then(module => ({ default: module.MenuMobileScreen })));
+const Creation = lazy(() => routeLoaders.creation().then(module => ({ default: module.CreationHubPage })));
+const Legendas = lazy(() => routeLoaders.captions().then(module => ({ default: module.CaptionsPage })));
+const Transcricao = lazy(() => routeLoaders.transcription().then(module => ({ default: module.TranscriptionPage })));
+const ContentDetail = lazy(() => routeLoaders.contentDetail().then(module => ({ default: module.ContentDetailPage })));
+const EditorialCalendar = lazy(() => routeLoaders.calendar().then(module => ({ default: module.EditorialCalendarPage })));
+const Planejamento = lazy(() => routeLoaders.planejamento().then(module => ({ default: module.PlanejamentoPage })));
+const Editorial = lazy(() => routeLoaders.editorial().then(module => ({ default: module.EditorialPage })));
+const Biblioteca = lazy(() => routeLoaders.library().then(module => ({ default: module.LibraryPage })));
+const Analise = lazy(() => routeLoaders.libraryAnalysis().then(module => ({ default: module.AnalyticsPage })));
 const LibraryAnnotations = lazy(() => routeLoaders.libraryAnnotations().then(module => ({ default: module.LibraryAnnotationsPage })));
-const BookDetail = lazy(() => routeLoaders.bookDetail().then(module => ({ default: module.BookDetail })));
-const Settings = lazy(() => routeLoaders.settings().then(module => ({ default: module.Settings })));
-const PerfilSettings = lazy(() => routeLoaders.profile().then(module => ({ default: module.PerfilSettings })));
-const PilarEditar = lazy(() => routeLoaders.pillarEdit().then(module => ({ default: module.PilarEditar })));
-const SeriesSettings = lazy(() => routeLoaders.series().then(module => ({ default: module.SeriesSettings })));
-const SeriesEditar = lazy(() => routeLoaders.seriesEdit().then(module => ({ default: module.SeriesEditar })));
-const SeriesRoteiros = lazy(() => routeLoaders.seriesScripts().then(module => ({ default: module.SeriesRoteiros })));
-const Clube = lazy(() => routeLoaders.clube().then(module => ({ default: module.Clube })));
-const Analises = lazy(() => routeLoaders.analises().then(module => ({ default: module.Analises })));
-const Projetos = lazy(() => routeLoaders.projects().then(module => ({ default: module.Projetos })));
-const ProjetoDetalhe = lazy(() => routeLoaders.projectDetail().then(module => ({ default: module.ProjetoDetalhe })));
-const Gravacao = lazy(() => routeLoaders.recording().then(module => ({ default: module.Gravacao })));
-const GravacaoBloco = lazy(() => routeLoaders.recordingBlock().then(module => ({ default: module.GravacaoBloco })));
-const Dashboard = lazy(() => routeLoaders.dashboard().then(module => ({ default: module.Dashboard })));
+const BookDetail = lazy(() => routeLoaders.bookDetail().then(module => ({ default: module.BookDetailPage })));
+const Settings = lazy(() => routeLoaders.settings().then(module => ({ default: module.SettingsPage })));
+const PerfilSettings = lazy(() => routeLoaders.profile().then(module => ({ default: module.ProfileSettingsPage })));
+const PilarEditar = lazy(() => routeLoaders.pillarEdit().then(module => ({ default: module.PillarEditPage })));
+const SeriesSettings = lazy(() => routeLoaders.series().then(module => ({ default: module.SeriesSettingsPage })));
+const SeriesEditar = lazy(() => routeLoaders.seriesEdit().then(module => ({ default: module.SeriesEditPage })));
+const SeriesRoteiros = lazy(() => routeLoaders.seriesScripts().then(module => ({ default: module.SeriesScriptsPage })));
+const Clube = lazy(() => routeLoaders.clube().then(module => ({ default: module.ClubePage })));
+const Analises = lazy(() => routeLoaders.analises().then(module => ({ default: module.AnalisesPage })));
+const Projetos = lazy(() => routeLoaders.projects().then(module => ({ default: module.ProjectsPage })));
+const ProjetoDetalhe = lazy(() => routeLoaders.projectDetail().then(module => ({ default: module.ProjectDetailPage })));
+const Gravacao = lazy(() => routeLoaders.recording().then(module => ({ default: module.RecordingPage })));
+const GravacaoBloco = lazy(() => routeLoaders.recordingBlock().then(module => ({ default: module.RecordingBlockPage })));
+const Dashboard = lazy(() => routeLoaders.dashboard().then(module => ({ default: module.DashboardPage })));
 
 function LegacyPillarEditRedirect() {
   const { pilarId } = useParams<{ pilarId: string }>();
@@ -62,7 +62,11 @@ export function buildAppRoutes(): RouteObject[] {
   return [
     {
       path: '/share/:token',
-      element: <CampanhaPublicaPage />,
+      element: (
+        <Suspense fallback={null}>
+          <CampanhaPublicaPage />
+        </Suspense>
+      ),
     },
     {
       path: '/login',

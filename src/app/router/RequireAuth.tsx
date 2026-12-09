@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { NavigationBlockerProvider } from '../../lib/navigation/NavigationBlockerContext';
-import { Login } from '../../pages/Login';
+import { LoginPage } from '../../features/auth/pages/LoginPage';
 
 export function RequireAuth() {
   const { user } = useAuth();
@@ -34,5 +34,5 @@ export function LoginRoute() {
     return <Navigate to={destinoInterno(from)} replace />;
   }
 
-  return <Login />;
+  return <LoginPage />;
 }

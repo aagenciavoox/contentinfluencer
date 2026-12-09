@@ -3,30 +3,30 @@ import {getRouteDataDomains} from './routeDataDomains';
 
 type RouteLoader = () => Promise<unknown>;
 
-const loadDashboard = () => importPage(() => import('../../pages/Dashboard'));
-const loadCreation = () => importPage(() => import('../../pages/Creation'));
-const loadCaptions = () => importPage(() => import('../../pages/Legendas'));
-const loadTranscription = () => importPage(() => import('../../pages/Transcricao'));
-const loadContentDetail = () => importPage(() => import('../../pages/ContentDetail'));
-const loadCalendar = () => importPage(() => import('../../pages/EditorialCalendar'));
-const loadPlanejamento = () => importPage(() => import('../../pages/Planejamento'));
-const loadEditorial = () => importPage(() => import('../../pages/Editorial'));
-const loadLibrary = () => importPage(() => import('../../pages/Biblioteca'));
-const loadLibraryAnalysis = () => importPage(() => import('../../pages/Analise'));
+const loadDashboard = () => importPage(() => import('../../features/dashboard/pages/DashboardPage'));
+const loadCreation = () => importPage(() => import('../../features/creation/pages/CreationHubPage'));
+const loadCaptions = () => importPage(() => import('../../features/captions/pages/CaptionsPage'));
+const loadTranscription = () => importPage(() => import('../../features/transcription/pages/TranscriptionPage'));
+const loadContentDetail = () => importPage(() => import('../../features/contents/pages/ContentDetailPage'));
+const loadCalendar = () => importPage(() => import('../../features/editorial-calendar/pages/EditorialCalendarPage'));
+const loadPlanejamento = () => importPage(() => import('../../features/planejamento/pages/PlanejamentoPage'));
+const loadEditorial = () => importPage(() => import('../../features/editorial/pages/EditorialPage'));
+const loadLibrary = () => importPage(() => import('../../features/library/pages/LibraryPage'));
+const loadLibraryAnalysis = () => importPage(() => import('../../features/library-analytics/pages/AnalyticsPage'));
 const loadLibraryAnnotations = () => importPage(() => import('../../features/library/pages/LibraryAnnotationsPage'));
-const loadBookDetail = () => importPage(() => import('../../pages/BookDetail'));
-const loadSettings = () => importPage(() => import('../../pages/Settings'));
-const loadProfile = () => importPage(() => import('../../pages/settings/Perfil'));
-const loadPillarEdit = () => importPage(() => import('../../pages/settings/PilarEditar'));
-const loadSeries = () => importPage(() => import('../../pages/settings/Series'));
-const loadSeriesEdit = () => importPage(() => import('../../pages/settings/SeriesEditar'));
-const loadSeriesScripts = () => importPage(() => import('../../pages/settings/SeriesRoteiros'));
-const loadClube = () => importPage(() => import('../../pages/Clube'));
-const loadAnalises = () => importPage(() => import('../../pages/Analises'));
-const loadProjects = () => importPage(() => import('../../pages/Projetos'));
-const loadProjectDetail = () => importPage(() => import('../../pages/ProjetoDetalhe'));
-const loadRecording = () => importPage(() => import('../../pages/Gravacao'));
-const loadRecordingBlock = () => importPage(() => import('../../pages/GravacaoBloco'));
+const loadBookDetail = () => importPage(() => import('../../features/library/pages/BookDetailPage'));
+const loadSettings = () => importPage(() => import('../../features/settings/pages/SettingsPage'));
+const loadProfile = () => importPage(() => import('../../features/settings/pages/ProfileSettingsPage'));
+const loadPillarEdit = () => importPage(() => import('../../features/settings/pages/PillarEditPage'));
+const loadSeries = () => importPage(() => import('../../features/settings/pages/SeriesSettingsPage'));
+const loadSeriesEdit = () => importPage(() => import('../../features/settings/pages/SeriesEditPage'));
+const loadSeriesScripts = () => importPage(() => import('../../features/settings/pages/SeriesScriptsPage'));
+const loadClube = () => importPage(() => import('../../features/clubes/pages/ClubePage'));
+const loadAnalises = () => importPage(() => import('../../features/analises/pages/AnalisesPage'));
+const loadProjects = () => importPage(() => import('../../features/projects/pages/ProjectsPage'));
+const loadProjectDetail = () => importPage(() => import('../../features/projects/pages/ProjectDetailPage'));
+const loadRecording = () => importPage(() => import('../../features/recording/pages/RecordingPage'));
+const loadRecordingBlock = () => importPage(() => import('../../features/recording/pages/RecordingBlockPage'));
 
 /** Same import functions React.lazy uses, so a prefetch fills the module cache. */
 export const routeLoaders = {
