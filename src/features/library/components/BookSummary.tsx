@@ -1,9 +1,12 @@
 import { Text } from '../../../components/ui/Text';
 import { dia } from '../../../lib/dates';
+import type { BibliotecaUnidadeProgresso } from '../../../lib/databaseTypes';
 import { formatarNota } from '../lib/avaliacaoCriterios';
+import { formatarProgressoUnidade } from '../lib/libraryStatus';
 
 interface BookSummaryProps {
   progresso: { atual: number; total: number | null; percentual?: number | null } | null;
+  unidade?: BibliotecaUnidadeProgresso;
   dataInicio: string | null;
   dataFim: string | null;
   /** Média de 0 a 5; nula quando ainda não há nota. */
@@ -22,7 +25,7 @@ function diaDaFicha(value: string) {
  * Resumo da obra embaixo da capa, na aba Info: o que a ficha diz em uma olhada.
  * Linhas sem valor (sem datas, sem nota) não aparecem; anotações e roteiros sempre.
  */
-export function BookSummary({ progresso, dataInicio, dataFim, nota, anotacoes, roteiros }: BookSummaryProps) {
+export function BookSummary({ progresso, unidade = 'paginas', dataInicio, dataFim, nota, anotacoes, roteiros }: BookSummaryProps) {
   const progressoTexto = (() => {
     if (!progresso) return null;
     if (progresso.total && progresso.total > 0) {
@@ -33,7 +36,7 @@ export function BookSummary({ progresso, dataInicio, dataFim, nota, anotacoes, r
       return `${Math.max(0, Math.min(100, Math.round(progresso.percentual)))}%`;
     }
     if (progresso.atual > 0) {
-      return `Pág. ${progresso.atual}`;
+      return formatarProgressoUnidade(progresso.atual, null, unidade);
     }
     return null;
   })();

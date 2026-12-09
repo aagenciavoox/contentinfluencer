@@ -125,7 +125,15 @@ export function BookNotesModal({ book, onClose }: BookNotesModalProps) {
               type="text"
               value={novoCapitulo}
               onChange={event => setNovoCapitulo(event.target.value)}
-              placeholder="Cap. / página"
+              placeholder={
+                book.tipo === 'filme'
+                  ? 'Cena / tempo'
+                  : book.tipo === 'série' || book.tipo === 'anime'
+                    ? 'Episódio / arco'
+                    : book.tipo === 'outro'
+                      ? 'Referência'
+                      : 'Cap. / página'
+              }
               className="w-full rounded-[var(--radius-card)] border-none bg-[var(--bg-hover)] px-3 py-2.5 t-label text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:ring-1 focus:ring-[var(--accent-purple)] sm:w-40"
             />
           </div>

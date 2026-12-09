@@ -3,6 +3,7 @@ import {
   DEFAULT_WRITING_WORKSPACE,
   WRITING_WORKSPACE_PREFERENCE_KEY,
   getWritingWorkspaceSettings,
+  isVisualReferencesEnabled,
   isWritingWorkspaceEnabled,
   shouldOpenDraftByDefault,
 } from './writingWorkspace.ts';
@@ -64,11 +65,35 @@ function testIgnoresInvalidPreference() {
   );
 }
 
+function testVisualReferencesSetting() {
+  assert.equal(isVisualReferencesEnabled(null), true);
+  assert.equal(isVisualReferencesEnabled({}), true);
+  assert.equal(
+    isVisualReferencesEnabled({
+      [WRITING_WORKSPACE_PREFERENCE_KEY]: {enabled: false, visualReferences: false},
+    }),
+    false,
+  );
+  assert.equal(
+    isVisualReferencesEnabled({
+      [WRITING_WORKSPACE_PREFERENCE_KEY]: {enabled: false, visualReferences: true},
+    }),
+    true,
+  );
+  assert.equal(
+    isVisualReferencesEnabled({
+      [WRITING_WORKSPACE_PREFERENCE_KEY]: {visualReferences: 'nao'},
+    }),
+    true,
+  );
+}
+
 const tests = [
   ['starts disabled for every account', testStartsDisabledForEveryAccount],
   ['reads the saved writing workspace toggle', testReadsSavedToggle],
   ['open draft by default follows settings', testOpenDraftByDefault],
   ['ignores invalid writing workspace preference', testIgnoresInvalidPreference],
+  ['reads visual references preference independently', testVisualReferencesSetting],
 ] as const;
 
 for (const [name, test] of tests) {

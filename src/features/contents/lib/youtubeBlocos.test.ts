@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   anexarBlocos,
+  blocoTemConteudo,
   blocosDesdeRoteiro,
   blocosParaHtml,
   htmlParaBlocos,
@@ -71,5 +72,22 @@ assert.equal(metricas.porId.b3?.palavras, 130);
 assert.equal(metricas.porId.b3?.janelaTempo, '~00:30 – 01:30');
 assert.equal(metricas.totalPalavras, 195);
 assert.equal(metricas.totalDuracaoCurta, '~1 min 30s');
+
+const comReferenciasItens = readYoutubeBlocos([
+  {
+    id: 'ref-bloco',
+    nome: 'Cena',
+    roteiro: '<p>Veja <span class="ref-anchor" data-ref-id="ref-1">esta capa</span>.</p>',
+    referencias: '',
+    referenciasItens: [
+      { id: 'ref-1', trecho: 'esta capa', links: ['https://exemplo.com/capa1.jpg', 'https://exemplo.com/capa2.jpg'], nota: 'zoom' },
+    ],
+  },
+]);
+assert.equal(comReferenciasItens?.[0]?.referenciasItens?.length, 1);
+assert.equal(blocoTemConteudo(comReferenciasItens![0]), true);
+assert.equal(blocosParaHtml(comReferenciasItens ?? []).includes('capa1.jpg'), false);
+const preservado = htmlParaBlocos(blocosParaHtml(comReferenciasItens ?? []), comReferenciasItens ?? []);
+assert.equal(preservado[0]?.referenciasItens?.[0]?.links.length, 2);
 
 console.log('ok - youtubeBlocos');

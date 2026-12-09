@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pin, Plus, SearchCheck } from 'lucide-react';
-import type { BibliotecaItem, BibliotecaItemMeta } from '../../../lib/database';
+import { unidadeProgressoDoItem, type BibliotecaItem, type BibliotecaItemMeta } from '../../../lib/database';
+import { formatarProgressoUnidade, rotuloContinuar } from '../../../features/library/lib/libraryStatus';
 import { cn } from '../../../lib/utils';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { QueryViewState, type QueryViewStatus } from '../../../components/ui/QueryViewState';
@@ -148,7 +149,7 @@ function MobileCoverCard({
         <button
           type="button"
           aria-pressed={isPrimary}
-          aria-label={isPrimary ? `${item.titulo} é o livro atual` : `Fixar ${item.titulo} como livro atual`}
+          aria-label={isPrimary ? `${item.titulo} é a obra atual` : `Fixar ${item.titulo} como obra atual`}
           onClick={event => {
             event.stopPropagation();
             onTogglePrimary();
@@ -212,7 +213,7 @@ function MobileCoverCard({
               ? `${item.autorDiretor} · ${progressPct}%`
               : item.autorDiretor
             : progressPct !== null
-              ? `${progressPct}% lido`
+              ? `${progressPct}% concluído`
               : item.status}
         </Text>
       </button>
@@ -345,7 +346,7 @@ export function LibraryMobileScreen({
         <MobileSearchBar
           value={search}
           onChange={setSearch}
-          placeholder="Buscar livros ou autores"
+          placeholder="Buscar título, autoria ou tag"
           onFilterClick={() => setIsFilterSheetOpen(true)}
           filterLabel="Abrir filtros da biblioteca"
           activeFilterCount={
@@ -358,17 +359,20 @@ export function LibraryMobileScreen({
         />
       </div>
 
-      {/* Continue lendo (destaque do livro ativo no topo do Acervo) */}
-      {currentHeroBook && !hasActiveFilters ? (
-        <section className="stack-xs" aria-label="Continue lendo">
+      {/* Destaque da obra ativa no topo do Acervo */}
+      {currentHeroBook && !hasActiveFilters ? (() => {
+        const heroHeading = rotuloContinuar(currentHeroBook.tipo);
+        const heroUnit = unidadeProgressoDoItem(currentHeroBook);
+        return (
+        <section className="stack-xs" aria-label={heroHeading}>
           <div className="flex items-center justify-between gap-2">
-            <Text variant="sectionTitle" as="h2">Continue lendo</Text>
+            <Text variant="sectionTitle" as="h2">{heroHeading}</Text>
             <button
               type="button"
               onClick={() => onOpenItem(currentHeroBook.id)}
               className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
             >
-              Abrir livro ›
+              Abrir ›
             </button>
           </div>
           <Surface variant="outlined" padding="sm" className="flex items-center gap-3">
@@ -398,7 +402,8 @@ export function LibraryMobileScreen({
                     />
                   </div>
                   <Text variant="meta">
-                    {currentHeroBook.paginasLidas ?? 0} / {currentHeroBook.totalPaginas} págs. · {currentHeroPct}%
+                    {formatarProgressoUnidade(currentHeroBook.paginasLidas ?? 0, currentHeroBook.totalPaginas, heroUnit)}
+                    {heroUnit !== 'percentual' ? ` · ${currentHeroPct}%` : ''}
                   </Text>
                 </>
               ) : (
@@ -414,16 +419,17 @@ export function LibraryMobileScreen({
             </div>
           </Surface>
         </section>
-      ) : null}
+        );
+      })() : null}
 
       <FilterChips<LibraryMobileTab>
         ariaLabel="Filtrar por momento"
         size="sm"
         layout="scroll"
         options={[
-          { id: 'current', label: 'Lendo', count: tabCounts.current },
-          { id: 'wishlist', label: 'Próximos', count: tabCounts.wishlist },
-          { id: 'done', label: 'Concluídos', count: tabCounts.done },
+          { id: 'current', label: 'Em andamento', count: tabCounts.current },
+          { id: 'wishlist', label: 'Próximas', count: tabCounts.wishlist },
+          { id: 'done', label: 'Concluídas', count: tabCounts.done },
         ]}
         value={activeTab}
         onChange={setActiveTab}
@@ -514,7 +520,7 @@ export function LibraryMobileScreen({
         }}
       >
         <MobileFilterSelect
-          label="Tipo"
+          label="Formato"
           value={typeFilter}
           onChange={value => setTypeFilter(value as 'all' | BibliotecaTipo)}
           options={[

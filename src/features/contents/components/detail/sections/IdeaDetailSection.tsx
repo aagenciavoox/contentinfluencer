@@ -5,7 +5,7 @@ import {Skeleton} from '../../../../../components/ui/Skeleton';
 import {Surface} from '../../../../../components/ui/Surface';
 import {TagSelect} from '../../../../../components/ui/TagSelect';
 import {Text} from '../../../../../components/ui/Text';
-import type {BibliotecaItem, Pilar, Serie} from '../../../../../lib/database';
+import type {BibliotecaItem, Pilar, Serie} from '../../../../../lib/databaseTypes';
 import {aplicarEscolhasDaSerie, marcarEscolhaManual} from '../../../../editorial/lib/escolhasSerie';
 import {useAppContext} from '../../../../../context/AppContext';
 import {DestinationChips} from '../../../../editorial/components/DestinationChips';
@@ -15,6 +15,7 @@ import {DraftSaveBar} from '../DraftSaveBar';
 import type {ScriptDraft} from './RoteiroSection';
 import {contasAtivas} from '../../../../contas/lib/contas';
 import {seriesParaFiltro} from '../../../../settings/lib/serieAgrupamento';
+import {isScriptReferenceNote} from '../../../lib/youtubeReferencias';
 
 type IdeaDraft = Pick<
   ScriptDraft,
@@ -229,7 +230,7 @@ export function IdeaDetailSection({
           placeholder="Escreva livremente. Este texto vai junto quando a ideia for transformada em roteiro."
           documentTitle={draft.title?.trim() || 'Nova ideia'}
           authorName={authorName}
-          annotations={draft.scriptNotes || []}
+          annotations={(draft.scriptNotes || []).filter(note => !isScriptReferenceNote(note))}
           saveState={saveState}
           saveAction={
             onSave ? (

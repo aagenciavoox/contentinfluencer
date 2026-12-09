@@ -1,4 +1,4 @@
-import type { Anotacao } from '../../../lib/database.ts';
+import type { Anotacao } from '../../../lib/databaseTypes.ts';
 import { dia } from '../../../lib/dates.ts';
 import { criteriosAvaliados, type AvaliacaoCriterios } from './avaliacaoCriterios.ts';
 
@@ -80,7 +80,7 @@ export async function createAnnotationsDocxBlob(input: AnnotationsExportInput): 
       spacing: { after: 160 },
     }),
     ...(input.criador.trim() ? [linhaDaFicha(input.rotuloCriador, input.criador.trim())] : []),
-    linhaDaFicha('Tipo', input.rotuloTipo),
+    linhaDaFicha('Formato', input.rotuloTipo),
   ];
 
   if (ratingLines.length > 0) {

@@ -39,6 +39,7 @@ import {
   faseDoStatus,
   faseParaUrl,
   rotuloDaFase,
+  rotuloTodasFases,
   statusesDaFase,
   type StatusFase,
 } from '../lib/libraryStatus';
@@ -562,7 +563,7 @@ export function LibraryPage() {
   };
 
   const faseOptions: FilterChipOption<StatusFase | 'Todos'>[] = [
-    { id: 'Todos', label: 'Todas', count: contagem?.porFase.Todos },
+    { id: 'Todos', label: rotuloTodasFases(filtroTipo), count: contagem?.porFase.Todos },
     ...STATUS_FASES.map(fase => ({
       id: fase,
       label: rotuloDaFase(fase, filtroTipo),

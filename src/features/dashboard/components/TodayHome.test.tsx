@@ -30,10 +30,10 @@ function renderHome(patch: Partial<ComponentProps<typeof TodayHome>> = {}) {
 describe('Hoje: estados visíveis', () => {
   it('exibe falha recuperável em vez de afirmar que as listas estão vazias', () => {
     const html = renderHome({ bookError: true, scriptsError: true, agendaError: true });
-    assert.match(html, /Não foi possível carregar a leitura atual/);
+    assert.match(html, /Não foi possível carregar a obra atual/);
     assert.match(html, /Não foi possível carregar os roteiros/);
     assert.match(html, /Não foi possível carregar a agenda/);
-    assert.doesNotMatch(html, /Nenhum livro em leitura|Nada pronto para gravar agora/);
+    assert.doesNotMatch(html, /Nenhuma obra em andamento|Nada pronto para gravar agora/);
   });
   it('bloqueia a captura durante o salvamento e preserva o texto', () => {
     const html = renderHome({ ideaSaving: true, isBusy: true });
@@ -47,7 +47,7 @@ describe('Hoje: estados visíveis', () => {
     const html = renderHome({ density: 'mobile', libraryEnabled: false, recordingEnabled: false,
       agenda: [{ id: 'a', title: 'Reunião editorial', date: '2026-11-03', time: '14:00' } as AgendaItem] });
     assert.match(html, /Reunião editorial/);
-    assert.doesNotMatch(html, /Livro atual|Para gravar/);
+    assert.doesNotMatch(html, /Obra atual|Para gravar/);
   });
   it('distingue erro e carregamento de um dia sem publicações', () => {
     const render = (loading: boolean, error: boolean) => renderToStaticMarkup(<MemoryRouter><TodayPublications items={[]} loading={loading} error={error} onRetry={noop} detailBack={{ from: '/hoje' }} /></MemoryRouter>);

@@ -15,7 +15,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { DOMParser as ProseMirrorDOMParser, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
   Bold, Italic, Underline as UnderlineIcon, Undo, MessageSquarePlus,
-  MessageSquare, Maximize2, Minimize2, X, Link as LinkIcon,
+  MessageSquare, Maximize2, Minimize2, X, Link as LinkIcon, ImagePlus,
 } from 'lucide-react';
 import {
   useState, useCallback, useEffect, useId, useMemo, useRef,
@@ -51,6 +51,7 @@ import {
   COMMENT_MIGRATION_META, CommentAnchor, addCommentAnchor, collectCommentRanges,
   migrateLegacyComments, removeCommentAnchor, type CommentRange,
 } from './commentAnchors';
+import { ReferenceAnchor } from './referenceAnchors';
 import { newCommentId, orderComments, type CommentPatch, type ScriptComment } from './commentModel';
 import { CommentCard, CommentRail, CommentsPanel, DEFAULT_COMMENT_HIGHLIGHT } from './ScriptComments';
 
@@ -98,6 +99,8 @@ export interface RichTextEditorProps {
   fullscreenAside?: ReactNode;
   /** Painel à esquerda do texto no modo foco (ex.: Estrutura do modo YouTube). */
   focusStart?: ReactNode;
+  /** Painel à direita do texto no modo foco (ex.: Referências visuais). */
+  focusEnd?: ReactNode;
   onFullscreenChange?: (open: boolean) => void;
   notesPanelOpen?: boolean;
   onNotesPanelChange?: (open: boolean) => void;
@@ -109,6 +112,10 @@ export interface RichTextEditorProps {
   onRegisterInsertHandler?: (handler: ((text: string) => void) | null) => void;
   /** Editor TipTap do roteiro, para painéis de fora (ex.: Estrutura do modo YouTube). */
   onEditorReady?: (editor: Editor | null) => void;
+  /** Acionado no menu de seleção para vincular referências visuais ao trecho. */
+  onAddReference?: (selection: { text: string; from: number; to: number }) => void;
+  /** Acionado ao clicar numa âncora `[data-ref-id]` no texto. */
+  onReferenceAnchorClick?: (refId: string) => void;
 }
 
 const EMPTY_ANNOTATIONS: Annotation[] = [];
@@ -490,8 +497,8 @@ function LinkEditor({ initialURL, onApply, onClose }: {
   );
 }
 
-function FormattingBubble({ editor, blocked, onComment, onLink }: {
-  editor: Editor; blocked: boolean; onComment?: () => void; onLink: () => void;
+function FormattingBubble({ editor, blocked, onComment, onReference, onLink }: {
+  editor: Editor; blocked: boolean; onComment?: () => void; onReference?: () => void; onLink: () => void;
 }) {
   const state = useEditorState({ editor, selector: ({ editor: current }) => ({
     bold: current.isActive('bold'), italic: current.isActive('italic'),
@@ -515,6 +522,8 @@ function FormattingBubble({ editor, blocked, onComment, onLink }: {
       <EditorColorMenu editor={editor} kind="highlight" size="sm" neutral />
       <button type="button" onMouseDown={event => event.preventDefault()} onClick={onLink}
         title="Link" aria-label="Link" aria-pressed={state.link} className={controlClass(state.link)}><LinkIcon className="h-4 w-4" /></button>
+      {onReference ? <button type="button" onMouseDown={event => event.preventDefault()} onClick={onReference}
+        title="Adicionar referência" aria-label="Adicionar referência ao trecho selecionado" className={controlClass(false)}><ImagePlus className="h-4 w-4" /></button> : null}
       {onComment ? <button type="button" onMouseDown={event => event.preventDefault()} onClick={onComment}
         title="Comentar trecho" aria-label="Comentar trecho selecionado" className={controlClass(false)}><MessageSquarePlus className="h-4 w-4" /></button> : null}
     </BubbleMenu>
@@ -573,9 +582,10 @@ function RichTextEditorInstance({
   onRemoveAnnotation, onUpdateAnnotation, onPatchAnnotation, authorName = 'Você',
   documentTitle = 'Novo roteiro', editorLabel = documentTitle, compactMobileComposer = false, autoFocus = false,
   variant = 'default', formatBar = 'full', meter = 'reading', toolbarStart, toolbarEnd,
-  typographySlot, saveState = 'idle', saveAction, onRetrySave, fullscreenAside, focusStart,
+  typographySlot, saveState = 'idle', saveAction, onRetrySave, fullscreenAside, focusStart, focusEnd,
   onFullscreenChange, notesPanelOpen = false, onNotesPanelChange,
   draftEditor = null, focusedPane = 'script', onFocusedPaneChange, onRegisterInsertHandler, onEditorReady,
+  onAddReference, onReferenceAnchorClick,
 }: RichTextEditorProps) {
   const isMobile = useIsMobile();
   const isWorkspace = variant !== 'default';
@@ -618,8 +628,8 @@ function RichTextEditorInstance({
   placeholderRef.current = placeholder;
   const appearanceRef = useRef({ notes: annotations, activeId: expandedNoteId });
   appearanceRef.current = { notes: annotations, activeId: expandedNoteId };
-  const callbacksRef = useRef({ onFullscreenChange, onRetrySave, onRegisterInsertHandler, onEditorReady });
-  callbacksRef.current = { onFullscreenChange, onRetrySave, onRegisterInsertHandler, onEditorReady };
+  const callbacksRef = useRef({ onFullscreenChange, onRetrySave, onRegisterInsertHandler, onEditorReady, onReferenceAnchorClick });
+  callbacksRef.current = { onFullscreenChange, onRetrySave, onRegisterInsertHandler, onEditorReady, onReferenceAnchorClick };
   const fullscreenRef = useRef(false);
   const publishRef = useRef<(html: string) => void>(() => {});
   const commentShortcutRef = useRef<() => void>(() => {});
@@ -716,7 +726,7 @@ function RichTextEditorInstance({
       onComment: () => commentShortcutRef.current(), onFind: openFind,
       onLink: () => linkShortcutRef.current(),
     }),
-    FindReplace, CommentAnchor, OnScreenNote,
+    FindReplace, CommentAnchor, ReferenceAnchor, OnScreenNote,
     createCommentUIExtension(() => appearanceRef.current),
     Placeholder.configure({ placeholder: () => placeholderRef.current ?? '' }),
   ], [openFind]);
@@ -990,6 +1000,14 @@ function RichTextEditorInstance({
   }, [editor, linkRequest, onAddAnnotation]);
   commentShortcutRef.current = startCommenting;
 
+  const startReferencing = useCallback(() => {
+    if (!editor || editor.isDestroyed || !onAddReference || submittingRef.current || linkRequest) return;
+    const { from, to } = editor.state.selection;
+    const text = editor.state.doc.textBetween(from, to, ' ').trim();
+    if (!text) return;
+    onAddReference({ text, from, to });
+  }, [editor, linkRequest, onAddReference]);
+
   const cancelComment = useCallback(() => {
     if (editor && !submittingRef.current) {
       setCommentDraft(editor, null); setDraftCommentText(''); setCommentError(null);
@@ -1037,6 +1055,9 @@ function RichTextEditorInstance({
     const marked = target.closest<HTMLElement>('[data-comment-id]');
     const id = marked?.getAttribute('data-comment-id');
     if (id && annotations.some(note => note.id === id && !note.resolvedAt)) setExpandedNoteId(id);
+    const refMarked = target.closest<HTMLElement>('[data-ref-id]');
+    const refId = refMarked?.getAttribute('data-ref-id');
+    if (refId) callbacksRef.current.onReferenceAnchorClick?.(refId);
     // O navegador e o ProseMirror cuidam de cursor, arraste, duplo clique e toque no texto.
     if (target.closest('.ProseMirror')) return;
     event.preventDefault();
@@ -1296,7 +1317,9 @@ function RichTextEditorInstance({
       </div> : null}
 
       <FormattingBubble editor={editor} blocked={isMobile || !!activeDraft || !!linkRequest || commentsPanelOpen}
-        onComment={onAddAnnotation ? startCommenting : undefined} onLink={requestLink} />
+        onComment={onAddAnnotation ? startCommenting : undefined}
+        onReference={onAddReference ? startReferencing : undefined}
+        onLink={requestLink} />
 
       {/* Fora do modo foco este invólucro não existe para o layout (contents). */}
       <div className={isFullscreen ? 'flex min-h-0 min-w-0 flex-1' : 'contents'}>
@@ -1388,6 +1411,9 @@ function RichTextEditorInstance({
           </div>
         ) : null}
       </div>
+      {isFullscreen && focusEnd && !isMobile ? (
+        <div className="w-72 shrink-0 border-l border-[var(--border-color)] xl:w-80">{focusEnd}</div>
+      ) : null}
       </div>
 
       {showFooter ? <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-2.5 t-meta text-[var(--text-secondary)]">

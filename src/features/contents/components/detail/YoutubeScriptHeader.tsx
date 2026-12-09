@@ -15,13 +15,11 @@ interface YoutubeScriptHeaderProps {
   onTitleEnter: () => void;
   proposta: string;
   onPropostaChange: (value: string) => void;
-  /** Seletor de visão (Texto | Colunas) exibido no canto superior direito durante a escrita. */
-  viewSelector?: ReactNode;
   /** Chips de assunto/tema exibidos na faixa de contexto junto à proposta. */
   temaChips?: ReactNode;
 }
 
-/** Topo unificado do modo YouTube: título do vídeo, seletor Texto/Colunas, proposta expansível e temas. */
+/** Topo unificado do modo YouTube: título do vídeo, proposta expansível e temas. */
 export function YoutubeScriptHeader({
   contentId,
   title,
@@ -29,7 +27,6 @@ export function YoutubeScriptHeader({
   onTitleEnter,
   proposta,
   onPropostaChange,
-  viewSelector,
   temaChips,
 }: YoutubeScriptHeaderProps) {
   const fieldId = useId();
@@ -45,7 +42,7 @@ export function YoutubeScriptHeader({
       padding="md"
       className="w-full stack-md bg-[var(--bg-elevated)]"
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-3">
         <div className="min-w-0 flex-1 stack-xs">
           <div className="flex items-center gap-2">
             <span
@@ -76,12 +73,6 @@ export function YoutubeScriptHeader({
             className="w-full min-w-0 rounded-[var(--radius-input)] border-0 bg-transparent py-0.5 t-item-title text-[length:var(--font-size-page-title-desktop)] leading-snug tracking-tight text-[var(--text-primary)] shadow-none outline-none placeholder:text-[var(--text-tertiary)] focus:border-0 focus-visible:shadow-[var(--focus-ring)]"
           />
         </div>
-
-        {viewSelector ? (
-          <div className="shrink-0 self-start">
-            {viewSelector}
-          </div>
-        ) : null}
       </div>
 
       {/* Faixa de Proposta + Chips de Tema */}

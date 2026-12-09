@@ -1,5 +1,8 @@
 import { generateUUID } from '../../../utils/uuid.ts';
 import { countSpokenWords, YOUTUBE_WPM_FAST, YOUTUBE_WPM_SLOW } from './youtubeScript.ts';
+import { readYoutubeReferencias, type YoutubeReferencia } from './youtubeReferencias.ts';
+
+export type { YoutubeReferencia } from './youtubeReferencias.ts';
 
 /**
  * Um bloco do YouTube longo. O roteiro corrido é a projeção destes blocos:
@@ -10,8 +13,10 @@ export interface YoutubeBloco {
   nome: string;
   /** HTML do bloco, com tópicos, fala e "Na tela". */
   roteiro: string;
-  /** Links de imagem e notas de som, música e vídeo. */
+  /** Notas gerais de som, música e vídeo do bloco. */
   referencias: string;
+  /** Referências visuais ancoradas a trechos da narração. */
+  referenciasItens?: YoutubeReferencia[];
 }
 
 const TITULO = /<h([12])\b([^>]*)>([\s\S]*?)<\/h\1>/gi;
@@ -22,11 +27,18 @@ export function criarYoutubeBloco(parcial: Partial<YoutubeBloco> = {}): YoutubeB
     nome: parcial.nome ?? '',
     roteiro: parcial.roteiro ?? '',
     referencias: parcial.referencias ?? '',
+    ...(parcial.referenciasItens?.length ? { referenciasItens: parcial.referenciasItens } : {}),
   };
 }
 
 export function blocoTemConteudo(bloco: YoutubeBloco): boolean {
-  return Boolean(bloco.nome.trim() || textoDoHtml(bloco.roteiro) || /data-na-tela/i.test(bloco.roteiro) || bloco.referencias.trim());
+  return Boolean(
+    bloco.nome.trim()
+    || textoDoHtml(bloco.roteiro)
+    || /data-na-tela/i.test(bloco.roteiro)
+    || bloco.referencias.trim()
+    || bloco.referenciasItens?.length,
+  );
 }
 
 export function blocosTemConteudo(blocos: readonly YoutubeBloco[] | null | undefined): boolean {
@@ -48,11 +60,13 @@ export function readYoutubeBlocos(value: unknown): YoutubeBloco[] | null {
   return source.flatMap(item => {
     if (!item || typeof item !== 'object') return [];
     const raw = item as Record<string, unknown>;
+    const referenciasItens = readYoutubeReferencias(raw.referenciasItens, generateUUID);
     return [criarYoutubeBloco({
       id: typeof raw.id === 'string' ? raw.id : undefined,
       nome: typeof raw.nome === 'string' ? raw.nome : '',
       roteiro: typeof raw.roteiro === 'string' ? raw.roteiro : '',
       referencias: typeof raw.referencias === 'string' ? raw.referencias : '',
+      ...(referenciasItens.length ? { referenciasItens } : {}),
     })];
   });
 }
@@ -78,6 +92,7 @@ export function htmlParaBlocos(html: string | null | undefined, anteriores: read
       nome: parte.nome,
       roteiro: parte.roteiro,
       referencias: anterior?.referencias ?? '',
+      ...(anterior?.referenciasItens?.length ? { referenciasItens: anterior.referenciasItens } : {}),
     };
   });
 }
@@ -101,7 +116,7 @@ export function blocosParaHtml(blocos: readonly YoutubeBloco[]): string {
 export function atualizarBloco(
   blocos: readonly YoutubeBloco[],
   id: string,
-  patch: Partial<Pick<YoutubeBloco, 'nome' | 'roteiro' | 'referencias'>>,
+  patch: Partial<Pick<YoutubeBloco, 'nome' | 'roteiro' | 'referencias' | 'referenciasItens'>>,
 ): YoutubeBloco[] {
   return blocos.map(bloco => (bloco.id === id ? { ...bloco, ...patch } : bloco));
 }

@@ -422,3 +422,27 @@ html.mobile-app-shell .idea-mobile-sheet .script-sheet .tiptap {
 .tiptap .comment-anchor {
   border-radius: 2px;
 }
+
+/* Âncora de referência visual: discreta quando desativada e destacada quando o painel está ativo. */
+.tiptap .ref-anchor {
+  border-radius: 2px;
+}
+
+.has-visual-refs .tiptap .ref-anchor {
+  background-color: color-mix(in srgb, var(--brand-accent) 18%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--brand-accent-strong) 55%, transparent);
+  padding: 0 1px;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.has-visual-refs .tiptap .ref-anchor:hover {
+  background-color: color-mix(in srgb, var(--brand-accent) 30%, transparent);
+}
+
+.has-visual-refs .tiptap .ref-anchor.is-ref-active {
+  background-color: color-mix(in srgb, var(--brand-accent) 38%, transparent);
+  border-bottom-color: var(--brand-accent-strong);
+}

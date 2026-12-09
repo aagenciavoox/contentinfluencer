@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
-import { Anotacao, BibliotecaItem, Content, type ContentPlataforma, fetchBibliotecaItemById, Projeto } from '../../../lib/database';
+import { Anotacao, BibliotecaItem, Content, type ContentPlataforma, fetchBibliotecaItemById, Projeto, unidadeProgressoDoItem } from '../../../lib/database';
 import { generateUUID as _uuid } from '../../../utils/uuid';
 import { collectBibliotecaTags, mergeBibliotecaGeneros } from '../lib/libraryGenres';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
@@ -162,6 +162,7 @@ function getItemTypeLabel(tipo: BibliotecaItem['tipo']) {
   if (tipo === 'anime') return 'Anime';
   if (tipo === 'manga') return 'Mangá';
   if (tipo === 'quadrinho') return 'Quadrinho';
+  if (tipo === 'outro') return 'Outro';
   return 'Livro';
 }
 
@@ -171,6 +172,7 @@ function getCreatorLabel(tipo: BibliotecaItem['tipo']) {
   if (tipo === 'anime') return 'Direção / estúdio';
   if (tipo === 'manga') return 'Mangaká';
   if (tipo === 'quadrinho') return 'Roteiro / arte';
+  if (tipo === 'outro') return 'Responsável';
   return 'Autor';
 }
 
@@ -178,6 +180,7 @@ function getProgressLabels(tipo: BibliotecaItem['tipo']) {
   if (tipo === 'filme') return { current: 'Minutos vistos', total: 'Duração total', unit: 'min' };
   if (tipo === 'série' || tipo === 'anime') return { current: 'Episódios vistos', total: 'Total de episódios', unit: 'eps' };
   if (tipo === 'manga') return { current: 'Capítulos lidos', total: 'Total de capítulos', unit: 'capítulos' };
+  if (tipo === 'outro') return { current: 'Progresso atual', total: 'Total', unit: '%' };
   return { current: 'Páginas lidas', total: 'Total de páginas', unit: 'páginas' };
 }
 
@@ -186,6 +189,7 @@ function getTechnicalLabels(tipo: BibliotecaItem['tipo']) {
     return {
       publisher: 'Estúdio / Distribuidora',
       publisherPlaceholder: 'Ex.: Warner Bros.',
+      yearLabel: 'Ano de lançamento',
       translation: 'Dublagem / Localização',
       translationPlaceholder: 'Ex.: PT-BR / versão legendada',
       collection: 'Franquia / Universo',
@@ -197,6 +201,7 @@ function getTechnicalLabels(tipo: BibliotecaItem['tipo']) {
     return {
       publisher: 'Plataforma / Estúdio',
       publisherPlaceholder: 'Ex.: Netflix',
+      yearLabel: 'Ano de lançamento',
       translation: 'Dublagem / Localização',
       translationPlaceholder: 'Ex.: PT-BR / versão legendada',
       collection: 'Saga / Universo',
@@ -204,9 +209,22 @@ function getTechnicalLabels(tipo: BibliotecaItem['tipo']) {
     };
   }
 
+  if (tipo === 'outro') {
+    return {
+      publisher: 'Editora / Origem',
+      publisherPlaceholder: 'Ex.: Editora ou plataforma',
+      yearLabel: 'Ano',
+      translation: 'Tradução / Localização',
+      translationPlaceholder: 'Ex.: PT-BR',
+      collection: 'Série / Coleção',
+      collectionPlaceholder: 'Ex.: Coleção',
+    };
+  }
+
   return {
     publisher: 'Editora',
     publisherPlaceholder: 'Ex.: Rocco',
+    yearLabel: 'Ano de publicação',
     translation: 'Tradução',
     translationPlaceholder: 'Tradutor',
     collection: 'Série / Coleção',
@@ -219,6 +237,7 @@ function getCoverageLabels(tipo: BibliotecaItem['tipo']) {
     return {
       section: 'Cenas / Partes cobertas',
       placeholder: 'Ex.: Abertura no deserto',
+      referencePlaceholder: 'Cena ou tempo (opcional)',
       empty: 'Nenhuma cena marcada ainda',
     };
   }
@@ -227,13 +246,24 @@ function getCoverageLabels(tipo: BibliotecaItem['tipo']) {
     return {
       section: 'Episódios / Arcos cobertos',
       placeholder: 'Ex.: T1E03 – Baile',
+      referencePlaceholder: 'Episódio ou arco (opcional)',
       empty: 'Nenhum episódio marcado ainda',
+    };
+  }
+
+  if (tipo === 'outro') {
+    return {
+      section: 'Partes cobertas',
+      placeholder: 'Ex.: Parte 2',
+      referencePlaceholder: 'Referência (opcional)',
+      empty: 'Nenhuma parte marcada ainda',
     };
   }
 
   return {
     section: 'Capítulos / Partes cobertos',
     placeholder: 'Ex.: Cap. 3 – O Vilão',
+    referencePlaceholder: 'Capítulo ou página (opcional)',
     empty: 'Nenhum capítulo marcado ainda',
   };
 }
@@ -320,7 +350,6 @@ export function BookDetailPage() {
   const [baixandoWord, setBaixandoWord] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 
-  const _livro = livro as any;
   const itemType = livro?.tipo ?? 'livro';
   const metadata = livro?.ficha ?? {};
   const itemTypeLabel = getItemTypeLabel(itemType);
@@ -379,7 +408,7 @@ export function BookDetailPage() {
             <Text variant="bodyStrong">Carregando a ficha…</Text>
           ) : (
             <>
-              <Text variant="bodyStrong">Item não encontrado</Text>
+              <Text variant="bodyStrong">Obra não encontrada</Text>
               <AppButton variant="secondary" onClick={() => returnTo(navigate, '/biblioteca')}>
                 Voltar à biblioteca
               </AppButton>
@@ -1333,6 +1362,7 @@ export function BookDetailPage() {
           book={livro}
           open={mobileNoteComposerOpen}
           onClose={() => setMobileNoteComposerOpen(false)}
+          referencePlaceholder={coverageLabels.referencePlaceholder}
         />
       </>
     );
@@ -1445,6 +1475,7 @@ export function BookDetailPage() {
                 </div>
               )}
               <BookSummary
+                unidade={unidadeProgressoDoItem(livro)}
                 progresso={
                   (infoLocal.totalPaginas as number) > 0 || (infoLocal.paginasLidas as number) > 0 || infoLocal.percentualLido != null
                     ? {
@@ -1575,7 +1606,7 @@ export function BookDetailPage() {
                     <input id="book-editora" type="text" value={infoLocal.editora} onChange={e => setInfoLocal(prev => ({ ...prev, editora: e.target.value }))} placeholder={technicalLabels.publisherPlaceholder} className="input" />
                   </div>
                   <div>
-                    <label htmlFor="book-ano" className="t-label text-[var(--text-tertiary)] block mb-1.5">Ano de publicação</label>
+                    <label htmlFor="book-ano" className="t-label text-[var(--text-tertiary)] block mb-1.5">{technicalLabels.yearLabel}</label>
                     <input id="book-ano" type="number" value={infoLocal.anoPublicacao} onChange={e => setInfoLocal(prev => ({ ...prev, anoPublicacao: e.target.value }))} placeholder="Ex.: 2024" className="input" />
                   </div>
                   {(livro.tipo === 'livro' || livro.tipo === 'manga' || livro.tipo === 'quadrinho') && (
@@ -1652,7 +1683,7 @@ export function BookDetailPage() {
                     onChange={value => setOrdemAnotacoes(value as OrdemAnotacoes)}
                     options={[
                       { value: 'recentes', label: 'Mais recentes' },
-                      { value: 'leitura', label: 'Ordem de leitura' },
+                      { value: 'leitura', label: 'Mais antigas' },
                     ]}
                   />
                   <div className="min-w-0 flex-1 sm:w-56 sm:flex-none">

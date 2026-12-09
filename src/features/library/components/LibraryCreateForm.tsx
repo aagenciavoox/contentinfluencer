@@ -1,7 +1,7 @@
 import { Text } from '../../../components/ui/Text';
 import type { ReactNode } from 'react';
 import { Ban, BookOpen, BookOpenText, Check, Clapperboard, Clock, Film, LucideIcon, MessageSquare, Tv } from 'lucide-react';
-import type { BibliotecaItem } from '../../../lib/database';
+import type { BibliotecaItem } from '../../../lib/databaseTypes';
 import { TagSelect, type TagSelectOption } from '../../../components/ui/TagSelect';
 import { cn } from '../../../lib/utils';
 import { CoverUploadField } from './CoverUploadField';
@@ -83,8 +83,8 @@ export function LibraryCreateForm({
   return (
     <div className="stack-lg">
       <div>
-        <FieldLabel>Tipo de obra</FieldLabel>
-        <div className="grid grid-cols-3 gap-2 md:grid-cols-6 md:gap-3" role="radiogroup" aria-label="Tipo de obra">
+        <FieldLabel>Formato</FieldLabel>
+        <div className="grid grid-cols-3 gap-2 md:grid-cols-6 md:gap-3" role="radiogroup" aria-label="Formato">
           {CREATE_TYPES.map(({ tipo, label, icon: Icon }) => {
             const active = value.tipo === tipo;
             return (

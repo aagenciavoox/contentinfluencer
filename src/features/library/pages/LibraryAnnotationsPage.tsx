@@ -16,8 +16,8 @@ import { Text } from '../../../components/ui/Text';
 import { dia } from '../../../lib/dates';
 import { MobileFilterSelect, MobileFilterSheet } from '../../../mobile/components/MobileFilterSheet';
 import { MobileSearchBar } from '../../../mobile/components/MobileSearchBar';
-import type { LibraryFormatFilter } from '../../analytics/lib/libraryPeriodAnalysis';
-import { CARD_CLASS, FormatIcon, FormatTag, IconTile, LibraryFormatChips } from '../../analytics/components/LibraryAnalysisSections';
+import type { LibraryFormatFilter } from '../../library-analytics/lib/libraryPeriodAnalysis';
+import { CARD_CLASS, FormatIcon, FormatTag, IconTile, LibraryFormatChips } from '../../library-analytics/components/LibraryAnalysisSections';
 import { ANNOTATION_TYPES } from '../lib/annotationDraft';
 import { LibrarySectionTabs } from '../components/LibrarySectionTabs';
 
@@ -104,7 +104,7 @@ export function LibraryAnnotationsPage() {
                 setBusca(valor);
                 setLimite(POR_PAGINA);
               }}
-              searchPlaceholder="Buscar por texto, obra ou capítulo…"
+              searchPlaceholder="Buscar por texto, obra ou referência…"
             />
           )}
           chips={(
@@ -138,7 +138,7 @@ export function LibraryAnnotationsPage() {
               setBusca(valor);
               setLimite(POR_PAGINA);
             }}
-            placeholder="Buscar texto, obra ou capítulo"
+            placeholder="Buscar texto, obra ou referência"
             onFilterClick={() => setFiltrosMobileAbertos(true)}
             activeFilterCount={activeFilterCount}
             filterLabel="Filtrar anotações"
@@ -176,7 +176,7 @@ export function LibraryAnnotationsPage() {
         ) : (
           <>
             <Text variant="meta" className="tabular-nums">
-              {notes.length.toLocaleString('pt-BR')} {notes.length === 1 ? 'anotação' : 'anotações'} em {itemCount} {itemCount === 1 ? 'item' : 'itens'}
+              {notes.length.toLocaleString('pt-BR')} {notes.length === 1 ? 'anotação' : 'anotações'} em {itemCount} {itemCount === 1 ? 'obra' : 'obras'}
             </Text>
             <ul className="stack-sm">
               {visiveis.map(({ note, item }) => (

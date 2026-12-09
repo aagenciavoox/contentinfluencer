@@ -176,6 +176,14 @@ export function SettingsPage() {
                 },
               ]
             : []),
+          {
+            id: 'opcao-referencias-visuais',
+            title: 'Referências visuais no roteiro',
+            description: 'Marca trechos do roteiro com links de imagem e abre o painel de referências ao lado do texto.',
+            enabled: writingWorkspace.visualReferences,
+            onToggle: () =>
+              updateWritingWorkspace({ visualReferences: !writingWorkspace.visualReferences }),
+          },
         ]
       : []),
     {

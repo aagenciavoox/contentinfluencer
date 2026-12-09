@@ -1,6 +1,6 @@
-import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import type {Editor} from '@tiptap/react';
-import {AlignLeft, Columns3, PenLine, Pencil, SlidersHorizontal} from 'lucide-react';
+import {PenLine, Pencil, SlidersHorizontal} from 'lucide-react';
 import {MobileScriptEditor} from '../../../../../mobile/components/MobileScriptEditor';
 import type {CommentPatch} from '../../../../../components/editors/commentModel';
 import {AppButton} from '../../../../../components/ui/AppButton';
@@ -9,11 +9,17 @@ import {Text} from '../../../../../components/ui/Text';
 import {SegmentTabs} from '../../../../../components/ui/SegmentTabs';
 import {SelectField} from '../../../../../components/ui/SelectField';
 import {useAppContext} from '../../../../../context/AppContext';
-import type {CarouselSlide, Content, ContentPlataforma, Pilar, Serie, WritingMode} from '../../../../../lib/database';
+import type {CarouselSlide, Content, ContentPlataforma, Pilar, Serie, WritingMode} from '../../../../../lib/databaseTypes';
 import {cn, htmlToReadableText} from '../../../../../lib/utils';
-import {shouldOpenDraftByDefault} from '../../../../settings/lib/writingWorkspace';
+import {isVisualReferencesEnabled, shouldOpenDraftByDefault} from '../../../../settings/lib/writingWorkspace';
 import {WRITING_MODE_LABELS, WRITING_MODES, normalizeWritingMode, podeTrocarModoDeEscrita, writingModeChange} from '../../../lib/carouselSlides';
-import {blocosDesdeRoteiro, blocosParaHtml, htmlParaBlocos, type YoutubeBloco} from '../../../lib/youtubeBlocos';
+import type {YoutubeBloco} from '../../../lib/youtubeBlocos';
+import {
+  isScriptReferenceNote,
+  mergeScriptNotesWithReferences,
+  splitScriptCommentsAndReferences,
+  type YoutubeReferencia,
+} from '../../../lib/youtubeReferencias';
 import {
   CONTENT_STATUS,
   getStatusOptions,
@@ -35,7 +41,6 @@ import {
   type ScriptBlockLabel,
 } from '../ScriptBlockToolbar';
 import {WritingNotesPane} from '../WritingNotesPane';
-import {YoutubeColunasEditor} from '../YoutubeColunasEditor';
 import {YoutubeScriptHeader} from '../YoutubeScriptHeader';
 
 export type ScriptDraft = {
@@ -158,6 +163,7 @@ export function RoteiroSection({
   const notesUserOverrideRef = useRef(false);
   const {state} = useAppContext();
   const openDraftByDefault = shouldOpenDraftByDefault(state.preferences);
+  const visualReferencesEnabled = !mobileComposer && isVisualReferencesEnabled(state.preferences);
   const isPosted = draft.status === CONTENT_STATUS.POSTADO;
   const writingMode = normalizeWritingMode(draft.writingMode);
   const isCarousel = writingMode === 'carrossel';
@@ -170,18 +176,24 @@ export function RoteiroSection({
     pane: 'write' | 'manage';
   } | null>(null);
   const [notesChoice, setNotesChoice] = useState<{contentId: string; open: boolean} | null>(null);
+  const [referencesChoice, setReferencesChoice] = useState<{contentId: string; open: boolean} | null>(null);
   const [structureChoice, setStructureChoice] = useState<{contentId: string; open: boolean} | null>(null);
-  const [visaoChoice, setVisaoChoice] = useState<{contentId: string; visao: 'texto' | 'colunas'} | null>(null);
   const [draftEditor, setDraftEditor] = useState<Editor | null>(null);
   const [focusedPane, setFocusedPane] = useState<'script' | 'draft'>('script');
   const [draftScrollTop, setDraftScrollTop] = useState(0);
   const [draftClosedThisSession, setDraftClosedThisSession] = useState(false);
   const [draftSessionHintDismissed, setDraftSessionHintDismissed] = useState(false);
   const [mobileSubTab, setMobileSubTab] = useState<'roteiro' | 'legenda'>('roteiro');
+  const draftScriptNotesRef = useRef(draft.scriptNotes);
+  draftScriptNotesRef.current = draft.scriptNotes;
+  const {comments: scriptComments, references: visualReferences, legacyBlockNotes} = useMemo(
+    () => splitScriptCommentsAndReferences(draft.scriptNotes, draft.youtubeBlocos),
+    [draft.scriptNotes, draft.youtubeBlocos],
+  );
+  const notasGerais = draft.referencias ?? (legacyBlockNotes || '');
   const workspacePane = workspacePaneChoice?.contentId === contentId
     ? workspacePaneChoice.pane
     : 'write';
-  const visaoYoutube = visaoChoice?.contentId === (contentId ?? '') ? visaoChoice.visao : 'texto';
   const handleWorkspacePrimary = (actionId?: ContentPrimaryActionId) => {
     const id = actionId ?? primaryAction?.id;
     onPrimaryAction?.(actionId);
@@ -192,6 +204,8 @@ export function RoteiroSection({
   const notesOpen = notesChoice?.contentId === contentId
     ? notesChoice.open
     : false;
+  const referencesOpen = visualReferencesEnabled
+    && (referencesChoice?.contentId === contentId ? referencesChoice.open : false);
   // Estrutura começa aberta no YouTube; fechar vale só para este roteiro.
   const structureOpen = structureChoice?.contentId === contentId ? structureChoice.open : true;
   const setStructureOpen = (open: boolean) => setStructureChoice({contentId, open});
@@ -202,9 +216,18 @@ export function RoteiroSection({
       setFocusedPane('script');
       if (openDraftByDefault) setDraftClosedThisSession(true);
     } else {
+      setReferencesChoice({contentId, open: false});
       setDraftClosedThisSession(false);
     }
   }, [contentId, openDraftByDefault]);
+  const setReferencesOpen = useCallback((open: boolean) => {
+    setReferencesChoice({contentId, open});
+    if (open) {
+      notesUserOverrideRef.current = true;
+      setNotesChoice({contentId, open: false});
+      setFocusedPane('script');
+    }
+  }, [contentId]);
 
   // Troca de roteiro: a preferência volta a valer; ação nesta edição reinicia.
   useEffect(() => {
@@ -314,6 +337,15 @@ export function RoteiroSection({
     />
   ) : null;
 
+  const referencesButton = visualReferencesEnabled && !isCarousel && workspacePane === 'write' ? (
+    <PaneToggleButton
+      label={visualReferences.length > 0 ? `Referências · ${visualReferences.length}` : 'Referências'}
+      open={referencesOpen}
+      onToggle={() => setReferencesOpen(!referencesOpen)}
+      title={referencesOpen ? 'Fechar referências' : 'Abrir referências'}
+    />
+  ) : null;
+
   const structureButton = isYoutube && layout === 'workspace' && !mobileComposer && workspacePane === 'write' ? (
     <PaneToggleButton
       label="Estrutura"
@@ -323,21 +355,34 @@ export function RoteiroSection({
     />
   ) : null;
 
+  const handleVisualReferencesChange = (nextRefs: YoutubeReferencia[], scriptHtml?: string) => {
+    const merged = mergeScriptNotesWithReferences(draftScriptNotesRef.current, nextRefs, authorName);
+    draftScriptNotesRef.current = merged;
+    onChange({
+      ...(scriptHtml !== undefined ? {script: scriptHtml} : {}),
+      scriptNotes: merged,
+      ...(draft.youtubeBlocos ? {youtubeBlocos: null} : {}),
+      ...(!draft.referencias && legacyBlockNotes ? {referencias: legacyBlockNotes} : {}),
+    });
+  };
+
   const scriptWorkspace = (fullscreenAside?: ReactNode) => (
     <ContentScriptWorkspace
       script={draft.script}
-      scriptNotes={draft.scriptNotes}
+      scriptNotes={scriptComments}
       documentTitle={draft.title?.trim() || 'Novo roteiro'}
       authorName={authorName}
-      referencias={draft.referencias}
-      onScriptChange={html => {
-        if (isYoutube && draft.youtubeBlocos) {
-          onChange({script: html, youtubeBlocos: htmlParaBlocos(html, draft.youtubeBlocos)});
-          return;
-        }
-        onChange({script: html});
-      }}
-      onReferenciasChange={value => onChange({referencias: value})}
+      referencias={notasGerais}
+      onScriptChange={html => onChange({script: html})}
+      onReferenciasChange={value =>
+        onChange({
+          referencias: value,
+          ...(draft.youtubeBlocos ? {youtubeBlocos: null} : {}),
+          ...(visualReferences.length > 0 && !(draft.scriptNotes ?? []).some(isScriptReferenceNote)
+            ? {scriptNotes: mergeScriptNotesWithReferences(draftScriptNotesRef.current, visualReferences, authorName)}
+            : {}),
+        })
+      }
       saveState={saveState}
       showReferencias={layout !== 'workspace'}
       writingToolbar={writingWorkspace}
@@ -354,10 +399,15 @@ export function RoteiroSection({
       onRegisterInsertHandler={handler => {
         insertIntoScriptRef.current = handler;
       }}
-      toolbarEnd={structureButton || notesButton ? <>{structureButton}{notesButton}</> : undefined}
+      toolbarEnd={structureButton || referencesButton || notesButton ? <>{structureButton}{referencesButton}{notesButton}</> : undefined}
       youtube={isYoutube}
       structurePanelOpen={structureOpen}
       onStructurePanelChange={setStructureOpen}
+      visualReferencesEnabled={visualReferencesEnabled}
+      referencesPanelOpen={referencesOpen}
+      onReferencesPanelChange={setReferencesOpen}
+      visualReferences={visualReferences}
+      onVisualReferencesChange={handleVisualReferencesChange}
       {...annotationHandlers}
     />
   );
@@ -383,48 +433,7 @@ export function RoteiroSection({
   /** Área de escrita do modo atual: roteiro em texto ou telas do carrossel. */
   const writingArea = (fullscreenAside?: ReactNode) => (isCarousel ? carouselEditor : scriptWorkspace(fullscreenAside));
 
-  const guardarBlocos = (blocos: YoutubeBloco[]) => {
-    onChange({youtubeBlocos: blocos, script: blocosParaHtml(blocos)});
-  };
-
-  const escolherVisao = (proxima: 'texto' | 'colunas') => {
-    if (proxima === 'colunas' && draft.youtubeBlocos == null) {
-      guardarBlocos(blocosDesdeRoteiro(draft.script, draft.youtubeBlocos));
-    }
-    setVisaoChoice({contentId: contentId ?? '', visao: proxima});
-  };
-
-  const seletorVisaoYoutube = isYoutube ? (
-    <SegmentTabs<'texto' | 'colunas'>
-      ariaLabel="Visão do roteiro"
-      activateOnPointerDown
-      value={visaoYoutube}
-      onChange={escolherVisao}
-      options={[
-        {id: 'texto', label: 'Texto', icon: <AlignLeft className="h-3.5 w-3.5" />},
-        {id: 'colunas', label: 'Colunas', icon: <Columns3 className="h-3.5 w-3.5" />},
-      ]}
-    />
-  ) : null;
-
-  /** No YouTube longo do computador, Texto e Colunas editam os mesmos blocos. */
-  const areaDeEscrita = (fullscreenAside?: ReactNode, incluirSeletorVisao = true) => {
-    if (!isYoutube) return writingArea(fullscreenAside);
-    return (
-      <div className="stack-sm">
-        {incluirSeletorVisao ? seletorVisaoYoutube : null}
-        {visaoYoutube === 'colunas' ? (
-          <YoutubeColunasEditor
-            blocos={draft.youtubeBlocos ?? blocosDesdeRoteiro(draft.script)}
-            onChange={guardarBlocos}
-            documentTitle={draft.title?.trim() || 'Novo roteiro'}
-            authorName={authorName}
-            saveState={saveState}
-          />
-        ) : writingArea(fullscreenAside)}
-      </div>
-    );
-  };
+  const areaDeEscrita = (fullscreenAside?: ReactNode) => writingArea(fullscreenAside);
 
   const captionEditor = (
     <PlatformCopyEditor
@@ -547,7 +556,6 @@ export function RoteiroSection({
               }}
               proposta={draft.proposta ?? ''}
               onPropostaChange={proposta => onChange({proposta})}
-              viewSelector={workspacePane === 'write' ? seletorVisaoYoutube : undefined}
               temaChips={<ContentTemaChips temaIds={draft.temaIds} max={6} />}
             />
           ) : (
@@ -614,7 +622,6 @@ export function RoteiroSection({
                 notesOpen
                   ? notesPane('h-full max-h-none min-h-0 flex-1 rounded-none border-0 shadow-none')
                   : undefined,
-                false,
               )}
             </div>
           )}
@@ -736,7 +743,7 @@ export function RoteiroSection({
                 onSave={onSave}
                 hasUnsavedChanges={hasUnsavedChanges}
                 authorName={authorName}
-                annotations={draft.scriptNotes || []}
+                annotations={scriptComments}
                 {...annotationHandlers}
               />
             )}

@@ -7,7 +7,7 @@ export type BibliotecaCapaFilter = 'Todos' | 'sem' | 'com';
 const SORT_OPTIONS = [
   { label: 'Recentes', value: 'recentes' },
   { label: 'Título A–Z', value: 'titulo:asc' },
-  { label: 'Autor A–Z', value: 'autor:asc' },
+  { label: 'Autoria A–Z', value: 'autor:asc' },
   { label: 'Status A–Z', value: 'status:asc' },
   { label: 'Maior nota', value: 'nota:desc' },
   { label: 'Terminados por último', value: 'fim:desc' },
@@ -54,7 +54,7 @@ export function LibraryToolbar({
       filters={[
         {
           id: 'tipo',
-          label: 'Tipo',
+          label: 'Formato',
           value: filtroTipo,
           onChange: value => onFiltroTipoChange(value as BibliotecaTipo | 'Todos'),
           options: [

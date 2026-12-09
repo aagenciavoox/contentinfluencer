@@ -1,7 +1,12 @@
-import {useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import type {Editor} from '@tiptap/react';
 import {ChevronDown, Clapperboard, Heading2} from 'lucide-react';
 import {insertSectionAfterCursor} from '../../../../components/editors/scriptSections';
+import {
+  addReferenceAnchor,
+  collectReferenceRanges,
+  removeReferenceAnchor,
+} from '../../../../components/editors/referenceAnchors';
 import {RichTextEditor} from '../../../../components/editors/RichTextEditor';
 import type {CommentPatch} from '../../../../components/editors/commentModel';
 import {useAuth} from '../../../../context/AuthContext';
@@ -11,9 +16,11 @@ import {RoteiroTypographyControls} from './RoteiroTypographyControls';
 import {AppButton} from '../../../../components/ui/AppButton';
 import {Skeleton} from '../../../../components/ui/Skeleton';
 import {Text} from '../../../../components/ui/Text';
-import type {Content} from '../../../../lib/database';
+import type {Content} from '../../../../lib/databaseTypes';
 import {cn} from '../../../../lib/utils';
+import {generateUUID} from '../../../../utils/uuid';
 import {templateSectionsHtml} from '../../lib/youtubeScript';
+import {isScriptReferenceNote, type YoutubeReferencia} from '../../lib/youtubeReferencias';
 import {
   ScriptBlockToolbar,
   appendScriptBlock,
@@ -21,6 +28,7 @@ import {
   type ScriptInsertItem,
 } from './ScriptBlockToolbar';
 import {ScriptStructurePanel} from './ScriptStructurePanel';
+import {ScriptReferencesPanel, type PendingReferenceSelection} from './YoutubeReferenciasColumn';
 
 interface ContentScriptWorkspaceProps {
   script: string | null;
@@ -58,6 +66,12 @@ interface ContentScriptWorkspaceProps {
   /** Painel Estrutura à esquerda (só no modo YouTube). */
   structurePanelOpen?: boolean;
   onStructurePanelChange?: (open: boolean) => void;
+  /** Referências visuais ancoradas ao texto (configurável nas Configurações). */
+  visualReferencesEnabled?: boolean;
+  referencesPanelOpen?: boolean;
+  onReferencesPanelChange?: (open: boolean) => void;
+  visualReferences?: readonly YoutubeReferencia[];
+  onVisualReferencesChange?: (next: YoutubeReferencia[], scriptHtml?: string) => void;
 }
 
 export function ContentScriptWorkspace({
@@ -92,16 +106,125 @@ export function ContentScriptWorkspace({
   youtube = false,
   structurePanelOpen = false,
   onStructurePanelChange,
+  visualReferencesEnabled = false,
+  referencesPanelOpen = false,
+  onReferencesPanelChange,
+  visualReferences = [],
+  onVisualReferencesChange,
 }: ContentScriptWorkspaceProps) {
   const [refsOpen, setRefsOpen] = useState(() => (referencias?.trim().length ?? 0) > 0);
   const [scriptEditor, setScriptEditor] = useState<Editor | null>(null);
   const [focusMode, setFocusMode] = useState(false);
+  const [pendingSelection, setPendingSelection] = useState<PendingReferenceSelection | null>(null);
+  const [activeRefId, setActiveRefId] = useState<string | null>(null);
+  const scriptWrapRef = useRef<HTMLDivElement | null>(null);
+  const visualReferencesRef = useRef(visualReferences);
+  visualReferencesRef.current = visualReferences;
   const showStructure = youtube && structurePanelOpen && !bodyLoading && !bodyError;
+  const showReferencesPanel = visualReferencesEnabled && referencesPanelOpen && !bodyLoading && !bodyError;
+
+  useEffect(() => {
+    const wrap = scriptWrapRef.current;
+    if (!wrap) return;
+    wrap.querySelectorAll<HTMLElement>('.ref-anchor.is-ref-active').forEach(el => {
+      el.classList.remove('is-ref-active');
+    });
+    if (!visualReferencesEnabled || !activeRefId) return;
+    wrap.querySelectorAll<HTMLElement>(`[data-ref-id="${CSS.escape(activeRefId)}"]`).forEach(el => {
+      el.classList.add('is-ref-active');
+    });
+  }, [activeRefId, script, visualReferencesEnabled]);
+
+  const handleSaveNewReference = (selection: PendingReferenceSelection, links: string[], nota?: string) => {
+    if (!onVisualReferencesChange) return;
+    const id = generateUUID();
+    if (scriptEditor && !scriptEditor.isDestroyed) {
+      const size = scriptEditor.state.doc.content.size;
+      const from = Math.max(0, Math.min(selection.from, size));
+      const to = Math.max(from, Math.min(selection.to, size));
+      if (to > from) {
+        addReferenceAnchor(scriptEditor, id, from, to);
+      }
+    }
+    const novoItem: YoutubeReferencia = {
+      id,
+      trecho: selection.text,
+      links,
+      ...(nota ? { nota } : {}),
+    };
+    const next = [...visualReferencesRef.current, novoItem];
+    visualReferencesRef.current = next;
+    onVisualReferencesChange(
+      next,
+      scriptEditor && !scriptEditor.isDestroyed ? scriptEditor.getHTML() : undefined,
+    );
+    setPendingSelection(null);
+    setActiveRefId(id);
+  };
+
+  const handleUpdateReference = (refId: string, patch: { links: string[]; nota?: string }) => {
+    if (!onVisualReferencesChange) return;
+    const next = visualReferencesRef.current.map(item =>
+      item.id === refId
+        ? {
+          id: item.id,
+          trecho: item.trecho,
+          links: patch.links,
+          ...(patch.nota ? { nota: patch.nota } : {}),
+        }
+        : item,
+    );
+    visualReferencesRef.current = next;
+    onVisualReferencesChange(next);
+  };
+
+  const handleRemoveReference = (refId: string) => {
+    if (!onVisualReferencesChange) return;
+    if (scriptEditor && !scriptEditor.isDestroyed) {
+      removeReferenceAnchor(scriptEditor, refId);
+    }
+    const next = visualReferencesRef.current.filter(item => item.id !== refId);
+    visualReferencesRef.current = next;
+    onVisualReferencesChange(
+      next,
+      scriptEditor && !scriptEditor.isDestroyed ? scriptEditor.getHTML() : undefined,
+    );
+    setActiveRefId(atual => (atual === refId ? null : atual));
+  };
+
+  const handleSelectReference = (refId: string) => {
+    setActiveRefId(refId);
+    if (!scriptEditor || scriptEditor.isDestroyed) return;
+    const range = collectReferenceRanges(scriptEditor.state.doc).get(refId);
+    if (range) {
+      scriptEditor.chain().setTextSelection(range).scrollIntoView().run();
+    }
+  };
+
   // No modo foco o painel vai junto para dentro do editor (a página fica coberta).
   const structurePanel = (panelClassName: string) => (
     <ScriptStructurePanel
       editor={scriptEditor}
       onClose={() => onStructurePanelChange?.(false)}
+      className={panelClassName}
+    />
+  );
+
+  const referencesPanel = (panelClassName: string) => (
+    <ScriptReferencesPanel
+      referenciasItens={visualReferences}
+      roteiroHtml={script ?? ''}
+      notasGerais={referencias ?? ''}
+      pendingSelection={pendingSelection}
+      activeRefId={activeRefId}
+      onSaveNew={handleSaveNewReference}
+      onCancelNew={() => setPendingSelection(null)}
+      onUpdateItem={handleUpdateReference}
+      onRemoveItem={handleRemoveReference}
+      onSelectItem={handleSelectReference}
+      onNotasChange={onReferenciasChange}
+      onFocusEditor={() => scriptEditor?.commands.focus()}
+      onClose={() => onReferencesPanelChange?.(false)}
       className={panelClassName}
     />
   );
@@ -141,6 +264,7 @@ export function ContentScriptWorkspace({
       writingToolbar
         ? 'flex min-h-[calc(100dvh-14rem)] flex-col overflow-visible rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-elevated)]'
         : 'cms-panel flex max-h-[calc(100dvh-10.5rem)] min-h-[28rem] flex-col overflow-hidden',
+      visualReferencesEnabled && 'has-visual-refs',
       className,
     )}>
       {writingToolbar ? (
@@ -182,13 +306,13 @@ export function ContentScriptWorkspace({
             ) : null}
           </div>
         ) : (
-          <div className={cn('flex min-h-0 flex-1', showStructure ? 'flex-row' : 'flex-col')}>
+          <div className={cn('flex min-h-0 flex-1', (showStructure || (showReferencesPanel && !focusMode)) ? 'flex-row' : 'flex-col')}>
           {showStructure && !focusMode ? (
             <div className="w-64 shrink-0 border-r border-[var(--border-color)] xl:w-72">
               {structurePanel('sticky top-0 h-[calc(100dvh-9rem)] max-h-full')}
             </div>
           ) : null}
-          <div className="roteiro-typography contents" style={roteiroTypographyStyle(typography)}>
+          <div ref={scriptWrapRef} className="roteiro-typography contents" style={roteiroTypographyStyle(typography)}>
           <RichTextEditor
             variant="workspace"
             formatBar={writingToolbar ? 'writing' : 'full'}
@@ -199,11 +323,21 @@ export function ContentScriptWorkspace({
             placeholder="Escreva o roteiro…"
             authorName={authorName}
             documentTitle={documentTitle}
-            annotations={scriptNotes || []}
+            annotations={(scriptNotes || []).filter(note => !isScriptReferenceNote(note))}
             onAddAnnotation={onAddAnnotation}
             onRemoveAnnotation={onRemoveAnnotation}
             onUpdateAnnotation={onUpdateAnnotation}
             onPatchAnnotation={onPatchAnnotation}
+            onAddReference={visualReferencesEnabled ? selection => {
+              setActiveRefId(null);
+              setPendingSelection(selection);
+              onReferencesPanelChange?.(true);
+            } : undefined}
+            onReferenceAnchorClick={visualReferencesEnabled ? refId => {
+              setPendingSelection(null);
+              setActiveRefId(refId);
+              onReferencesPanelChange?.(true);
+            } : undefined}
             toolbarStart={
               <>
               <ScriptBlockToolbar
@@ -220,6 +354,7 @@ export function ContentScriptWorkspace({
             saveState={saveState}
             fullscreenAside={fullscreenAside}
             focusStart={showStructure ? structurePanel('h-full') : undefined}
+            focusEnd={showReferencesPanel ? referencesPanel('h-full') : undefined}
             onFullscreenChange={open => {
               setFocusMode(open);
               onFullscreenChange?.(open);
@@ -235,14 +370,20 @@ export function ContentScriptWorkspace({
                 ? 'min-h-[calc(100dvh-18rem)] border-0 bg-[var(--bg-elevated)] shadow-none'
                 : 'h-full min-h-0 border-0 bg-[var(--bg-elevated)] shadow-none',
               showStructure && 'min-w-0 flex-1 rounded-l-none',
+              showReferencesPanel && 'min-w-0 flex-1 rounded-r-none',
             )}
           />
           </div>
+          {showReferencesPanel && !focusMode ? (
+            <div className="w-72 shrink-0 border-l border-[var(--border-color)] xl:w-80">
+              {referencesPanel(writingToolbar ? 'sticky top-0 h-[calc(100dvh-9rem)] max-h-full' : 'h-full max-h-full')}
+            </div>
+          ) : null}
           </div>
         )}
       </div>
 
-      {showReferencias ? (
+      {showReferencias && !visualReferencesEnabled ? (
         <div className="shrink-0 overflow-hidden border-t border-[var(--border-color)]">
           <button
             type="button"

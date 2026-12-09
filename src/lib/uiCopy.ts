@@ -94,7 +94,7 @@ export const CONFIRM = {
     cancelLabel: 'Manter como ideia',
   },
   excluirBiblioteca: (titulo: string) => ({
-    message: `Excluir "${titulo}" da biblioteca? As anotações deste livro são excluídas junto, sem volta. Os roteiros vinculados continuam salvos.`,
+    message: `Excluir "${titulo}" da biblioteca? As anotações desta obra são excluídas junto, sem volta. Os roteiros vinculados continuam salvos.`,
     confirmLabel: 'Excluir da biblioteca',
     cancelLabel: 'Manter na biblioteca',
   }),

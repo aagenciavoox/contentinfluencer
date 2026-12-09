@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {Check, Eye, Flag, MessageSquare, MoreHorizontal, Sparkles} from 'lucide-react';
 import {Badge} from '../../../../components/ui/Badge';
 import {Text} from '../../../../components/ui/Text';
-import type {Content, Pilar, Platform, Serie} from '../../../../lib/database';
+import type {Content, Pilar, Platform, Serie} from '../../../../lib/databaseTypes';
 import {cn} from '../../../../lib/utils';
 import {ContentEntityTags} from '../ContentEntityTags';
 import {
@@ -14,6 +14,7 @@ import {
   isRecentlyCreated,
 } from '../../lib/contentCardMeta';
 import {statusNaTela} from '../../lib/esteiraDisplay';
+import {isScriptReferenceNote} from '../../lib/youtubeReferencias';
 import { rotuloDaRef } from '../../../contas/lib/contas';
 
 interface PipelineContentCardProps {
@@ -50,7 +51,7 @@ export function PipelineContentCard({
   const isNew = isRecentlyCreated(content);
   const platformName = resolvePrimaryPlatformName(content, platforms);
   const selo = statusNaTela(content, platforms);
-  const notesCount = (content.scriptNotes || []).length;
+  const notesCount = (content.scriptNotes || []).filter(note => !isScriptReferenceNote(note)).length;
   const wordCount = getScriptWordCount(content);
 
   return (

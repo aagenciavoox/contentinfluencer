@@ -21,8 +21,9 @@ import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
-import type { AgendaItem, BibliotecaItem, Content } from '../../../lib/database';
+import { unidadeProgressoDoItem, type AgendaItem, type BibliotecaItem, type Content } from '../../../lib/databaseTypes';
 import type { DetailBackState } from '../../../lib/navigation/detailBack';
+import { formatarProgressoUnidade } from '../../library/lib/libraryStatus';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { LeiturasLista } from '../../editorial/components/LeiturasLista';
 import type { Leitura } from '../../editorial/lib/editorialReadings';
@@ -612,12 +613,12 @@ export function TodayDesktopWorkspace({
             )}
           </Surface>
 
-          {/* Card 2: Leitura & Tom editorial */}
+          {/* Card 2: Biblioteca & Tom editorial */}
           {libraryEnabled || toneReminder ? (
             <Surface variant="outlined" padding="none" className="overflow-hidden">
               <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4">
                 <Text variant="eyebrow">
-                  {libraryEnabled ? 'Leitura & Tom editorial' : 'Tom editorial'}
+                  {libraryEnabled ? 'Biblioteca & Tom editorial' : 'Tom editorial'}
                 </Text>
                 <Link
                   to="/editorial"
@@ -630,7 +631,7 @@ export function TodayDesktopWorkspace({
               <div className="stack-sm px-4 pb-4">
                 {libraryEnabled ? (
                   bookError ? (
-                    <TodayLoadError label="a leitura atual" onRetry={onRetryBook} />
+                    <TodayLoadError label="a obra atual" onRetry={onRetryBook} />
                   ) : bookLoading ? (
                     <Skeleton className="h-36 w-full rounded-[var(--radius-sm)]" />
                   ) : book ? (
@@ -672,9 +673,11 @@ export function TodayDesktopWorkspace({
                         <div className="stack-xs pt-1">
                           <div className="flex items-center justify-between gap-2">
                             <Text variant="meta">
-                              {book.totalPaginas && book.totalPaginas > 0
-                                ? `Pág. ${book.paginasLidas ?? 0} de ${book.totalPaginas}`
-                                : `Pág. ${book.paginasLidas} · Em leitura`}
+                              {formatarProgressoUnidade(
+                                book.paginasLidas ?? 0,
+                                book.totalPaginas && book.totalPaginas > 0 ? book.totalPaginas : null,
+                                unidadeProgressoDoItem(book),
+                              )}
                             </Text>
                             {progress != null ? (
                               <Text variant="meta" className="tabular-nums">
@@ -686,7 +689,7 @@ export function TodayDesktopWorkspace({
                             <div
                               className="h-full rounded-full bg-[var(--brand-accent)] transition-all"
                               style={{ width: `${progress ?? 0}%` }}
-                              aria-label={`Progresso de leitura: ${progress ?? 0}%`}
+                              aria-label={`Progresso: ${progress ?? 0}%`}
                             />
                           </div>
                         </div>
@@ -696,10 +699,10 @@ export function TodayDesktopWorkspace({
                     <div className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] p-3">
                       <div className="min-w-0">
                         <Text variant="bodyStrong" className="t-label text-[var(--text-primary)]">
-                          Nenhum livro em leitura
+                          Nenhuma obra em andamento
                         </Text>
                         <Text variant="meta" className="block">
-                          Marque um livro como lendo na biblioteca.
+                          Marque uma obra em andamento na biblioteca.
                         </Text>
                       </div>
                       <AppButton variant="secondary" size="xs" onClick={onOpenLibrary}>

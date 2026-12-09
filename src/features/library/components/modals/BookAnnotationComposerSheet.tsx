@@ -1,7 +1,7 @@
 import { TextCount } from '../../../../components/ui/TextCount';
 import { useId, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { useAppContext } from '../../../../context/AppContext';
+import { useAppActions } from '../../../../context/AppContext';
 import { useAuth } from '../../../../context/AuthContext';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { Dialog } from '../../../../components/overlays/Dialog';
@@ -13,7 +13,7 @@ import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
 import { FilterChips } from '../../../../components/ui/FilterChips';
 import { Text } from '../../../../components/ui/Text';
-import type { BibliotecaItem } from '../../../../lib/database';
+import type { BibliotecaItem } from '../../../../lib/databaseTypes';
 import { cn } from '../../../../lib/utils';
 import { causaDoErro } from '../../../../lib/saveFeedback';
 import { ERRORS } from '../../../../lib/uiCopy';
@@ -48,12 +48,12 @@ export function BookAnnotationComposer(props: BookAnnotationComposerProps) {
 
 function AnnotationComposerForm({
   book,
-  referencePlaceholder = 'Cap. / página',
+  referencePlaceholder = 'Referência (opcional)',
   framed = true,
   onSubmitted,
   userId,
 }: BookAnnotationComposerProps & { userId: string | null }) {
-  const { dispatch } = useAppContext();
+  const { dispatch } = useAppActions();
   const isMobile = useIsMobile();
   const fieldId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -161,7 +161,7 @@ function AnnotationComposerForm({
           <input
             id={`${fieldId}-ref`}
             type="text"
-            aria-label="Capítulo ou página (opcional)"
+            aria-label={referencePlaceholder}
             lang={EDITING_LANG}
             value={novoCapitulo}
             readOnly={saving}
@@ -172,7 +172,7 @@ function AnnotationComposerForm({
                 handleAddAnotacao();
               }
             }}
-            placeholder="Capítulo ou página (opcional)"
+            placeholder={referencePlaceholder}
             className={fieldClass}
           />
 

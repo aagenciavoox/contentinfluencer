@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import type { BibliotecaItem } from '../../../lib/database';
+import type { BibliotecaItem, BibliotecaUnidadeProgresso } from '../../../lib/databaseTypes';
 
 type BibliotecaTipo = BibliotecaItem['tipo'];
 type StatusLeitura = BibliotecaItem['status'];
@@ -38,18 +38,74 @@ export function faseDoStatus(status: StatusLeitura): StatusFase | null {
   return STATUS_FASES.find(fase => STATUS_POR_FASE[fase].includes(status)) ?? null;
 }
 
-const ASSISTIR: ReadonlySet<BibliotecaTipo | 'Todos'> = new Set(['filme', 'série', 'anime']);
-
-/** Rótulo da fase no tipo filtrado: livros leem, filmes e séries se assistem. */
+/** Rótulo da fase no tipo filtrado: visão mista usa termos neutros; livros leem, filmes e séries se assistem. */
 export function rotuloDaFase(fase: StatusFase, tipo: BibliotecaTipo | 'Todos'): string {
-  if (fase === 'abandonado') return 'Abandonados';
-  if (ASSISTIR.has(tipo)) {
-    return { andamento: 'Assistindo', quero: 'Quero ver', concluido: 'Assistidos' }[fase];
+  if (tipo === 'Todos') {
+    return {
+      andamento: 'Em andamento',
+      quero: 'Próximas',
+      concluido: 'Concluídas',
+      abandonado: 'Abandonadas',
+    }[fase];
+  }
+  if (tipo === 'série') {
+    return {
+      andamento: 'Assistindo',
+      quero: 'Quero ver',
+      concluido: 'Assistidas',
+      abandonado: 'Abandonadas',
+    }[fase];
+  }
+  if (tipo === 'filme' || tipo === 'anime') {
+    return {
+      andamento: 'Assistindo',
+      quero: 'Quero ver',
+      concluido: 'Assistidos',
+      abandonado: 'Abandonados',
+    }[fase];
   }
   if (tipo === 'outro') {
-    return { andamento: 'Em andamento', quero: 'Quero consumir', concluido: 'Concluídos' }[fase];
+    return {
+      andamento: 'Em andamento',
+      quero: 'Próximos',
+      concluido: 'Concluídos',
+      abandonado: 'Abandonados',
+    }[fase];
   }
-  return { andamento: 'Lendo', quero: 'Quero ler', concluido: 'Lidos' }[fase];
+  return {
+    andamento: 'Lendo',
+    quero: 'Quero ler',
+    concluido: 'Lidos',
+    abandonado: 'Abandonados',
+  }[fase];
+}
+
+export function rotuloTodasFases(tipo: BibliotecaTipo | 'Todos'): string {
+  return tipo === 'Todos' || tipo === 'série' ? 'Todas' : 'Todos';
+}
+
+export function rotuloContinuar(tipo: BibliotecaTipo): string {
+  if (tipo === 'filme' || tipo === 'série' || tipo === 'anime') return 'Continue assistindo';
+  if (tipo === 'outro') return 'Em andamento';
+  return 'Continue lendo';
+}
+
+export function formatarProgressoUnidade(
+  atual: number,
+  total: number | null,
+  unidade: BibliotecaUnidadeProgresso,
+): string {
+  if (unidade === 'percentual') return `${atual}%`;
+  if (total != null && total > 0) {
+    if (unidade === 'capitulos') return `${atual} / ${total} caps.`;
+    if (unidade === 'episodios') return `${atual} / ${total} eps.`;
+    if (unidade === 'minutos') return `${atual} / ${total} min`;
+    return `${atual} / ${total} págs.`;
+  }
+  if (unidade === 'capitulos') return `Cap. ${atual}`;
+  if (unidade === 'episodios') return `Ep. ${atual}`;
+  if (unidade === 'minutos') return `${atual} min`;
+  return `Pág. ${atual}`;
 }
 
 // Valor da fase no endereço da página. "andamento" e "concluidos" já vêm dos links da Análise.

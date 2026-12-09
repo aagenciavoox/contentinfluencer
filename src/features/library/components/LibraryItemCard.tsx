@@ -107,7 +107,7 @@ export function LibraryItemCard({
     { id: 'idea', label: 'Transformar em ideia', onClick: onTurnIntoIdea },
     {
       id: 'primary',
-      label: isPrimaryMobileBook ? 'Deixar de ser o livro atual' : 'Definir como livro atual',
+      label: isPrimaryMobileBook ? 'Deixar de ser a obra atual' : 'Definir como obra atual',
       onClick: onTogglePrimary,
     },
   ];

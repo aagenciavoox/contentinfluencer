@@ -5,9 +5,10 @@ import { AppButton } from '../../../components/ui/AppButton';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
-import type { AgendaItem, BibliotecaItem, Content, Serie } from '../../../lib/database';
+import { unidadeProgressoDoItem, type AgendaItem, type BibliotecaItem, type Content, type Serie } from '../../../lib/databaseTypes';
 import type { DetailBackState } from '../../../lib/navigation/detailBack';
 import type { AppState } from '../../../app/providers/appState';
+import { formatarProgressoUnidade } from '../../library/lib/libraryStatus';
 import { IdeaQuickCapture } from '../../ideas/components/IdeaQuickCapture';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { LeiturasLista } from '../../editorial/components/LeiturasLista';
@@ -44,7 +45,7 @@ function CurrentBookSkeleton() {
       <div className="flex gap-4">
         <Skeleton className="h-44 w-32 shrink-0 rounded-[var(--radius-card)]" />
         <div className="min-w-0 flex-1 stack-sm">
-          <Text variant="eyebrow">Livro atual</Text>
+          <Text variant="eyebrow">Obra atual</Text>
           <Skeleton className="h-4 w-4/5" />
           <Skeleton className="h-3 w-1/2" />
         </div>
@@ -345,11 +346,19 @@ export function TodayHome({
         </section>
       ) : null}
 
-      {/* 4. Em leitura (card compacto bookhero) */}
+      {/* 4. Obra atual (card compacto) */}
       {libraryEnabled ? (
         <section className="stack-xs">
           <div className="flex items-center justify-between gap-2">
-            <Text variant="sectionTitle" as="h2">Em leitura</Text>
+            <Text variant="sectionTitle" as="h2">
+              {book
+                ? book.tipo === 'filme' || book.tipo === 'série' || book.tipo === 'anime'
+                  ? 'Assistindo agora'
+                  : book.tipo === 'outro'
+                    ? 'Em andamento'
+                    : 'Em leitura'
+                : 'Em andamento'}
+            </Text>
             <button
               type="button"
               onClick={onOpenLibrary}
@@ -359,8 +368,10 @@ export function TodayHome({
             </button>
           </div>
           {bookError ? (
-            <Surface variant="outlined" padding="md"><TodayLoadError label="a leitura atual" onRetry={onRetryBook} /></Surface>
-          ) : book ? (
+            <Surface variant="outlined" padding="md"><TodayLoadError label="a obra atual" onRetry={onRetryBook} /></Surface>
+          ) : book ? (() => {
+            const unit = unidadeProgressoDoItem(book);
+            return (
             <Surface variant="outlined" padding="sm" className="flex items-center gap-3">
               <button
                 type="button"
@@ -380,14 +391,14 @@ export function TodayHome({
                 <Text variant="itemTitle" truncate>{book.titulo}</Text>
                 <Text variant="meta" truncate>
                   {book.totalPaginas && book.totalPaginas > 0
-                    ? `${book.paginasLidas ?? 0} / ${book.totalPaginas} págs. · ${progress ?? 0}%`
-                    : book.autorDiretor || 'Em leitura'}
+                    ? `${formatarProgressoUnidade(book.paginasLidas ?? 0, book.totalPaginas, unit)}${unit !== 'percentual' ? ` · ${progress ?? 0}%` : ''}`
+                    : book.autorDiretor || book.status}
                 </Text>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
                   <div
                     className="h-full rounded-full bg-[var(--brand-accent)] transition-all"
                     style={{ width: `${progress ?? 0}%` }}
-                    aria-label={`Progresso de leitura: ${progress ?? 0}%`}
+                    aria-label={`Progresso: ${progress ?? 0}%`}
                   />
                 </div>
                 <button
@@ -395,17 +406,18 @@ export function TodayHome({
                   onClick={onOpenBook}
                   className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                 >
-                  Atualizar leitura ›
+                  Atualizar progresso ›
                 </button>
               </div>
             </Surface>
-          ) : bookLoading ? (
+            );
+          })() : bookLoading ? (
             <CurrentBookSkeleton />
           ) : (
             <Surface variant="outlined" padding="md" className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <Text variant="bodyStrong">Nenhum livro em leitura</Text>
-                <Text variant="meta">Marque uma obra como lendo para acompanhar aqui.</Text>
+                <Text variant="bodyStrong">Nenhuma obra em andamento</Text>
+                <Text variant="meta">Marque uma obra em andamento na biblioteca para acompanhar aqui.</Text>
               </div>
               <AppButton variant="secondary" size="sm" onClick={onOpenLibrary}>
                 Biblioteca

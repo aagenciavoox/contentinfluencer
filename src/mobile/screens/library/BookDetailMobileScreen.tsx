@@ -275,7 +275,7 @@ export function BookDetailMobileScreen({
             <MobileSectionHeader
               icon={BookOpen}
               tone="neutral"
-              title="Leitura"
+              title="Consumo"
               action={
                 <AppButton
                   variant="secondary"
@@ -569,10 +569,10 @@ export function BookDetailMobileScreen({
 
           {leituraNasAnotacoes ? null : (
             <label className="block stack-sm">
-              <Text variant="label" as="span" className="text-[var(--text-tertiary)]">Status de leitura</Text>
+              <Text variant="label" as="span" className="text-[var(--text-tertiary)]">Status</Text>
               <SelectField
                 block
-                ariaLabel="Status de leitura"
+                ariaLabel="Status"
                 value={infoLocal.statusLeitura}
                 onChange={(value) => onInfoLocalPatch({ statusLeitura: value as StatusLeitura })}
                 options={statusLeituraOptions.map((status) => ({ value: status, label: status }))}
