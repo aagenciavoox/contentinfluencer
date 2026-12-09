@@ -30,6 +30,17 @@ export type TranscriptionResult = {
 
 export type HandlerEnv = (name: string) => string | undefined;
 
+/** Origem aceita: ALLOWED_ORIGINS (lista separada por vírgula). Sem a variável, mantém "*". */
+function allowedOrigin(req: Request, env: HandlerEnv): string {
+  const list = (env('ALLOWED_ORIGINS') ?? '').split(',').map(item => item.trim()).filter(Boolean);
+  if (list.length === 0 || list.includes('*')) return '*';
+  const origin = req.headers.get('Origin') ?? '';
+  return list.includes(origin) ? origin : list[0];
+}
+
+const AUTH_TIMEOUT_MS = 10_000;
+const GROQ_TIMEOUT_MS = 120_000;
+
 function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -48,6 +59,7 @@ async function isSignedIn(authorization: string | null, env: HandlerEnv, fetchIm
 
   const response = await fetchImpl(`${supabaseUrl}/auth/v1/user`, {
     headers: { Authorization: authorization, apikey: anonKey },
+    signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
   });
   return response.ok;
 }
@@ -64,6 +76,18 @@ function toSegments(raw: unknown): TranscriptionSegment[] {
 }
 
 export async function handleTranscriptionRequest(
+  req: Request,
+  env: HandlerEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const response = await handleRequest(req, env, fetchImpl);
+  const origin = allowedOrigin(req, env);
+  response.headers.set('Access-Control-Allow-Origin', origin);
+  if (origin !== '*') response.headers.append('Vary', 'Origin');
+  return response;
+}
+
+async function handleRequest(
   req: Request,
   env: HandlerEnv,
   fetchImpl: typeof fetch = fetch,
@@ -111,6 +135,7 @@ export async function handleTranscriptionRequest(
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body: groqForm,
+      signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
     });
   } catch {
     return errorResponse(502, 'O serviço de transcrição não respondeu. Dá para tentar de novo em instantes.');

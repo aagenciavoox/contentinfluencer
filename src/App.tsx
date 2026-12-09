@@ -13,7 +13,7 @@ function AppRouter() {
   useEffect(() => {
     if (loading || !backendReady) return;
     // Prefetch da rota inicial enquanto o bootstrap crítico roda.
-    void import('./pages/Creation');
+    void import('./features/creation/pages/CreationHubPage');
   }, [backendReady, loading]);
 
   if (loading) {
@@ -47,7 +47,7 @@ function AppRouter() {
             <Text variant="meta" as="p" className="mt-4">
               Copie a chave <strong>anon public</strong> em{' '}
               <a
-                href="https://supabase.com/dashboard/project/aftffcaychrfffefkeoj/settings/api"
+                href="https://supabase.com/dashboard"
                 target="_blank"
                 rel="noreferrer"
                 className="underline"

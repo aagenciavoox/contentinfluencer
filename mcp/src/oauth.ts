@@ -9,6 +9,11 @@ import type {IncomingMessage, ServerResponse} from 'node:http';
 
 const ACCESS_TTL_S = 30 * 24 * 60 * 60;
 const CODE_TTL_MS = 5 * 60 * 1000;
+const REFRESH_TTL_S = 180 * 24 * 60 * 60;
+const MAX_FORM_BYTES = 64 * 1024;
+const MAX_PENDING_CODES = 50;
+const MAX_AUTHORIZE_FAILURES = 5;
+const AUTHORIZE_LOCK_MS = 60 * 1000;
 
 interface PendingCode {
   clientId: string;
@@ -18,6 +23,15 @@ interface PendingCode {
 }
 
 const codes = new Map<string, PendingCode>();
+let authorizeFailures = 0;
+let authorizeLockedUntil = 0;
+
+function purgeExpiredCodes(): void {
+  const now = Date.now();
+  for (const [code, pending] of codes) {
+    if (pending.expiresAt < now) codes.delete(code);
+  }
+}
 
 export function baseUrl(req: IncomingMessage): string {
   const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost');
@@ -61,7 +75,12 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
 
 async function readForm(req: IncomingMessage): Promise<Record<string, string>> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_FORM_BYTES) throw new Error('Corpo da requisição grande demais');
+    chunks.push(chunk);
+  }
   const raw = Buffer.concat(chunks).toString('utf8');
   if (String(req.headers['content-type']).includes('application/json')) {
     return raw ? JSON.parse(raw) : {};
@@ -158,13 +177,26 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, pat
       return true;
     }
 
+    if (Date.now() < authorizeLockedUntil) {
+      res.writeHead(429, {'content-type': 'text/html; charset=utf-8', 'retry-after': String(Math.ceil(AUTHORIZE_LOCK_MS / 1000))})
+        .end(authorizePage(params, 'Muitas tentativas. Aguarde um minuto e tente de novo.'));
+      return true;
+    }
     const chave = params.get('chave') ?? '';
     params.delete('chave');
     if (!safeEqual(chave.trim(), secret)) {
+      authorizeFailures += 1;
+      if (authorizeFailures >= MAX_AUTHORIZE_FAILURES) {
+        authorizeFailures = 0;
+        authorizeLockedUntil = Date.now() + AUTHORIZE_LOCK_MS;
+      }
       res.writeHead(401, {'content-type': 'text/html; charset=utf-8'}).end(authorizePage(params, 'Chave incorreta.'));
       return true;
     }
 
+    authorizeFailures = 0;
+    purgeExpiredCodes();
+    if (codes.size >= MAX_PENDING_CODES) codes.delete(codes.keys().next().value!);
     const code = randomBytes(24).toString('base64url');
     codes.set(code, {clientId: params.get('client_id') ?? '', redirectUri, challenge, expiresAt: Date.now() + CODE_TTL_MS});
     const target = new URL(redirectUri);
@@ -181,7 +213,7 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, pat
       access_token: issue(secret, 'at', Math.floor(Date.now() / 1000) + ACCESS_TTL_S),
       token_type: 'Bearer',
       expires_in: ACCESS_TTL_S,
-      refresh_token: issue(secret, 'rt', 0),
+      refresh_token: issue(secret, 'rt', Math.floor(Date.now() / 1000) + REFRESH_TTL_S),
       scope: 'content-os',
     });
 

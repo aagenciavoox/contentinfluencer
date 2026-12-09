@@ -94,8 +94,10 @@ const httpServer = createHttpServer(async (req, res) => {
   }
 });
 
-httpServer.listen(port, () => {
-  console.error(`content-os MCP (HTTP) em http://localhost:${port}/mcp`);
+// Só a própria máquina por padrão (o túnel conecta por 127.0.0.1). CONTENT_OS_MCP_HOST=0.0.0.0 abre para a rede.
+const host = process.env.CONTENT_OS_MCP_HOST?.trim() || '127.0.0.1';
+httpServer.listen(port, host, () => {
+  console.error(`content-os MCP (HTTP) em http://${host}:${port}/mcp`);
   getSession()
     .then(session => console.error(`Login ok: ${session.email}`))
     .catch(error => console.error(`Aviso: ${error.message}`));

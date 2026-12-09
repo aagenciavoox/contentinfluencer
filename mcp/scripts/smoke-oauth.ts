@@ -2,7 +2,7 @@ import {createHash, randomBytes} from 'node:crypto';
 import {resolve} from 'node:path';
 
 process.loadEnvFile(resolve(import.meta.dirname, '..', '.env'));
-const base = process.argv[2] ?? `http://localhost:${process.env.CONTENT_OS_MCP_PORT || 3333}`;
+const base = process.argv[2] ?? `http://127.0.0.1:${process.env.CONTENT_OS_MCP_PORT || 3333}`;
 const secret = process.env.CONTENT_OS_MCP_TOKEN!;
 
 const step = (label: string, ok: boolean, extra = '') => {
@@ -32,7 +32,7 @@ const params = new URLSearchParams({
   state: 'xyz', code_challenge: challenge, code_challenge_method: 'S256', scope: 'content-os',
 });
 const page = await fetch(`${meta.authorization_endpoint}?${params}`);
-step('página de autorização', page.status === 200 && (await page.text()).includes('Conectar ao Content OS'));
+step('pÃ¡gina de autorizaÃ§Ã£o', page.status === 200 && (await page.text()).includes('Conectar ao Content OS'));
 
 const wrong = await fetch(meta.authorization_endpoint, {method: 'POST', body: new URLSearchParams({...Object.fromEntries(params), chave: 'errada'}), redirect: 'manual'});
 step('chave errada recusada', wrong.status === 401);

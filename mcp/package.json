@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/index.ts",
     "http": "node src/http.ts",
-    "tunnel": "npx -y cloudflared tunnel --url http://localhost:3333",
+    "tunnel": "npx -y cloudflared tunnel --url http://127.0.0.1:3333",
     "public": "node scripts/public.ts",
     "autostart:install": "node scripts/autostart.ts install",
     "autostart:uninstall": "node scripts/autostart.ts uninstall",

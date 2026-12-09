@@ -3,12 +3,12 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {resolve} from 'node:path';
 
 process.loadEnvFile(resolve(import.meta.dirname, '..', '.env'));
-const base = process.argv[2] ?? `http://localhost:${process.env.CONTENT_OS_MCP_PORT || 3333}`;
+const base = process.argv[2] ?? `http://127.0.0.1:${process.env.CONTENT_OS_MCP_PORT || 3333}`;
 const token = process.env.CONTENT_OS_MCP_TOKEN;
 if (!token) throw new Error('CONTENT_OS_MCP_TOKEN ausente: rode npm run http uma vez para gerar.');
 
 const denied = await fetch(`${base}/mcp/chave-errada`, {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}'});
-console.log(`chave errada → ${denied.status} ${denied.status === 401 ? 'ok' : 'FALHOU'}`);
+console.log(`chave errada â†’ ${denied.status} ${denied.status === 401 ? 'ok' : 'FALHOU'}`);
 
 const client = new Client({name: 'content-os-smoke-http', version: '0.0.0'});
 await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/${token}`)));
