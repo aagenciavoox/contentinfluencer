@@ -5,20 +5,21 @@
  * A ficha da biblioteca espelha BibliotecaItemMeta, em colunas de `biblioteca_items`.
  */
 
+import { getPostingWindowFromTime, POSTING_WINDOWS, type PostingWindowId } from '../../src/features/contents/lib/postingWindow.ts';
+import { chaveTema, normalizarNomeTema } from '../../src/features/contents/lib/temas.ts';
+
+export { chaveTema, normalizarNomeTema };
+
 export const JANELAS = ['manha', 'tarde', 'noite'] as const;
-export type Janela = (typeof JANELAS)[number];
+export type Janela = PostingWindowId;
 
-export const HORA_DA_JANELA: Record<Janela, string> = {
-  manha: '09:00',
-  tarde: '14:00',
-  noite: '20:00',
-};
+export const HORA_DA_JANELA: Record<Janela, string> = Object.fromEntries(
+  POSTING_WINDOWS.map(window => [window.id, window.defaultTime]),
+) as Record<Janela, string>;
 
-export const JANELA_ROTULO: Record<Janela, string> = {
-  manha: 'Manhã',
-  tarde: 'Tarde',
-  noite: 'Noite',
-};
+export const JANELA_ROTULO: Record<Janela, string> = Object.fromEntries(
+  POSTING_WINDOWS.map(window => [window.id, window.label]),
+) as Record<Janela, string>;
 
 /** Valores salvos em contents.formato_visual quando o campo é o formato de tela. */
 export const FORMATOS_VISUAIS = [
@@ -86,15 +87,10 @@ export function horaCurta(value: string | null | undefined): string | null {
   return match ? `${match[1]}:${match[2]}` : null;
 }
 
-/** Manhã 05:00–11:59, tarde 12:00–17:59, noite no resto. Igual ao seletor do roteiro. */
+/** Manhã 05:00–11:59, tarde 12:00–17:59, noite no resto. Fonte única em postingWindow.ts. */
 export function janelaDaHora(hora: string | null | undefined): Janela | null {
   const curta = horaCurta(hora);
-  if (!curta) return null;
-  const hours = Number(curta.slice(0, 2));
-  if (Number.isNaN(hours)) return null;
-  if (hours >= 5 && hours < 12) return 'manha';
-  if (hours >= 12 && hours < 18) return 'tarde';
-  return 'noite';
+  return curta ? getPostingWindowFromTime(curta)?.id ?? null : null;
 }
 
 /**
@@ -109,14 +105,6 @@ export function horaEscolhida(
   if (janela) return HORA_DA_JANELA[janela];
   if (janela === null) return null;
   return undefined;
-}
-
-export function normalizarNomeTema(nome: string): string {
-  return nome.trim().replace(/\s+/g, ' ');
-}
-
-export function chaveTema(nome: string): string {
-  return normalizarNomeTema(nome).toLocaleLowerCase('pt-BR');
 }
 
 export type TemaCatalogo = {id: string; nome: string};

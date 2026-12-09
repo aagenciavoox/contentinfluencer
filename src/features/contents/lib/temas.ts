@@ -1,4 +1,4 @@
-import type { Tema } from '../../../lib/database.ts';
+import type { Tema } from '../../../lib/databaseTypes.ts';
 import { UserFacingError } from '../../../lib/saveFeedback.ts';
 
 /** Campos que só uma série tem. Um tema não carrega nenhum deles. */
@@ -14,7 +14,7 @@ export function normalizarNomeTema(nome: string): string {
   return nome.trim().replace(/\s+/g, ' ');
 }
 
-function chaveTema(nome: string): string {
+export function chaveTema(nome: string): string {
   return normalizarNomeTema(nome).toLocaleLowerCase('pt-BR');
 }
 
