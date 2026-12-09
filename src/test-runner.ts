@@ -1,181 +1,43 @@
-await import('./context/persistAction.test.ts');
-await import('./features/editorial/lib/metaPropria.test.ts');
-await import('./features/editorial/lib/apuracaoSerie.recorte.test.ts');
-await import('./features/editorial/lib/reservaPendente.test.ts');
-await import('./features/planejamento/lib/periodoPlanejamento.test.ts');
-await import('./context/realtimeSync.test.ts');
-await import('./lib/tableWrites.test.ts');
-await import('./context/domainLoading.test.ts');
-await import('./lib/persistentDataCache.test.ts');
-await import('./lib/domainCacheSync.test.ts');
-await import('./lib/persistedPages.test.ts');
-await import('./lib/navigation/detailBack.test.ts');
-await import('./features/contents/lib/captionHashtags.test.ts');
-await import('./features/contents/lib/contentWorkflow.test.ts');
-await import('./features/contents/lib/contentPipeline.test.ts');
-await import('./features/contents/lib/esteiraDisplay.test.ts');
-await import('./features/contents/lib/contentBody.test.ts');
-await import('./features/contents/lib/herancaNaFicha.test.ts');
-await import('./features/contents/lib/seriesScriptTemplate.test.ts');
-await import('./features/contents/lib/draftChanges.test.ts');
-await import('./features/contents/lib/spokenDuration.test.ts');
-await import('./features/contents/lib/youtubeScript.test.ts');
-await import('./features/contents/lib/youtubeBlocos.test.ts');
-await import('./features/contents/lib/prompterLines.test.ts');
-await import('./components/editors/writingFormatBar.test.ts');
-await import('./components/editors/sentenceSelection.test.ts');
-await import('./components/editors/editorColors.test.ts');
-await import('./components/editors/findMatches.test.ts');
-await import('./components/editors/commentModel.test.ts');
-await import('./components/editors/richTextPlainText.test.ts');
-await import('./features/contents/lib/creationContent.test.ts');
-await import('./features/contents/lib/temas.test.ts');
-await import('./features/contents/lib/temaFilter.test.ts');
-await import('./features/contents/lib/postingWindow.test.ts');
-await import('./features/contents/lib/markPostedForm.test.ts');
-await import('./features/recording/lib/recordingWorkflow.test.ts');
-await import('./features/dashboard/lib/dailySession.test.ts');
-await import('./features/dashboard/lib/todayDashboard.test.ts');
-await import('./features/dashboard/lib/dayPulse.test.ts');
-await import('./features/dashboard/lib/currentRead.test.ts');
-await import('./features/editorial-calendar/lib/calendarMode.test.ts');
-await import('./features/planejamento/lib/postIt.test.ts');
-await import('./features/planejamento/lib/opcoesSerieDoPostIt.test.ts');
-await import('./features/planejamento/lib/episodioNaTemporada.test.ts');
-await import('./features/planejamento/lib/reguaFrequencia.test.ts');
-await import('./features/planejamento/lib/monthScroll.test.ts');
-await import('./features/planejamento/lib/planningLifecycle.test.ts');
-await import('./features/planejamento/lib/redesPostIt.test.ts');
-await import('./features/planejamento/lib/encaixe.test.ts');
-await import('./features/planejamento/lib/monthHealth.test.ts');
-await import('./features/planejamento/lib/periodoDaSaude.test.ts');
-await import('./features/planejamento/lib/saudeIndicadores.test.ts');
-await import('./features/planejamento/lib/saudeActions.test.ts');
-await import('./features/planejamento/lib/filtroCalendario.test.ts');
-await import('./features/planejamento/lib/temasPlanejamento.test.ts');
-await import('./features/planejamento/lib/assuntosObras.test.ts');
-await import('./features/planejamento/lib/distribuicaoAssuntosNaSaude.test.ts');
-await import('./features/planejamento/lib/orientacaoEditorial.test.ts');
-await import('./features/planejamento/lib/avisoGravacaoAntecedencia.test.ts');
-await import('./features/planejamento/lib/concentracaoAoColocar.test.ts');
-await import('./features/planejamento/lib/filtroPuxar.test.ts');
-await import('./features/planejamento/lib/secoesPuxar.test.ts');
-await import('./features/planejamento/lib/resumoDoPuxado.test.ts');
-await import('./features/recording/lib/blocoDeGravacao.test.ts');
-await import('./features/recording/lib/sugestaoDeGravacao.test.ts');
-await import('./features/planejamento/lib/publicacoesDoMes.test.ts');
-await import('./features/planejamento/lib/postItsNaData.test.ts');
-await import('./features/planejamento/lib/salvarNoCalendario.test.ts');
-await import('./features/contents/lib/dataPrincipal.test.ts');
-await import('./features/planejamento/lib/saudeEAvisos.test.ts');
-await import('./features/editorial/lib/vigencias.test.ts');
-await import('./features/creation/lib/legacyCreationRoute.test.ts');
-await import('./features/creation/lib/creationMigrationContract.test.ts');
-await import('./features/creation/lib/creationItemPresentation.test.ts');
-await import('./features/creation/lib/creationCardFooterMeta.test.ts');
-await import('./features/creation/lib/exportScriptsDocx.test.ts');
-await import('./features/creation/lib/creationDateFilter.test.ts');
-await import('./features/creation/lib/creationRedeFilter.test.ts');
-await import('./features/creation/lib/creationFormatFilter.test.ts');
-await import('./features/contents/lib/carouselSlides.test.ts');
-await import('./features/settings/lib/gentleExperience.test.ts');
-await import('./features/settings/lib/writingWorkspace.test.ts');
-await import('./features/settings/lib/pilarPostingSchedule.test.ts');
-await import('./features/settings/lib/pilarConstants.test.ts');
-await import('./features/settings/lib/serieColors.test.ts');
-await import('./features/settings/lib/seriesBulkDraft.test.ts');
-await import('./features/settings/lib/serieAgrupamento.test.ts');
-await import('./features/settings/lib/statusSerie.test.ts');
-await import('./features/settings/lib/seriesListaView.test.ts');
-await import('./features/settings/lib/serieCabecalho.test.ts');
-await import('./features/settings/lib/seriesLista.test.ts');
-await import('./features/settings/lib/selecaoEpisodios.test.ts');
-await import('./features/settings/lib/estruturaSerie.test.ts');
-await import('./features/settings/lib/serieHierarquia.test.ts');
-await import('./features/settings/lib/seriesGrupos.test.ts');
-await import('./features/clubes/lib/clubeLista.test.ts');
-await import('./features/settings/lib/ordemEpisodios.test.ts');
-await import('./features/settings/lib/modoSequencia.test.ts');
-await import('./features/editorial/lib/editorialSettings.test.ts');
-await import('./features/editorial/lib/periodoEditorial.test.ts');
-await import('./features/editorial/lib/metaDoPeriodo.test.ts');
-await import('./features/editorial/lib/publicacoes.test.ts');
-await import('./features/editorial/lib/metasPorConta.test.ts');
-await import('./features/editorial/lib/trecho.test.ts');
-await import('./features/editorial/lib/pausas.test.ts');
-await import('./features/editorial/lib/continuidadeEscopo.test.ts');
-await import('./features/editorial/lib/acompanhamento.test.ts');
-await import('./features/editorial/lib/metaDaOnda.test.ts');
-await import('./features/editorial/lib/errosDaMeta.test.ts');
-await import('./features/editorial/lib/frequenciaChip.test.ts');
-await import('./features/editorial/lib/concentracao.test.ts');
-await import('./features/editorial/lib/referenciaPublicacao.test.ts');
-await import('./features/editorial/lib/pautaConteudo.test.ts');
-await import('./features/editorial/lib/contaNaGradeOrigem.test.ts');
-await import('./features/editorial/lib/frequenciaSerie.test.ts');
-await import('./features/editorial/lib/serieCompleteness.test.ts');
-await import('./features/editorial/lib/funcoes.test.ts');
-await import('./features/projects/lib/evento.test.ts');
-await import('./features/projects/lib/agendaEventos.test.ts');
-await import('./features/projects/lib/leituraPeriodoSync.test.ts');
-await import('./features/library/lib/metasLeitura.test.ts');
-await import('./features/editorial/lib/distribuirEspacos.test.ts');
-await import('./features/editorial/lib/proporcaoObjetivos.test.ts');
-await import('./features/editorial/lib/vincularSerieAoPilar.test.ts');
-await import('./features/editorial/lib/publicacaoSituacao.test.ts');
-await import('./features/editorial/lib/dataVencida.test.ts');
-await import('./features/editorial/lib/cicloPublicacao.test.ts');
-await import('./features/editorial/lib/estoque.test.ts');
-await import('./features/editorial/lib/hashtagsForaSerie.test.ts');
-await import('./features/editorial/lib/gradeCounts.test.ts');
-await import('./features/editorial/lib/checkEditorialConfig.test.ts');
-await import('./features/editorial/lib/aplicarFuncao.test.ts');
-await import('./features/editorial/lib/escolhasSerie.test.ts');
-await import('./features/editorial/lib/herancaSerie.test.ts');
-await import('./features/editorial/lib/editorialReadings.test.ts');
-await import('./features/editorial/lib/postCode.test.ts');
-await import('./features/editorial/lib/markPublished.test.ts');
-await import('./features/editorial/lib/gradeEntries.test.ts');
-await import('./features/editorial/lib/platformFields.test.ts');
-await import('./features/editorial/lib/destinations.test.ts');
-await import('./features/editorial/lib/focoTemporada.test.ts');
-await import('./features/editorial/lib/captions.test.ts');
-await import('./features/editorial/lib/legendaSerie.test.ts');
-await import('./features/contas/lib/contas.test.ts');
-await import('./features/contas/lib/revisaoContas.test.ts');
-await import('./features/editorial-calendar/lib/publishCalendarItems.test.ts');
-await import('./features/analytics/lib/libraryAnalytics.test.ts');
-await import('./features/analytics/lib/libraryPeriods.test.ts');
-await import('./features/analytics/lib/libraryPeriodAnalysis.test.ts');
-await import('./features/library/lib/libraryGenreIcons.test.ts');
-await import('./features/library/lib/libraryGenres.test.ts');
-await import('./features/analises/lib/publicacoes.test.ts');
-await import('./features/analises/lib/leituras.test.ts');
-await import('./features/library/lib/libraryCoverFile.test.ts');
-await import('./lib/livroIds.test.ts');
-await import('./features/library/lib/libraryContentCounts.test.ts');
-await import('./features/library/lib/pilarDeItemDaBiblioteca.test.ts');
-await import('./features/library/lib/libraryStatus.test.ts');
-await import('./features/library/lib/libraryCoverExtras.test.ts');
-await import('./features/library/lib/exportAnnotationsDocx.test.ts');
-await import('./features/library/lib/readingGoal.test.ts');
-await import('./mobile/config/mobileRouteMeta.test.ts');
-await import('./hooks/useVisualViewportBounds.test.ts');
-await import('./layouts/navigation/userInitials.test.ts');
-await import('./layouts/navigation/navConfig.test.ts');
-await import('./layouts/navigation/pageSection.test.ts');
-await import('./features/captions/lib/captionQueue.test.ts');
-await import('./features/transcription/lib/transcriptFormats.test.ts');
-await import('./features/transcription/lib/transcriptionQueue.test.ts');
-await import('../supabase/functions/transcrever/handler.test.ts');
-await import('./app/router/routeDataDomains.test.ts');
-await import('./components/ui/queryViewState.test.ts');
-await import('./components/ui/platformName.test.ts');
-await import('./styles/tokenContrast.test.ts');
-await import('./features/projects/lib/entrega.test.ts');
-await import('./lib/dates.test.ts');
-await import('./lib/portugueseEditing.test.ts');
-await import('./lib/textMeasure.test.ts');
-await import('./lib/unsavedChanges.test.ts');
-await import('./lib/saveFeedback.test.ts');
-await import('./features/planejamento/lib/divisoriaRede.test.ts');
+import { readdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * Testes que rodam na segunda etapa do `npm test` (`node --import tsx --test`, porque
+ * usam JSX ou imports sem extensão). Ficam fora desta lista para não executarem duas vezes.
+ */
+const TSX_TESTS = new Set([
+  'src/components/ui/textPresentation.test.tsx',
+  'src/context/planningConversion.test.ts',
+  'src/features/library/lib/annotationDraft.test.ts',
+  'src/features/dashboard/components/TodayHome.test.tsx',
+  'src/features/planejamento/components/saudeFlows.test.tsx',
+  'src/app/router/routePrefetch.test.ts',
+  'src/components/editors/repairLineBreaks.test.ts',
+  'src/features/contents/lib/writingDraftLayout.test.ts',
+]);
+
+const srcDir = dirname(fileURLToPath(import.meta.url));
+const rootDir = dirname(srcDir);
+
+function collectTests(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) collectTests(full, out);
+    else if (entry.name.endsWith('.test.ts')) out.push(full);
+  }
+  return out;
+}
+
+const discovered = [
+  ...collectTests(srcDir),
+  join(rootDir, 'supabase', 'functions', 'transcrever', 'handler.test.ts'),
+]
+  .map(abs => ({ abs, rel: relative(rootDir, abs).replace(/\\/g, '/') }))
+  .filter(({ rel }) => !TSX_TESTS.has(rel))
+  .sort((a, b) => a.rel.localeCompare(b.rel));
+
+for (const { abs } of discovered) {
+  await import(pathToFileURL(abs).href);
+}

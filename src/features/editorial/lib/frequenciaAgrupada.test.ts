@@ -63,16 +63,17 @@ assert.equal(familia.diretos, 0);
 assert.equal(familia.filhos.length, 2);
 const branbran = familia.filhos.find(f => f.serieId === 'branbran');
 const tolkien = familia.filhos.find(f => f.serieId === 'tolkien');
-assert.equal(branbran?.quantidade, 3); // 2 comece + 1 branbran
+// Quadro ("comece", filho da série Branbran) é sob demanda e não soma no total da série nem da família.
+assert.equal(branbran?.quantidade, 1);
 assert.equal(tolkien?.quantidade, 1);
-assert.equal(familia.total, 4);
+assert.equal(familia.total, 2);
 assert.equal(familia.somaRecortesFilhos, 1); // só Tolkien tem número
 assert.equal(familia.recorteIncompativel, false);
 
 const texto = textoDaContagemSerie(familia);
-assert.equal(texto, '4 · quando houver pauta');
+assert.equal(texto, '2 · quando houver pauta');
 
-// Neto não entra de novo na soma do pai além da contribuição do filho.
+// Na série Branbran, o quadro aparece na lista de contribuições, mas não soma no total da série.
 const branbranConta = contarSerieAgrupada({
   serie: series[1],
   series,
@@ -81,7 +82,8 @@ const branbranConta = contarSerieAgrupada({
 });
 assert.equal(branbranConta.expectativa, null);
 assert.equal(branbranConta.diretos, 1);
+assert.equal(branbranConta.filhos[0]?.quadro, true);
 assert.equal(branbranConta.filhos[0]?.quantidade, 2);
-assert.equal(branbranConta.total, 3);
+assert.equal(branbranConta.total, 1);
 
 console.log('ok - frequenciaAgrupada');
