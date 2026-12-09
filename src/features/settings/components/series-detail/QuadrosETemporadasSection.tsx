@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Text } from '../../../../components/ui/Text';
 import { useAppContext } from '../../../../context/AppContext';
 import { useAuth } from '../../../../context/AuthContext';
-import type { Serie } from '../../../../lib/database';
+import type { Serie } from '../../../../lib/databaseTypes';
 import { inteiroNaoNegativo } from '../../../../lib/inteiro';
 import { generateUUID } from '../../../../utils/uuid';
 import { CamposDoRitmo } from '../../../editorial/components/EditorDeRitmo';
@@ -15,9 +15,12 @@ import { unidadesDaRegraDeOuro } from '../../../editorial/lib/regraDeOuro';
 import { filhosDaSerie } from '../../../editorial/lib/serieArvore';
 import { temporadasDoEscopo } from '../../../editorial/lib/temporadas';
 import { normalizarRedesPostIt } from '../../../planejamento/lib/redesPostIt';
-import { SerieCreateModal, type SerieCreateModalTarget } from '../SerieCreateModal';
+import type { SerieCreateModalTarget } from '../SerieCreateModal';
 import { episodiosDaTemporada, episodiosDoQuadro, nomeDeQuadroRepetido } from '../../lib/estruturaSerie';
 import { textoQuantidade } from '../../lib/selecaoEpisodios';
+
+// Carregado sob demanda: o modal contém o SerieEditForm, que contém esta seção (evita import circular).
+const SerieCreateModal = lazy(() => import('../SerieCreateModal').then(module => ({ default: module.SerieCreateModal })));
 import { ExcluirEstruturaDialog, type AlvoExclusao } from './ExcluirEstruturaDialog';
 import { TemporadaDialogs, type EdicaoTemporada } from './TemporadaDialogs';
 
@@ -260,7 +263,11 @@ export function QuadrosETemporadasSection({
         )}
       </div>
 
-      <SerieCreateModal target={criarQuadro} onClose={() => setCriarQuadro(null)} />
+      {criarQuadro && (
+        <Suspense fallback={null}>
+          <SerieCreateModal target={criarQuadro} onClose={() => setCriarQuadro(null)} />
+        </Suspense>
+      )}
       <TemporadaDialogs
         escopoId={serie.id}
         escopoNome={serie.name ?? ''}

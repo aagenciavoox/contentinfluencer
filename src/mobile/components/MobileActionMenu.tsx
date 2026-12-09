@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { BookOpen, BookPlus, FileText, Lightbulb, Pin, X } from 'lucide-react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
-import { useAppContext } from '../../context/AppContext';
+import { useAppActions, useAppSelector } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { createScriptWithPublications } from '../../features/contents/lib/creationContent';
 import { buildContentDetailRoute } from '../../features/contents/lib/contentDetailRoute';
@@ -24,7 +24,14 @@ interface MobileActionMenuProps {
 }
 
 export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
-  const { state, ensureDataDomains, dispatch } = useAppContext();
+  const { ensureDataDomains, dispatch } = useAppActions();
+  const preferences = useAppSelector(s => s.preferences);
+  const pinnedBookId = typeof preferences.mobile_notes_primary_book_id === 'string'
+    ? preferences.mobile_notes_primary_book_id
+    : null;
+  const bookFromState = useAppSelector(s =>
+    pinnedBookId ? s.bibliotecaItems.find(book => book.id === pinnedBookId) ?? null : null,
+  );
   const { user } = useAuth();
   const navigate = useNavigate();
   const dragControls = useDragControls();
@@ -32,15 +39,6 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
   const [isScriptComposerOpen, setIsScriptComposerOpen] = useState(false);
   const [fetchedBook, setFetchedBook] = useState<BibliotecaItem | null>(null);
   const [pinnedLookup, setPinnedLookup] = useState<'idle' | 'loading' | 'missing'>('idle');
-
-  const pinnedBookId = typeof state.preferences.mobile_notes_primary_book_id === 'string'
-    ? state.preferences.mobile_notes_primary_book_id
-    : null;
-
-  const bookFromState = useMemo(() => {
-    if (!pinnedBookId) return null;
-    return state.bibliotecaItems.find(book => book.id === pinnedBookId) ?? null;
-  }, [pinnedBookId, state.bibliotecaItems]);
 
   const pinnedBook = bookFromState ?? (fetchedBook?.id === pinnedBookId ? fetchedBook : null);
 
@@ -87,7 +85,7 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, open]);
 
-  const moduleFlags = getModuleFlags(state.preferences);
+  const moduleFlags = getModuleFlags(preferences);
 
   const handleNewIdea = () => {
     navigate('/criacao?compose=idea');

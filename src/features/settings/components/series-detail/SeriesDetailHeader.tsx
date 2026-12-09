@@ -7,7 +7,9 @@ import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import { DesktopPageHeader } from '../../../../layouts/page/DesktopPageHeader';
 import { PAGE_SECTION } from '../../../../layouts/navigation/navConfig';
-import type { Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/database';
+import { useAppContext } from '../../../../context/AppContext';
+import type { Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/databaseTypes';
+import { limiteRegraDeOuro } from '../../../editorial/lib/avisosEditoriais';
 import { TIPO_AGRUPAMENTO_LABEL } from '../../lib/serieAgrupamento';
 import { textoDaCadencia, type TotaisDoCabecalho } from '../../lib/serieCabecalho';
 
@@ -63,6 +65,7 @@ export function SeriesDetailHeader({
   /** Na série e no quadro, temporada e quadro entram nas ações ao lado de Novo episódio. */
   adicionar?: { onEpisodio: () => void; onTemporada?: () => void; onQuadro?: () => void } | null;
 }) {
+  const { state } = useAppContext();
   const descricao = (temporada?.descricao?.trim() || serie.notes?.trim()) || '';
   const selo = seloDaSerie(serie);
   const pai = ancestrais.at(-1) ?? null;
@@ -70,7 +73,7 @@ export function SeriesDetailHeader({
   const titulo = temporada ? temporada.nome : nome;
   const capa = capaHttp(serie.capaUrl);
   const iniciais = nome.slice(0, 2).toUpperCase();
-  const cadencia = textoDaCadencia(serie, tipo).replace(/^Cadência: /, '');
+  const cadencia = textoDaCadencia(serie, tipo, limiteRegraDeOuro(state.editorial.avisos)).replace(/^Cadência: /, '');
   const depoisDaVolta = temporada ? nome : pai?.name?.trim() || '';
   const menuMobile: MoreMenuItem[] = [
     { label: tipo === 'quadro' ? 'Editar quadro' : 'Editar série', onClick: onConfigure },

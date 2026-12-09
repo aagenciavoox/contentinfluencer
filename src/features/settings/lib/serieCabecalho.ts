@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import type { Content, Serie } from '../../../lib/database.ts';
+import type { Content, Serie } from '../../../lib/databaseTypes.ts';
 import { isActiveCreation } from '../../contents/lib/contentWorkflow.ts';
 import { etapaDoStatus, type Etapa } from '../../editorial/lib/etapas.ts';
 import {
@@ -84,10 +84,11 @@ export type MetaDoCabecalho =
 export function textoDaCadencia(
   serie: Pick<SerieDaApuracao, 'frequenciaRecomendada' | 'frequenciaVezes' | 'frequenciaUnidade' | 'frequenciaAPartirDe' | 'frequenciaAncora'>,
   tipo: 'serie' | 'quadro' | 'familia',
+  limitePorSemana?: number,
 ): string {
   if (tipo === 'quadro') return 'Cadência: sob demanda';
   if (tipo === 'familia') return 'Pasta visual: sem meta própria';
-  const situacao = situacaoDaFrequencia(serie);
+  const situacao = situacaoDaFrequencia(serie, limitePorSemana);
   if (situacao.tipo === 'definida') {
     const vezes = situacao.freq.vezes ?? 1;
     const nome = vezes === 1 ? 'episódio' : 'episódios';
@@ -120,6 +121,7 @@ export function metaDoCabecalho({
   periodo,
   hoje,
   temporadas = [],
+  limitePorSemana,
 }: {
   serie: SerieDaApuracao;
   series: readonly SerieDaApuracao[];
@@ -128,6 +130,7 @@ export function metaDoCabecalho({
   hoje: string;
   /** Waves com ritmo próprio e quadros com meta própria saem da conta, como na Saúde. */
   temporadas?: readonly OndaDaExclusao[];
+  limitePorSemana?: number;
 }): MetaDoCabecalho {
   const apuracao = apurarSerie({
     serie,
@@ -135,6 +138,7 @@ export function metaDoCabecalho({
     itens,
     periodo,
     excluir: exclusaoDeMetaPropria(serie, series, temporadas),
+    limitePorSemana,
   });
   const { situacao } = apuracao;
   // Quadro não tem meta semanal. Família é pasta visual: sem meta.

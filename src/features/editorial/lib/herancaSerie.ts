@@ -6,8 +6,8 @@ import type {
   Serie,
   SeriePlataforma,
   SerieTipoAgrupamento,
-} from '../../../lib/database.ts';
-import { isFuncaoEditorial } from './funcoes.ts';
+} from '../../../lib/databaseTypes.ts';
+import { isFuncaoEditorial } from './funcaoEditorial.ts';
 import { pilarPrincipalDaSerie } from './pilarDaSerie.ts';
 import { tipoNaArvore } from './regraDeOuro.ts';
 import { ancestraisDaSerie, caminhoDaSerie, type SerieNo } from './serieArvore.ts';

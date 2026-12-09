@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import type { Content, Platform, Serie } from '../../../lib/database.ts';
+import type { Content, Platform, Serie } from '../../../lib/databaseTypes.ts';
 import { rotuloConta } from '../../contas/lib/contas.ts';
 import { tipoDaSerie } from '../../settings/lib/serieAgrupamento.ts';
 import { acompanhamentosPorEscopo } from '../../editorial/lib/acompanhamento.ts';
@@ -9,7 +9,7 @@ import type { OndaDaExclusao } from '../../editorial/lib/metaPropria.ts';
 import type { PausaEditorial } from '../../editorial/lib/pausas.ts';
 import { publicacoesDaAgenda, rotuloDoFormato } from '../../editorial/lib/publicacoes.ts';
 import { reservaPendente } from '../../editorial/lib/reservaPendente.ts';
-import { avisoLigado, type AvisosLigados } from '../../editorial/lib/avisosEditoriais.ts';
+import { avisoLigado, limiteRegraDeOuro, type AvisosLigados } from '../../editorial/lib/avisosEditoriais.ts';
 import type { PlanejamentoPostIt } from './postIt.ts';
 
 /** Uma linha da Saúde para um acompanhamento por conta ou formato. */
@@ -113,6 +113,7 @@ export function linhasDaContinuidadePorEscopo(input: {
     pausas: input.pausas,
     temporadas: input.temporadas ?? [],
     hoje,
+    limitePorSemana: limiteRegraDeOuro(input.avisosLigados),
   });
   const nomes = new Map(input.series.map(serie => [serie.id, serie.name]));
   const semDistancia = !avisoLigado(input.avisosLigados, 'distancia');

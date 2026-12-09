@@ -169,18 +169,13 @@ console.log('metaDaOnda: ok');
   assert.equal(regra.limiteDaRegraNosAvisos(null), 1);
   assert.equal(regra.limiteDaRegraNosAvisos({ [regra.CHAVE_LIMITE_REGRA_DE_OURO]: 3 }), 3);
   assert.equal(regra.limiteDaRegraNosAvisos({ [regra.CHAVE_LIMITE_REGRA_DE_OURO]: 99 }), 1, 'fora da faixa volta ao padrão');
-  // O limite configurado no app vale como padrão das contas; sem nada, 1.
-  regra.definirLimiteDaRegraDeOuro(3);
-  try {
-    assert.equal(regra.tetoDaRegraDeOuro('semana'), 3);
-    assert.equal(regra.vezesNaRegraDeOuro(5, 'semana'), 3);
-    const capada3 = situacaoDaFrequencia({ frequenciaRecomendada: null, frequenciaVezes: 5, frequenciaUnidade: 'semana', frequenciaAPartirDe: null });
-    assert.equal(capada3.tipo === 'definida' ? capada3.freq.vezes : null, 3);
-    assert.ok(!('erro' in frequenciaParaGravar({ vezes: 3, unidade: 'semana', aPartirDe: null, tipo: 'serie' })));
-  } finally {
-    regra.definirLimiteDaRegraDeOuro(undefined);
-  }
-  assert.equal(regra.limiteDaRegraDeOuro(), 1);
+  // Limite passado explicitamente vale nas contas sem estado global; sem valor, padrão 1.
+  assert.equal(regra.tetoDaRegraDeOuro('semana', 3), 3);
+  assert.equal(regra.vezesNaRegraDeOuro(5, 'semana', 3), 3);
+  const capada3 = situacaoDaFrequencia({ frequenciaRecomendada: null, frequenciaVezes: 5, frequenciaUnidade: 'semana', frequenciaAPartirDe: null }, 3);
+  assert.equal(capada3.tipo === 'definida' ? capada3.freq.vezes : null, 3);
+  assert.ok(!('erro' in frequenciaParaGravar({ vezes: 3, unidade: 'semana', aPartirDe: null, tipo: 'serie', unidadesDaRegra: 3 })));
+  assert.equal(regra.tetoDaRegraDeOuro('semana'), 1);
 }
 // “?” ao lado do erro: reconhece a mensagem em todo formulário e explica de onde vem o limite.
 {

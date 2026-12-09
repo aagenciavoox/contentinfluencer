@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { apurarSerie, situacaoDaJanela, situacaoDoRecorte, textoDaMetaNoRecorte, type SerieDaApuracao } from './apuracaoSerie.ts';
-import { definirLimiteDaRegraDeOuro } from './regraDeOuro.ts';
 
 const serie = (unidade: string, vezes: number, aPartirDe: string): SerieDaApuracao => ({
   id: 's',
@@ -14,21 +13,16 @@ const serie = (unidade: string, vezes: number, aPartirDe: string): SerieDaApurac
 });
 
 const mes = { inicio: '2026-11-02', fim: '2026-11-29' };
-definirLimiteDaRegraDeOuro(2);
-let semanal: ReturnType<typeof apurarSerie>;
-try {
-  semanal = apurarSerie({
-    serie: serie('semana', 2, '2026-11-02'),
-    series: [serie('semana', 2, '2026-11-02')],
-    itens: [],
-    periodo: mes,
-  });
-} finally {
-  definirLimiteDaRegraDeOuro(1);
-}
-assert.equal(semanal!.janelas.length, 4, 'quatro semanas inteiras dentro do mês');
-assert.equal(semanal!.metaDasJanelas, 8, '2 por semana no mês soma 8, sem fração');
-assert.equal(textoDaMetaNoRecorte(semanal!.janelas, mes), '8 no período');
+const semanal = apurarSerie({
+  serie: serie('semana', 2, '2026-11-02'),
+  series: [serie('semana', 2, '2026-11-02')],
+  itens: [],
+  periodo: mes,
+  limitePorSemana: 2,
+});
+assert.equal(semanal.janelas.length, 4, 'quatro semanas inteiras dentro do mês');
+assert.equal(semanal.metaDasJanelas, 8, '2 por semana no mês soma 8, sem fração');
+assert.equal(textoDaMetaNoRecorte(semanal.janelas, mes), '8 no período');
 
 const semana = { inicio: '2026-11-02', fim: '2026-11-08' };
 const mensalSerie = serie('mes', 1, '2026-11-01');

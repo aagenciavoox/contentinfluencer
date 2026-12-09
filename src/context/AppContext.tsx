@@ -42,8 +42,6 @@ import { generateUUID, isUUID } from '../utils/uuid';
 import { comAncoraNaSerie, comAncoraNaTemporada } from '../features/editorial/lib/ancoraQuinzena';
 import { comDataDoArquivo } from '../features/editorial/lib/arquivoTemporada';
 import { registrarVigencia } from '../features/editorial/lib/vigencias';
-import { limiteRegraDeOuro } from '../features/editorial/lib/avisosEditoriais';
-import { definirLimiteDaRegraDeOuro } from '../features/editorial/lib/regraDeOuro';
 import { buildDomainCacheKey, dataCache } from '../lib/dataCache';
 import {
   canDomainPayloadSatisfyRequest,
@@ -134,14 +132,28 @@ const DISCARDED_CACHE_DOMAINS: readonly db.AppDataDomain[] = [
   'production',
 ];
 
-export const AppContext = React.createContext<{
-  state: AppState;
+type AppStore = {
+  getState: () => AppState;
+  subscribe: (listener: () => void) => () => void;
+};
+
+/** Store fino para seletores granulares (`useAppSelector`), sem re-renderizar quem lê outra fatia. */
+const AppStoreContext = React.createContext<AppStore | null>(null);
+
+export type AppActionsContextValue = {
   dispatch: (action: AppAction, options?: PersistOptions) => Promise<void>;
   createContent: (content: db.Content, options?: PersistOptions) => Promise<void>;
   updateContent: (content: db.Content, options?: PersistOptions) => Promise<void>;
   syncFromServer: (options?: RefreshFromServerOptions) => Promise<void>;
   ensureDataDomains: (domains: readonly db.AppDataDomain[], options?: { force?: boolean }) => Promise<void>;
   invalidateListCaches: (namespaces?: string[]) => void;
+};
+
+/** Contexto estável só de ações: quem só dispara mutações não re-renderiza quando `state` muda. */
+export const AppActionsContext = React.createContext<AppActionsContextValue | null>(null);
+
+export const AppContext = React.createContext<AppActionsContextValue & {
+  state: AppState;
   /** Espelho do carregamento por domínio, para as telas não lerem lista vazia como dado real. */
   domainStatus: DomainStatusMap;
   /** Verdadeiro quando o domínio (ou um apelido que o cobre) já tem dados na tela. */
@@ -239,6 +251,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     theme: readStoredTheme() ?? initial.theme,
   }));
   const stateRef = useRef(state);
+  const storeListeners = useRef(new Set<() => void>());
   const loadDone = useRef(false);
   const loadedDomains = useRef(new Set<db.AppDataDomain>());
   /** Uma promise por domínio em voo: pedidos que se sobrepõem aguardam a mesma busca. */
@@ -256,6 +269,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const persistTail = useRef(Promise.resolve());
 
   stateRef.current = state;
+
+  useEffect(() => {
+    storeListeners.current.forEach(listener => listener());
+  }, [state]);
+
+  const store = React.useMemo<AppStore>(() => ({
+    getState: () => stateRef.current,
+    subscribe: listener => {
+      storeListeners.current.add(listener);
+      return () => {
+        storeListeners.current.delete(listener);
+      };
+    },
+  }), []);
 
   useEffect(() => {
     if (userId) lastUserIdRef.current = userId;
@@ -979,27 +1006,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await refreshFromServer(options);
   }, [refreshFromServer]);
 
-  const contextValue = React.useMemo(() => ({
-    state,
+  const actionsValue = React.useMemo<AppActionsContextValue>(() => ({
     dispatch: enhancedDispatch,
     createContent,
     updateContent,
     syncFromServer,
     ensureDataDomains: loadDomains,
     invalidateListCaches,
+  }), [enhancedDispatch, createContent, updateContent, syncFromServer, loadDomains, invalidateListCaches]);
+
+  const contextValue = React.useMemo(() => ({
+    ...actionsValue,
+    state,
     domainStatus,
     isDomainReady,
-  }), [state, enhancedDispatch, createContent, updateContent, syncFromServer, loadDomains, invalidateListCaches, domainStatus, isDomainReady]);
-
-  // Regra de Ouro: o limite por série escolhido em Editorial › Rotina de criação vale nas contas
-  // (Saúde, Continuidade, chips) antes de os filhos renderizarem.
-  definirLimiteDaRegraDeOuro(limiteRegraDeOuro(state.editorial?.avisos));
+  }), [actionsValue, state, domainStatus, isDomainReady]);
 
   return (
-    <AppContext.Provider value={contextValue}>
-      {children}
-    </AppContext.Provider>
+    <AppStoreContext.Provider value={store}>
+      <AppActionsContext.Provider value={actionsValue}>
+        <AppContext.Provider value={contextValue}>
+          {children}
+        </AppContext.Provider>
+      </AppActionsContext.Provider>
+    </AppStoreContext.Provider>
   );
+}
+
+/** Assina apenas a fatia selecionada de `AppState` (compara com `Object.is`). */
+export function useAppSelector<T>(selector: (state: AppState) => T): T {
+  const store = React.useContext(AppStoreContext);
+  if (!store) throw new Error('useAppSelector must be used within AppProvider');
+  return React.useSyncExternalStore(
+    store.subscribe,
+    () => selector(store.getState()),
+    () => selector(store.getState()),
+  );
+}
+
+export function useAppActions(): AppActionsContextValue {
+  const ctx = React.useContext(AppActionsContext);
+  if (!ctx) throw new Error('useAppActions must be used within AppProvider');
+  return ctx;
 }
 
 export function useAppContext() {

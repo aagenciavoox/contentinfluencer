@@ -1,10 +1,10 @@
 import {useState, type DragEvent} from 'react';
-import {useAppContext} from '../../../context/AppContext';
+import {useAppActions} from '../../../context/AppContext';
 import {useAvisoConcentracao} from './useAvisoConcentracao';
 import {changedPostIts, contentById} from '../lib/postItAppearance';
 import {levarRoteiroAoDia, roteiroPublicado} from '../lib/postItsNaData';
 import {encaixarPostIts, movePostIt, pullExistingContent, type PlanejamentoPostIt} from '../lib/postIt';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import type {FiltroCalendario} from '../lib/filtroCalendario';
 import {POST_IT_MIME} from '../components/PostItNote';
 
@@ -14,7 +14,7 @@ export function useMovimentacaoPlanejamento(args: {
   periodoDaSaude: {inicio: string; fim: string};
   filtro: FiltroCalendario;
 }) {
-  const {dispatch} = useAppContext();
+  const {dispatch} = useAppActions();
   const {postIts, contents, periodoDaSaude, filtro} = args;
   const [dragOverDay, setDragOverDay] = useState<string | null>(null);
   const [pileOver, setPileOver] = useState(false);

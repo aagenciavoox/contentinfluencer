@@ -1,5 +1,5 @@
 import {endOfMonth, format, startOfMonth} from 'date-fns';
-import type {Content, Pilar, Serie} from '../../../lib/database.ts';
+import type {Content, Pilar, Serie} from '../../../lib/databaseTypes.ts';
 import {buildGradeEntries, type GradeEntry} from '../../editorial/lib/gradeEntries.ts';
 import {contaNaGradeEfetiva} from '../../editorial/lib/contaNaGradeOrigem.ts';
 import {countGrade, type GradeCounts, type PeriodoGrade, type PostItContagem} from '../../editorial/lib/gradeCounts.ts';
@@ -352,10 +352,10 @@ export function saudeDoMes({
 }
 
 /** Usa os mesmos espaços conciliados da ocupação, inclusive a árvore de séries. */
-export function frequenciasDoMes(counts: GradeCounts, series: readonly Serie[]) {
+export function frequenciasDoMes(counts: GradeCounts, series: readonly Serie[], limitePorSemana?: number) {
   const itens = counts.itens.map(item => ({serieId: item.serieId, espacoId: item.id, contentId: item.contentId}));
   return series.filter(serie => serie.ativa !== false).map(serie => contarSerieAgrupada({
-    serie, series, itens, inicio: counts.periodo.inicio, fim: counts.periodo.fim,
+    serie, series, itens, inicio: counts.periodo.inicio, fim: counts.periodo.fim, limitePorSemana,
   })).filter(item => item.expectativa != null && item.expectativa > 0);
 }
 

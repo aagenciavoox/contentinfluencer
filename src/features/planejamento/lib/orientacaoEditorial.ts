@@ -1,6 +1,6 @@
 import {addDays, format, parseISO} from 'date-fns';
 import {ptBR} from 'date-fns/locale';
-import type {BibliotecaItem, Content, Platform, Serie, Tema} from '../../../lib/database.ts';
+import type {BibliotecaItem, Content, Platform, Serie, Tema} from '../../../lib/databaseTypes.ts';
 import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
 import type {PeriodoGrade} from '../../editorial/lib/gradeCounts.ts';
 import type {GradeEntry} from '../../editorial/lib/gradeEntries.ts';
@@ -19,7 +19,7 @@ import {contarSerieAgrupada} from '../../editorial/lib/frequenciaAgrupada.ts';
 import {idsDeObras} from './assuntosObras.ts';
 import {avisoDeGravacaoAntecedencia, itensPendenciaDoDia} from './avisosPendencia.ts';
 import {semanaDe} from '../../editorial/lib/periodoEditorial.ts';
-import {avisoLigado, limiteSaturacaoQuadro, semAvisosDesligados, type AvisosLigados} from '../../editorial/lib/avisosEditoriais.ts';
+import {avisoLigado, limiteRegraDeOuro, limiteSaturacaoQuadro, semAvisosDesligados, type AvisosLigados} from '../../editorial/lib/avisosEditoriais.ts';
 import {avaliarFaixa, type IndicadoresProducao} from '../../editorial/lib/indicadoresProducao.ts';
 import {avisosDasFaixas, cienteReconhecido, faixaDeGravacao} from '../../editorial/lib/faixasEditoriais.ts';
 import type {AvisoCiente, PreferenciasGerais, TipoDeAvisoCiente, VigenciaEditorial} from '../../editorial/lib/editorialSettings.ts';
@@ -344,6 +344,7 @@ function avisosDeFrequenciaSerie(
   series: readonly Serie[],
   pausas: readonly PausaEditorial[] = [],
   temporadas: readonly OndaDaExclusao[] = [],
+  limitePorSemana?: number,
 ): AvisoOrientacao[] {
   const avisos: AvisoOrientacao[] = [];
 
@@ -354,7 +355,7 @@ function avisosDeFrequenciaSerie(
     const nome = serie.name.trim() || 'Série';
     // Metas dos quadros somando menos que a da série não é erro: o resto fica para os outros episódios.
     // É configuração, não cobrança, mas só aparece para série acompanhada (decisão da Anne).
-    const agrupada = contarSerieAgrupada({serie, series, itens: [], inicio: periodo.inicio, fim: periodo.fim});
+    const agrupada = contarSerieAgrupada({serie, series, itens: [], inicio: periodo.inicio, fim: periodo.fim, limitePorSemana});
     if (serieAcompanhada(serie) && agrupada.recorteIncompativel && agrupada.somaRecortesFilhos != null && agrupada.expectativa != null) {
       avisos.push({
         id: `serie-recorte:${serie.id}`,
@@ -372,7 +373,7 @@ function avisosDeFrequenciaSerie(
     const geral = acompanhamentoGeral(serie);
     if ((geral?.inicio && geral.inicio > periodo.fim) || (geral?.termino && geral.termino < periodo.inicio)) continue;
     // Quadro com meta própria e wave com ritmo próprio têm a conta deles; não cobram de novo na série.
-    const apuracao = apurarSerie({serie, series, itens, periodo, excluir: exclusaoDeMetaPropria(serie, series, temporadas)});
+    const apuracao = apurarSerie({serie, series, itens, periodo, excluir: exclusaoDeMetaPropria(serie, series, temporadas), limitePorSemana});
     if (apuracao.situacao.tipo !== 'definida' || apuracao.inicioFuturo || apuracao.janelas.length === 0) continue;
     // Mesma regra da Saúde: janela fora do acompanhamento não entra; parcial ou em pausa não é cobrada.
     const serieIds = idsComAncestrais(serie.id, series);
@@ -700,6 +701,7 @@ function roteirosDaLinhaPorSemana(
   linha: LinhaDaContinuidade,
   series: readonly Serie[],
   ondas: readonly MetaDaOnda[],
+  limitePorSemana?: number,
 ): number | null {
   // Wave: só a meta dela, sem a frase antiga (como na continuidade).
   const onda = linha.temporadaId ? ondas.find(item => item.id === linha.temporadaId) : null;
@@ -712,7 +714,7 @@ function roteirosDaLinhaPorSemana(
   });
   if (freq.unidade === 'sob-demanda') return null;
   // Regra de Ouro: série e wave pedem no máximo o limite por série (por semana).
-  const unidades = unidadesDaRegraDeOuro(linha.serieId, series);
+  const unidades = unidadesDaRegraDeOuro(linha.serieId, series, limitePorSemana);
   const vezes = vezesNaRegraDeOuro(freq.vezes, freq.unidade, unidades) ?? freq.vezes;
   return roteirosPorSemana({frequenciaVezes: vezes, frequenciaUnidade: freq.unidade});
 }
@@ -732,6 +734,7 @@ export function avisoDeCapacidadeDaSemana(input: {
   diasGravacao: readonly number[] | null | undefined;
   limiteGravacoesDia: number | null | undefined;
   hoje: Date;
+  limitePorSemana?: number;
 }): AvisoOrientacao[] {
   const dias = new Set((input.diasGravacao ?? []).filter(dia => Number.isInteger(dia) && dia >= 1 && dia <= 7));
   const limite = input.limiteGravacoesDia;
@@ -739,7 +742,7 @@ export function avisoDeCapacidadeDaSemana(input: {
   if (!input.continuidadeDaSemana) return [];
   const metas = input.continuidadeDaSemana.linhas
     .filter(linhaAtivaNoTrecho)
-    .map(linha => roteirosDaLinhaPorSemana(linha, input.series, input.ondas ?? []))
+    .map(linha => roteirosDaLinhaPorSemana(linha, input.series, input.ondas ?? [], input.limitePorSemana))
     .filter((meta): meta is number => meta != null && meta > 0);
   if (metas.length === 0) return [];
   const pede = metas.reduce((soma, meta) => soma + meta, 0);
@@ -938,6 +941,7 @@ export function avisosDeOrientacao({
 
   const itensDasSeries = ligarPostIts(itensSerie ?? itensDasPautas(pautas), postIts);
 
+  const limitePorSemana = limiteRegraDeOuro(avisosLigados);
   // "Quadro em dias seguidos" não avisa sozinho: vira regra opcional do acompanhamento, desligada por padrão.
   return semAvisosDesligados([
     ...avisosDeVespera({
@@ -972,12 +976,12 @@ export function avisosDeOrientacao({
       hoje,
     }),
     ...avisosDeVideosPorDia(postIts, contents, periodo, indicadoresProducao, pausas, avisosLigados),
-    ...avisoDeCapacidadeDaSemana({continuidadeDaSemana, series, ondas: temporadas, diasGravacao, limiteGravacoesDia, hoje}),
+    ...avisoDeCapacidadeDaSemana({continuidadeDaSemana, series, ondas: temporadas, diasGravacao, limiteGravacoesDia, hoje, limitePorSemana}),
     ...avisosDeAusenciaProxima({continuidadeProxima, hoje}),
     ...(mesDaVista ? avisosDeAusenciaNoMes({continuidadeDoMes, mes: mesDaVista, hoje}) : []),
     ...avisosDeObra(pautas, periodo, obras, concentracao, excecoesConcentracao),
     ...avisosDeTema(pautas, periodo, temas, concentracao, excecoesConcentracao),
-    ...avisosDeFrequenciaSerie(itensDasSeries, periodo, series, pausas, temporadas),
+    ...avisosDeFrequenciaSerie(itensDasSeries, periodo, series, pausas, temporadas, limitePorSemana),
     ...avisosDeSaturacaoDeQuadro(itensDasSeries, periodo, series, limiteSaturacaoQuadro(avisosLigados)),
   ], avisosLigados);
 }

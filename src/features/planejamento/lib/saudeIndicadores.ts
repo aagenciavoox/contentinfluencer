@@ -1,6 +1,6 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { ProgressoDaOnda } from './episodioNaTemporada.ts';
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import {
   apurarSerie,
   ehReserva,
@@ -311,6 +311,8 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
   temporadas?: readonly TemporadaDaSaude[];
   /** Andamento de cada wave, pelo id da temporada (ver progressoDasOndas). */
   progressoDasOndas?: ReadonlyMap<string, ProgressoDaOnda>;
+  /** Limite por série da Regra de Ouro (episódios por semana). */
+  limitePorSemana?: number;
 }): Continuidade<T> {
   const { series, itens, periodo } = input;
   const porId = new Map(series.map(serie => [serie.id, serie]));
@@ -345,7 +347,7 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
     }
     const tipoLinha = tipo === 'quadro' ? 'quadro' : 'serie';
     // Regra de Ouro: até o limite por série (por semana).
-    const situacao = situacaoDaFrequencia(serie, unidadesDaRegraDeOuro(serie.id, series));
+    const situacao = situacaoDaFrequencia(serie, unidadesDaRegraDeOuro(serie.id, series, input.limitePorSemana));
     if (situacao.tipo === 'incompleta') {
       pendencias.push({ serieId: serie.id, nome, tipo: tipoLinha, motivo: 'incompleta', texto: 'Frequência incompleta: escolha a unidade' });
       continue;
@@ -371,6 +373,7 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
       itens,
       periodo,
       excluir: exclusaoDeMetaPropria(serie, series, input.temporadas ?? []),
+      limitePorSemana: input.limitePorSemana,
     });
     if (apuracao.inicioFuturo) {
       naoAvaliadas.push({
@@ -459,7 +462,7 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
       // A âncora é da meta da wave, não da série dona.
       frequenciaAncora: temporada.frequenciaAncora ?? null,
     };
-    const situacao = situacaoDaFrequencia(sintetica);
+    const situacao = situacaoDaFrequencia(sintetica, unidadesDaRegraDeOuro(dona.id, series, input.limitePorSemana));
     if (situacao.tipo === 'incompleta' || situacao.tipo === 'sem-frequencia' || situacao.tipo === 'sem-ancora') {
       const motivo = situacao.tipo === 'incompleta' ? 'incompleta' : situacao.tipo === 'sem-ancora' ? 'sem-ancora' : 'sem-frequencia';
       const texto = motivo === 'incompleta' ? 'Frequência incompleta: escolha a unidade'
@@ -491,7 +494,7 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
     // Sob demanda não entra na contagem de acompanhadas; com meta (ou pendência de meta), entra.
     acompanhadas += 1;
     const daOnda = itens.filter(item => item.temporadaId === temporada.id);
-    const apuracao = apurarSerie({ serie: sintetica, series, itens: daOnda, periodo });
+    const apuracao = apurarSerie({ serie: sintetica, series, itens: daOnda, periodo, limitePorSemana: input.limitePorSemana });
     if (apuracao.inicioFuturo) {
       naoAvaliadas.push({
         serieId: dona.id,

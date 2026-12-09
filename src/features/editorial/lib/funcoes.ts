@@ -1,14 +1,8 @@
-import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie } from '../../../lib/database.ts';
+import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie } from '../../../lib/databaseTypes.ts';
+import { FUNCOES, isFuncaoEditorial } from './funcaoEditorial.ts';
 import { resolverFuncaoHerdada, type SerieHeranca } from './herancaSerie.ts';
 
-export const FUNCOES: FuncaoEditorial[] = [
-  'atrair',
-  'converter',
-  'aprofundar',
-  'comunidade',
-  'acao',
-  'reter',
-];
+export { FUNCOES, isFuncaoEditorial };
 
 /**
  * As 5 funções do percentual antigo. A contagem do período usa as 6,
@@ -79,10 +73,6 @@ export function rotuloFuncaoPadrao(value: FuncaoPadraoSerie | null | undefined):
 export function rotuloEtapaDaFuncao(funcao: FuncaoEditorial): string {
   const etapa = FUNIL_DA_FUNCAO[funcao];
   return etapa ? ROTULO_ETAPA[etapa] : 'Fora';
-}
-
-export function isFuncaoEditorial(value: unknown): value is FuncaoEditorial {
-  return typeof value === 'string' && (FUNCOES as readonly string[]).includes(value);
 }
 
 /** Função da série que um roteiro pode herdar. `varia` e vazio não herdam valor. */

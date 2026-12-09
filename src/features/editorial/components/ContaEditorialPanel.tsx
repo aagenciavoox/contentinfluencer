@@ -6,10 +6,11 @@ import { Surface } from '../../../components/ui/Surface';
 import { LinhaDeLeitura } from '../../../components/ui/LinhaDeLeitura';
 import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
-import type { Platform } from '../../../lib/database';
+import type { Platform } from '../../../lib/databaseTypes';
 import { iconeDaConta, rotuloConta } from '../../contas/lib/contas';
 import { PostingTimesOverview } from '../../settings/components/PostingTimesOverview';
 import { plural } from '../../settings/lib/serieAgrupamento';
+import { limiteRegraDeOuro } from '../lib/avisosEditoriais';
 import { textoDoChip } from '../lib/frequenciaChip';
 import { MetaDaContaEmbutida } from './plano/ContasEFormatosCard';
 import { PausasDoPeriodo } from './plano/PausasDoPeriodo';
@@ -75,7 +76,7 @@ export function ContaEditorialPanel({
                   >
                     <LinhaDeLeitura rotulo={serie.name}>
                       <span className="flex flex-wrap items-center justify-end gap-2">
-                        <Badge variant="neutral">{textoDoChip(serie, { quadro: serie.tipoAgrupamento === 'quadro' })}</Badge>
+                        <Badge variant="neutral">{textoDoChip(serie, { quadro: serie.tipoAgrupamento === 'quadro', unidades: limiteRegraDeOuro(state.editorial.avisos) })}</Badge>
                         {serie.ativa === false ? <Badge variant="neutral">Inativa</Badge> : null}
                       </span>
                     </LinhaDeLeitura>

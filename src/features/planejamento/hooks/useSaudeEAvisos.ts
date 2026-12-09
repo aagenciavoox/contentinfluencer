@@ -14,7 +14,7 @@ import {avisoDoCalendario, rotuloDoPeriodo} from '../lib/periodoDaSaude';
 import {continuidadeDasSeries, distribuicaoPorObjetivo, janelaDaContinuidade, proporcaoDesejadaDoPeriodo} from '../lib/saudeIndicadores';
 import {linhasDaContinuidadePorEscopo} from '../lib/continuidadePorEscopoNaSaude';
 import {publicacoesNaSaude} from '../lib/publicacoesNaSaude';
-import {linhasSemRegrasDesligadas} from '../../editorial/lib/avisosEditoriais';
+import {limiteRegraDeOuro, linhasSemRegrasDesligadas} from '../../editorial/lib/avisosEditoriais';
 import {contaNoFiltro, conteudoPassa, filtroAtivo, postItPassa, type FiltroCalendario} from '../lib/filtroCalendario';
 import {abreAnaliseAoLocalizar, diaDoAviso} from '../lib/detalheDoAviso';
 import {avisosDeOrientacao, excecaoFoiDeProposito, mapaSequenciaPorConteudo, janelaDosProximosDias, semanaCorrente, TIPOS_AVISO_GLOBAIS, type AvisoOrientacao} from '../lib/orientacaoEditorial';
@@ -23,7 +23,7 @@ import {progressoDasOndas} from '../lib/episodioNaTemporada';
 import {pendenciasNaSaude} from '../lib/pendenciasNaSaude';
 import {roteirosDaSaude, type IntervaloSaude} from '../lib/saudeActions';
 import {setDiasPausaPublicacao, vistaTemRoteiroNosPostIts} from '../lib/reguaFrequencia';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import type {PlanejamentoPostIt} from '../lib/postIt';
 import {buildDetailBackState} from '../../../lib/navigation/detailBack';
 import {conteudosNaDataDoQuadro} from '../lib/postItsNaData';
@@ -140,6 +140,7 @@ export function useSaudeEAvisos(args: {
       temporadas: state.temporadas,
       // Andamento das waves sobre todos os episódios, não só os do período.
       progressoDasOndas: progressoDasOndas(state.contents, format(new Date(), 'yyyy-MM-dd')),
+      limitePorSemana: limiteRegraDeOuro(settings.avisos),
     });
     // Editorial › Avisos: "dias sem episódio" e "dias seguidos" desligados saem da Continuidade.
     const continuidade = {...continuidadeCompleta, linhas: linhasSemRegrasDesligadas(continuidadeCompleta.linhas, settings.avisos)};
@@ -202,6 +203,7 @@ export function useSaudeEAvisos(args: {
       pausas: state.editorial.pausas ?? [],
       temporadas: state.temporadas,
       hoje: hojeIso,
+      limitePorSemana: limiteRegraDeOuro(state.editorial.avisos),
     });
     const mesDaVista = {inicio: format(startOfMonth(month), 'yyyy-MM-dd'), fim: format(endOfMonth(month), 'yyyy-MM-dd')};
     const globais = {

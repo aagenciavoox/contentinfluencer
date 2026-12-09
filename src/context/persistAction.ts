@@ -13,6 +13,7 @@ import {blocosAoVoltarDaGravacao} from '../features/recording/lib/recordingWorkf
 import type * as db from '../lib/database.ts';
 import { exclusivaDoClube, moverConteudosDePasta, reordenarVinculos } from '../features/clubes/lib/clubeLista.ts';
 import type { AppAction } from './reducer';
+import { lerAnotacaoDaAcao } from './anotacaoDaAcao.ts';
 
 type DatabaseModule = typeof import('../lib/database.ts');
 
@@ -155,19 +156,15 @@ export async function persistAction({ action, userId, state, api }: PersistActio
     case 'UPDATE_ANNOTATION':
     case 'ADD_ANOTACAO':
     case 'UPDATE_ANOTACAO': {
-      const annotation = (action.payload as any).anotacao || action.payload;
-      const itemId = (action.payload as any).livroId || (action.payload as any).itemId;
+      const { anotacao: annotation, itemId } = lerAnotacaoDaAcao(action.payload);
       await persistenceApi.saveAnotacao({ ...annotation, itemId, userId });
       return;
     }
 
     case 'DELETE_ANNOTATION':
     case 'DELETE_ANOTACAO': {
-      const annotationId =
-        (action.payload as any).annotationId ||
-        (action.payload as any).anotacaoId ||
-        action.payload;
-      await persistenceApi.deleteAnotacao(annotationId as string);
+      const annotationId = 'annotationId' in action.payload ? action.payload.annotationId : action.payload.anotacaoId;
+      await persistenceApi.deleteAnotacao(annotationId);
       return;
     }
 
@@ -300,9 +297,6 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       return;
     }
 
-    case 'ADD_CAMPAIGN':
-    case 'ADD_PARTNERSHIP':
-    case 'UPDATE_PARTNERSHIP':
     case 'ADD_PROJETO':
     case 'UPDATE_PROJETO':
       await persistenceApi.saveProjeto({ ...action.payload, userId });
@@ -324,7 +318,6 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await persistenceApi.deleteProjetoEtapa(action.payload.etapaId);
       return;
 
-    case 'DELETE_PARTNERSHIP':
     case 'DELETE_PROJETO':
       await persistenceApi.deleteProjeto(action.payload);
       return;
@@ -461,14 +454,11 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await persistenceApi.deleteLook(action.payload);
       return;
 
-    case 'ADD_RESULT':
-    case 'UPDATE_RESULT':
     case 'ADD_CONTENT_METRIC':
     case 'UPDATE_CONTENT_METRIC':
       await persistenceApi.saveContentMetric({ ...action.payload, userId });
       return;
 
-    case 'DELETE_RESULT':
     case 'DELETE_CONTENT_METRIC':
       await persistenceApi.deleteContentMetric(action.payload);
       return;
@@ -491,8 +481,6 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await persistenceApi.deleteProjetoLivro(action.payload.projetoId, action.payload.livroId);
       return;
 
-    case 'ADD_AGENDA':
-    case 'UPDATE_AGENDA':
     case 'ADD_AGENDA_ITEM':
     case 'UPDATE_AGENDA_ITEM':
       // Ordem: livro da Biblioteca, livro do projeto e então o evento (chaves estrangeiras).
@@ -505,7 +493,6 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       await persistenceApi.saveAgendaItem({ ...action.payload, userId });
       return;
 
-    case 'DELETE_AGENDA':
     case 'DELETE_AGENDA_ITEM':
       await persistenceApi.deleteAgendaItem(action.payload);
       return;

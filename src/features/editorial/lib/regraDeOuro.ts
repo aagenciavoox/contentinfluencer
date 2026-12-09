@@ -36,22 +36,6 @@ export function limiteDaRegraNosAvisos(avisos: unknown): number {
   return normalizarLimiteDaRegraDeOuro((avisos as Record<string, unknown>)[CHAVE_LIMITE_REGRA_DE_OURO]) ?? LIMITE_REGRA_DE_OURO_PADRAO;
 }
 
-/**
- * Limite escolhido pela pessoa, sincronizado pelo AppContext a cada render a partir
- * das configurações editoriais. Fora do app (testes, MCP) fica no padrão.
- */
-let limiteConfigurado = LIMITE_REGRA_DE_OURO_PADRAO;
-
-/** Grava o limite por série em uso. Valor inválido volta ao padrão. */
-export function definirLimiteDaRegraDeOuro(valor: unknown): void {
-  limiteConfigurado = normalizarLimiteDaRegraDeOuro(valor) ?? LIMITE_REGRA_DE_OURO_PADRAO;
-}
-
-/** Limite por série em uso (episódios por semana da mesma série). */
-export function limiteDaRegraDeOuro(): number {
-  return limiteConfigurado;
-}
-
 /** Quantas semanas inteiras cada janela da meta tem. Com limite N, o teto da janela é N × este número. */
 export const MAXIMO_DA_REGRA_DE_OURO: Record<UnidadeDaMeta, number> = {
   semana: 1,
@@ -130,18 +114,18 @@ export function ehFamiliaNaArvore(serieId: string, series: readonly NoDaRegra[])
  * Episódios por semana que a meta de uma série (ou wave) pode pedir: o limite por série escolhido.
  * Família não tem cota — o número gravado no banco é ignorado nas contas.
  */
-export function unidadesDaRegraDeOuro(_serieId: string, _series: readonly NoDaRegra[], limitePorSemana: number = limiteConfigurado): number {
+export function unidadesDaRegraDeOuro(_serieId: string, _series: readonly NoDaRegra[], limitePorSemana: number = LIMITE_REGRA_DE_OURO_PADRAO): number {
   return normalizarLimiteDaRegraDeOuro(Math.trunc(limitePorSemana)) ?? LIMITE_REGRA_DE_OURO_PADRAO;
 }
 
 /** Teto da quantidade numa janela da unidade (limite por semana × semanas da janela). Unidade desconhecida: sem teto. */
-export function tetoDaRegraDeOuro(unidade: string | null | undefined, limitePorSemana: number = limiteConfigurado): number | null {
+export function tetoDaRegraDeOuro(unidade: string | null | undefined, limitePorSemana: number = LIMITE_REGRA_DE_OURO_PADRAO): number | null {
   if (!ehUnidadeDaMeta(unidade)) return null;
   return MAXIMO_DA_REGRA_DE_OURO[unidade] * Math.max(1, Math.trunc(limitePorSemana) || 1);
 }
 
 /** A quantidade que conta no plano: a gravada, até o teto da Regra de Ouro. */
-export function vezesNaRegraDeOuro(vezes: number | null | undefined, unidade: string | null | undefined, limitePorSemana: number = limiteConfigurado): number | null | undefined {
+export function vezesNaRegraDeOuro(vezes: number | null | undefined, unidade: string | null | undefined, limitePorSemana: number = LIMITE_REGRA_DE_OURO_PADRAO): number | null | undefined {
   if (typeof vezes !== 'number' || !Number.isFinite(vezes)) return vezes;
   const teto = tetoDaRegraDeOuro(unidade, limitePorSemana);
   return teto != null && vezes > teto ? teto : vezes;
@@ -165,7 +149,7 @@ export function ehErroDaRegraDeOuro(mensagem: string | null | undefined): boolea
 }
 
 /** Texto do “?” ao lado do erro: de onde vem o limite, o valor atual e as janelas maiores. */
-export function explicacaoDoLimiteDaRegraDeOuro(limitePorSemana: number = limiteConfigurado): string {
+export function explicacaoDoLimiteDaRegraDeOuro(limitePorSemana: number = LIMITE_REGRA_DE_OURO_PADRAO): string {
   const porSemana = Math.max(1, Math.trunc(limitePorSemana) || 1);
   const janela = (unidade: UnidadeDaMeta) => tetoDaRegraDeOuro(unidade, porSemana);
   return `Esse limite vem de “Limite por série”, em Editorial › Geral › Regra de Ouro. `
@@ -175,7 +159,7 @@ export function explicacaoDoLimiteDaRegraDeOuro(limitePorSemana: number = limite
 }
 
 /** Mensagem do formulário quando a quantidade passa da Regra de Ouro. Null quando cabe. */
-export function erroDaRegraDeOuro(vezes: number | null | undefined, unidade: string | null | undefined, limitePorSemana: number = limiteConfigurado): string | null {
+export function erroDaRegraDeOuro(vezes: number | null | undefined, unidade: string | null | undefined, limitePorSemana: number = LIMITE_REGRA_DE_OURO_PADRAO): string | null {
   if (typeof vezes !== 'number' || !Number.isFinite(vezes) || !ehUnidadeDaMeta(unidade)) return null;
   const teto = tetoDaRegraDeOuro(unidade, limitePorSemana);
   if (teto == null || vezes <= teto) return null;

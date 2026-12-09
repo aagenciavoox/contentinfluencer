@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
-import { useAppContext } from '../../context/AppContext';
+import { useAppSelector } from '../../context/AppContext';
 import { getModuleFlags, type ModuleFlagKey } from '../../features/settings/lib/moduleFlags';
 
 interface ModuleRouteProps {
@@ -9,8 +9,8 @@ interface ModuleRouteProps {
 }
 
 export function ModuleRoute({ module, children }: ModuleRouteProps) {
-  const { state } = useAppContext();
-  const moduleFlags = getModuleFlags(state.preferences);
+  const preferences = useAppSelector(s => s.preferences);
+  const moduleFlags = getModuleFlags(preferences);
 
   if (!moduleFlags[module]) {
     return <Navigate to="/criacao" replace />;

@@ -1,4 +1,4 @@
-import type { Serie } from '../../../lib/database.ts';
+import type { Serie } from '../../../lib/databaseTypes.ts';
 import { expectativaNoIntervalo, lerFrequencia, type FrequenciaSerie } from './frequenciaSerie.ts';
 import { ehFamiliaNaArvore, ehQuadroNaArvore, unidadesDaRegraDeOuro, vezesNaRegraDeOuro, type NoDaRegra } from './regraDeOuro.ts';
 import { filhosDaSerie, idsDaSubarvore, type SerieNo } from './serieArvore.ts';
@@ -68,12 +68,13 @@ function expectativaDe(
   series: readonly SerieFrequencia[],
   inicio: string,
   fim: string,
+  limitePorSemana?: number,
 ): number | null {
   const arvore = series as readonly NoDaRegra[];
   if (ehQuadroNaArvore(serie.id, arvore) || ehFamiliaNaArvore(serie.id, arvore)) return null;
   const freq = frequenciaDe(serie);
   if (freq.unidade === 'sob-demanda') return null;
-  const vezes = vezesNaRegraDeOuro(freq.vezes, freq.unidade, unidadesDaRegraDeOuro(serie.id, arvore)) ?? freq.vezes;
+  const vezes = vezesNaRegraDeOuro(freq.vezes, freq.unidade, unidadesDaRegraDeOuro(serie.id, arvore, limitePorSemana)) ?? freq.vezes;
   return expectativaNoIntervalo({ ...freq, vezes }, inicio, fim);
 }
 
@@ -112,14 +113,16 @@ export function contarSerieAgrupada({
   itens,
   inicio,
   fim,
+  limitePorSemana,
 }: {
   serie: SerieFrequencia;
   series: readonly SerieFrequencia[];
   itens: readonly ItemContagemSerie[];
   inicio: string;
   fim: string;
+  limitePorSemana?: number;
 }): ContagemSerieAgrupada {
-  const expectativa = expectativaDe(serie, series, inicio, fim);
+  const expectativa = expectativaDe(serie, series, inicio, fim, limitePorSemana);
   const diretos = contarDiretos(itens, serie.id);
   const filhosNos = filhosDaSerie(serie.id, series);
   const filhos: ContribuicaoFilho[] = filhosNos.map(filhoNo => {
@@ -139,7 +142,7 @@ export function contarSerieAgrupada({
       serieId: filho.id,
       nome: filho.name?.trim() || 'Quadro',
       quantidade: contarEspacos(itens, sub),
-      expectativa: expectativaDe(filho as SerieFrequencia, series, inicio, fim),
+      expectativa: expectativaDe(filho as SerieFrequencia, series, inicio, fim, limitePorSemana),
       quadro: ehQuadro,
     };
   });
@@ -171,14 +174,16 @@ export function contarTodasSeriesAgrupadas({
   itens,
   inicio,
   fim,
+  limitePorSemana,
 }: {
   series: readonly SerieFrequencia[];
   itens: readonly ItemContagemSerie[];
   inicio: string;
   fim: string;
+  limitePorSemana?: number;
 }): ContagemSerieAgrupada[] {
   return series
-    .map(serie => contarSerieAgrupada({ serie, series, itens, inicio, fim }))
+    .map(serie => contarSerieAgrupada({ serie, series, itens, inicio, fim, limitePorSemana }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 

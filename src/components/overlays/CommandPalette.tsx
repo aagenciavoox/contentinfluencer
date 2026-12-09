@@ -122,7 +122,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, filteredResults, selectedIndex]);
 
-  const handleSelect = (item: any) => {
+  const handleSelect = (item: { path: string } | undefined) => {
     if (!item) return;
     const from = `${location.pathname}${location.search}`;
     navigate(

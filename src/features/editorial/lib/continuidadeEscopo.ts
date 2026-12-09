@@ -301,6 +301,8 @@ export function continuidadeDoAcompanhamento(input: {
   /** Waves da série: as com ritmo próprio saem da conta do escopo. */
   temporadas?: readonly OndaDaExclusao[];
   hoje: string;
+  /** Limite por série da Regra de Ouro (episódios por semana). */
+  limitePorSemana?: number;
 }): ContinuidadeDoEscopo | null {
   const { acompanhamento, periodo } = input;
   const serie = input.series.find(item => item.id === acompanhamento.serieId);
@@ -309,7 +311,7 @@ export function continuidadeDoAcompanhamento(input: {
   if (ehQuadroNaArvore(serie.id, input.series)) return null;
   const serieDoEscopo = serieComFrequenciaDoEscopo(serie, input.metas ?? [], acompanhamento);
   // Regra de Ouro também na meta da série numa conta ou num formato: até o limite por série.
-  const situacao = situacaoNaArvore(serieDoEscopo, input.series);
+  const situacao = situacaoNaArvore(serieDoEscopo, input.series, input.limitePorSemana);
 
   if (!acompanhamento.ativo) return vazio(acompanhamento, 'inativo', situacao);
   if (acompanhamento.inicio && acompanhamento.inicio > periodo.fim) return vazio(acompanhamento, 'nao-iniciado', situacao);
@@ -325,7 +327,7 @@ export function continuidadeDoAcompanhamento(input: {
   });
   // Quadros (sob demanda) ficam fora; wave com ritmo próprio conta só na linha dela, como na linha geral.
   const excluir = exclusaoDeMetaPropria(serie, input.series, input.temporadas ?? []);
-  const apuracao = apurarSerie({ serie: serieDoEscopo, series: input.series, itens, periodo, excluir });
+  const apuracao = apurarSerie({ serie: serieDoEscopo, series: input.series, itens, periodo, excluir, limitePorSemana: input.limitePorSemana });
   if (apuracao.inicioFuturo) return vazio(acompanhamento, 'nao-iniciado', situacao);
 
   // Pausa da própria série, de um filho ou da série acima: quadro com meta própria não é cobrado com o pai em pausa.

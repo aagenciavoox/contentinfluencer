@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Text } from '../../components/ui/Text';
-import { useAppContext } from '../../context/AppContext';
+import { useAppActions } from '../../context/AppContext';
 import { LOADING } from '../../lib/uiCopy';
 import { getRouteDataDomains } from './routeDataDomains';
 
@@ -16,7 +16,7 @@ function RouteFallback({ label = LOADING.area }: { label?: string }) {
 }
 
 export function RouteDataBoundary() {
-  const { ensureDataDomains } = useAppContext();
+  const { ensureDataDomains } = useAppActions();
   const location = useLocation();
   const routeDataDomains = useMemo(() => getRouteDataDomains(location.pathname), [location.pathname]);
 

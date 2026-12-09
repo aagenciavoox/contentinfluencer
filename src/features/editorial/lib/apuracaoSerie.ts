@@ -1,10 +1,10 @@
 import { addDays, differenceInCalendarDays, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
-import type { Serie } from '../../../lib/database.ts';
+import type { Serie } from '../../../lib/databaseTypes.ts';
 import { complementoDoPeriodo, type UnidadeDaMeta } from './metaDaOnda.ts';
 import { blocoQueContem, blocosNoIntervalo, lerFrequencia, mesesDoBloco, type FrequenciaSerie } from './frequenciaSerie.ts';
 import { semanaDe, semanasNoIntervalo } from './periodoEditorial.ts';
 import { idsDaSubarvore } from './serieArvore.ts';
-import { ehFamiliaNaArvore, ehQuadroNaArvore, limiteDaRegraDeOuro, quadrosDaSubarvore, unidadesDaRegraDeOuro, vezesNaRegraDeOuro } from './regraDeOuro.ts';
+import { ehFamiliaNaArvore, ehQuadroNaArvore, LIMITE_REGRA_DE_OURO_PADRAO, quadrosDaSubarvore, unidadesDaRegraDeOuro, vezesNaRegraDeOuro } from './regraDeOuro.ts';
 
 /**
  * Apuração de uma série (ou quadro) num período: a mesma conta para o Editorial,
@@ -67,8 +67,8 @@ const UNIDADES = new Set([
  */
 export function situacaoDaFrequencia(
   serie: Pick<SerieDaApuracao, 'frequenciaRecomendada' | 'frequenciaVezes' | 'frequenciaUnidade' | 'frequenciaAPartirDe' | 'frequenciaAncora'>,
-  /** Limite por série da Regra de Ouro (episódios por semana). Sem valor, o configurado. Null: sem teto. */
-  unidadesDaRegra: number | null = limiteDaRegraDeOuro(),
+  /** Limite por série da Regra de Ouro (episódios por semana). Sem valor, o padrão (1). Null: sem teto. */
+  unidadesDaRegra: number | null = LIMITE_REGRA_DE_OURO_PADRAO,
 ): SituacaoFrequencia {
   const unidade = chave(serie.frequenciaUnidade);
   const vezes = serie.frequenciaVezes;
@@ -97,11 +97,15 @@ export function situacaoDaFrequencia(
  * Situação da meta com a árvore: quadro é sob demanda (sem meta, mesmo com número antigo gravado);
  * série e wave valem até o limite por série (por semana); família é pasta visual (ignora ritmo gravado).
  */
-export function situacaoNaArvore(serie: SerieDaApuracao, series: readonly SerieDaApuracao[]): SituacaoFrequencia {
+export function situacaoNaArvore(
+  serie: SerieDaApuracao,
+  series: readonly SerieDaApuracao[],
+  limitePorSemana: number = LIMITE_REGRA_DE_OURO_PADRAO,
+): SituacaoFrequencia {
   const arvore = series.some(item => item.id === serie.id) ? series : [...series, serie];
   if (ehQuadroNaArvore(serie.id, arvore)) return { tipo: 'sob-demanda' };
   if (ehFamiliaNaArvore(serie.id, arvore)) return { tipo: 'sem-frequencia' };
-  return situacaoDaFrequencia(serie, unidadesDaRegraDeOuro(serie.id, series));
+  return situacaoDaFrequencia(serie, unidadesDaRegraDeOuro(serie.id, series, limitePorSemana));
 }
 
 export const TEXTO_SEM_ANCORA = 'Defina o início dos ciclos de 14 dias';
@@ -265,6 +269,8 @@ export function apurarSerie<T extends ItemDaApuracao>(input: {
   periodo: Intervalo;
   /** Itens com meta própria em outra linha: não contam aqui. */
   excluir?: ExclusaoDaApuracao;
+  /** Limite por série da Regra de Ouro (episódios por semana). */
+  limitePorSemana?: number;
 }): ApuracaoDaSerie<T> {
   const { serie, series, periodo } = input;
   const ids = idsDaSubarvore(serie.id, series);
@@ -313,7 +319,7 @@ export function apurarSerie<T extends ItemDaApuracao>(input: {
     }
   }
 
-  const situacao = situacaoNaArvore(serie, series);
+  const situacao = situacaoNaArvore(serie, series, input.limitePorSemana);
   const base = {
     serieId: serie.id,
     situacao,

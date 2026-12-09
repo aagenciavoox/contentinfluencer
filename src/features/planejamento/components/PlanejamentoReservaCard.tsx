@@ -5,7 +5,7 @@ import { RedeIcon } from '../../../components/ui/PlatformIcons';
 import { Badge } from '../../../components/ui/Badge';
 import { Text } from '../../../components/ui/Text';
 import type { PlanejamentoPostIt } from '../lib/postIt';
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import { cn } from '../../../lib/utils';
 import { TEXTO_RESERVA_PENDENTE } from '../../editorial/lib/reservaPendente';
 
@@ -64,7 +64,7 @@ export function PlanejamentoReservaCard({
 }: PlanejamentoReservaCardProps) {
   // A cor do post-it é a do pilar. Sem pilar, o papel fica branco.
   const cor = pilar?.cor?.trim() || null;
-  const nomeAgrupamento = serie?.name || pilar?.nome || (pilar as any)?.name || null;
+  const nomeAgrupamento = serie?.name || pilar?.nome || null;
 
   const menuItems: MoreMenuItem[] = [
     {

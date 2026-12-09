@@ -1,8 +1,9 @@
 import {differenceInCalendarDays, format, isValid, parseISO} from 'date-fns';
-import type {Cenario, Content, EnergiaNivel, Look, Platform, RecordingBlock, Serie} from '../../../lib/database.ts';
+import type {Cenario, Content, EnergiaNivel, Look, Platform, RecordingBlock, Serie} from '../../../lib/databaseTypes.ts';
 import type {EditorialSettings} from '../../editorial/lib/editorialSettings.ts';
 import {energiaDaSerie} from '../../editorial/lib/herancaSerie.ts';
 import {idsComAncestrais} from '../../editorial/lib/acompanhamento.ts';
+import { limiteRegraDeOuro } from '../../editorial/lib/avisosEditoriais.ts';
 import {exclusaoDeMetaPropria} from '../../editorial/lib/metaPropria.ts';
 import {semanaDe} from '../../editorial/lib/periodoEditorial.ts';
 import {entriesDaConcentracao} from '../../planejamento/lib/concentracaoAoColocar.ts';
@@ -52,6 +53,7 @@ export function sugerirGravacao(input: ContextoSugestaoDeGravacao & EscolhaDeGra
   const continuidade = continuidadeDasSeries({
     series: input.series, itens: estendido.itens, periodo: semana,
     pausas: input.settings.pausas, temporadas: input.temporadas, hoje: input.hoje,
+    limitePorSemana: limiteRegraDeOuro(input.settings.avisos),
   });
   const linhasEmAberto = continuidade.linhas.filter(linha => linha.abaixo.length > 0).flatMap(linha => {
     const serie = input.series.find(item => item.id === linha.serieId);

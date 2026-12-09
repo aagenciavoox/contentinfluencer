@@ -1,4 +1,5 @@
 import { initialState, type AppState } from '../app/providers/appState';
+import { lerAnotacaoDaAcao, type PayloadDeAnotacao } from './anotacaoDaAcao.ts';
 import { comCoresDaSerie, nextFreeSerieColor, serieColorKey } from '../features/settings/lib/serieColors';
 import { conteudoApagado, liberarConteudoApagado, liberarConteudosApagados, marcarConteudoApagado, marcarConteudosApagados } from '../lib/conteudosApagados.ts';
 import { exclusivaDoClube, moverConteudosDePasta, reordenarVinculos } from '../features/clubes/lib/clubeLista.ts';
@@ -35,8 +36,8 @@ export type AppAction =
   | { type: 'RESET_SESSION' }
   | { type: 'SET_LOADED';  payload?: boolean }
   | { type: 'SET_THEME';   payload: AppTheme }
-  | { type: 'SET_PREFERENCE'; payload: { key: string; value: any } }
-  | { type: 'UPDATE_PREFERENCE'; payload: { key: string; value: any } }
+  | { type: 'SET_PREFERENCE'; payload: { key: string; value: unknown } }
+  | { type: 'UPDATE_PREFERENCE'; payload: { key: string; value: unknown } }
   | { type: 'DELETE_PREFERENCE'; payload: string }
   | { type: 'SET_EDITORIAL'; payload: AppData['editorial'] }
   | { type: 'SET_EDITORIAL_VISAO'; payload: NonNullable<AppData['editorialVisao']> }
@@ -111,11 +112,11 @@ export type AppAction =
   | { type: 'UPDATE_ANOTACAO'; payload: { itemId: string; anotacao: Anotacao } }
   | { type: 'DELETE_ANOTACAO'; payload: { itemId: string; anotacaoId: string } }
   // Aliases for Biblioteca
-  | { type: 'ADD_BOOK';    payload: any }
-  | { type: 'UPDATE_BOOK'; payload: any }
+  | { type: 'ADD_BOOK';    payload: BibliotecaItem }
+  | { type: 'UPDATE_BOOK'; payload: BibliotecaItem }
   | { type: 'DELETE_BOOK'; payload: string }
-  | { type: 'ADD_ANNOTATION';    payload: any }
-  | { type: 'UPDATE_ANNOTATION'; payload: any }
+  | { type: 'ADD_ANNOTATION';    payload: PayloadDeAnotacao }
+  | { type: 'UPDATE_ANNOTATION'; payload: PayloadDeAnotacao }
   | { type: 'DELETE_ANNOTATION'; payload: { livroId: string; annotationId: string } }
   | { type: 'DISTILL_ANNOTATION'; payload: { livroId: string; annotationId: string } }
 
@@ -128,16 +129,8 @@ export type AppAction =
   | { type: 'DELETE_PROJETO_ETAPA'; payload: { projetoId: string; etapaId: string } }
   | { type: 'SAVE_PROJETO_LIVRO'; payload: ProjetoLivro; atualizarExistente: boolean }
   | { type: 'DELETE_PROJETO_LIVRO'; payload: { projetoId: string; livroId: string } }
-  // Aliases and additional for Projects
-  | { type: 'ADD_CAMPAIGN'; payload: any }
-  | { type: 'ADD_PARTNERSHIP'; payload: any }
-  | { type: 'UPDATE_PARTNERSHIP'; payload: any }
-  | { type: 'DELETE_PARTNERSHIP'; payload: string }
 
   // ─── Resultados ─────────────────────────────────────────────────────────────
-  | { type: 'ADD_RESULT';    payload: any }
-  | { type: 'UPDATE_RESULT'; payload: any }
-  | { type: 'DELETE_RESULT'; payload: string }
 
   // ─── Gravação ───────────────────────────────────────────────────────────────
   | { type: 'ADD_RECORDING_BLOCK';    payload: RecordingBlock }
@@ -162,9 +155,6 @@ export type AppAction =
   | { type: 'DELETE_AGENDA_ITEM'; payload: string }
   | { type: 'SAVE_PROJECT_BOOK';  payload: ProjetoLivro; livroBibliotecaNovo?: BibliotecaItem }
   | { type: 'DELETE_PROJECT_BOOK'; payload: { projetoId: string; livroId: string } }
-  | { type: 'ADD_AGENDA';    payload: any }
-  | { type: 'UPDATE_AGENDA'; payload: any }
-  | { type: 'DELETE_AGENDA'; payload: string }
 
   // ─── Regras de Ouro ─────────────────────────────────────────────────────────
   | { type: 'ADD_GOLDEN_RULE';    payload: GoldenRule }
@@ -736,8 +726,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ),
       };
     case 'ADD_ANNOTATION':
-      const addedAnnotation = (action.payload as any).anotacao || action.payload;
-      const addLivroId = (action.payload as any).livroId || (action.payload as any).itemId;
+      const { anotacao: addedAnnotation, itemId: addLivroId } = lerAnotacaoDaAcao(action.payload);
       return {
         ...state,
         bibliotecaItems: state.bibliotecaItems.map(b =>
@@ -756,8 +745,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ),
       };
     case 'UPDATE_ANNOTATION':
-      const updatedAnnotation = (action.payload as any).anotacao || action.payload;
-      const updateLivroId = (action.payload as any).livroId || (action.payload as any).itemId;
+      const { anotacao: updatedAnnotation, itemId: updateLivroId } = lerAnotacaoDaAcao(action.payload);
       return {
         ...state,
         bibliotecaItems: state.bibliotecaItems.map(b =>
@@ -796,14 +784,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     // ─── Projetos ───────────────────────────────────────────────────────────
     case 'ADD_PROJETO':
-    case 'ADD_CAMPAIGN':
-    case 'ADD_PARTNERSHIP':
       return { ...state, projetos: [action.payload, ...state.projetos] };
     case 'UPDATE_PROJETO':
-    case 'UPDATE_PARTNERSHIP':
       return { ...state, projetos: state.projetos.map(p => p.id === action.payload.id ? action.payload : p) };
     case 'DELETE_PROJETO':
-    case 'DELETE_PARTNERSHIP':
       return { ...state, projetos: state.projetos.filter(p => p.id !== action.payload) };
     case 'SAVE_PROJETO_LIVRO':
       return comLivroNoProjeto(state, action.payload);
@@ -939,13 +923,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     // ─── DNA da Voz ─────────────────────────────────────────────────────────
     // ─── Resultados / Métricas ──────────────────────────────────────────────────
-    case 'ADD_RESULT':
     case 'ADD_CONTENT_METRIC':
       return { ...state, contentMetrics: [action.payload, ...state.contentMetrics] };
-    case 'UPDATE_RESULT':
     case 'UPDATE_CONTENT_METRIC':
       return { ...state, contentMetrics: state.contentMetrics.map(m => m.id === action.payload.id ? action.payload : m) };
-    case 'DELETE_RESULT':
     case 'DELETE_CONTENT_METRIC':
       return { ...state, contentMetrics: state.contentMetrics.filter(m => m.id !== action.payload) };
 

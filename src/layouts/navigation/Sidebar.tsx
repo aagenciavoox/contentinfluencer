@@ -16,7 +16,7 @@ import {motion} from 'motion/react';
 import {Z_INDEX_NAV} from '../../components/overlays/overlayConstants';
 import {Tooltip} from '../../components/ui/Tooltip';
 import {Text} from '../../components/ui/Text';
-import {useAppContext} from '../../context/AppContext';
+import {useAppActions, useAppSelector} from '../../context/AppContext';
 import {useAuth} from '../../context/AuthContext';
 import {getModuleFlags} from '../../features/settings/lib/moduleFlags';
 import {useIsMobile} from '../../hooks/useIsMobile';
@@ -142,15 +142,18 @@ function CollapsedFlyout({
 
 /** Menu lateral do desktop. No celular a navegação é a barra inferior e a tela Menu. */
 export function Sidebar() {
-  const {state, dispatch} = useAppContext();
+  const {dispatch} = useAppActions();
+  const theme = useAppSelector(s => s.theme);
+  const preferences = useAppSelector(s => s.preferences);
+  const bibliotecaCount = useAppSelector(s => s.bibliotecaItems.length);
   const {signOut, user} = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   // Com "Sistema" escolhido, o botão alterna a partir do tema que está na tela.
-  const resolvedTheme = useResolvedTheme(state.theme);
-  const moduleFlags = getModuleFlags(state.preferences);
-  const navCounts = useNavCounts(state.bibliotecaItems.length);
+  const resolvedTheme = useResolvedTheme(theme);
+  const moduleFlags = getModuleFlags(preferences);
+  const navCounts = useNavCounts(bibliotecaCount);
   const [isCollapsed, setIsCollapsed] = React.useState(() =>
     readStoredJson(SIDEBAR_COLLAPSED_KEY, false)
   );
@@ -195,7 +198,7 @@ export function Sidebar() {
 
   const renderNavItem = (item: NavItemDefinition, nested = false) => {
     const {to, label, icon: Icon, end = true} = item;
-    const badge = resolveNavBadge(item, navCounts, state.bibliotecaItems.length);
+    const badge = resolveNavBadge(item, navCounts, bibliotecaCount);
     const badgeHint = badge ? navBadgeHint(item, badge) : undefined;
     const accessibleLabel = badgeHint ? `${label}, ${badgeHint}` : label;
     const isActive = isNavItemActive(to, location.pathname);
