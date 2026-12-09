@@ -1,0 +1,332 @@
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  /* Mirror src/shared/breakpoints.ts — keep in sync */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+}
+
+/* App theme toggle (data-theme) drives Tailwind `dark:` utilities */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Tudo que clica mostra a mãozinha. O Tailwind 4 deixou de pôr `cursor: pointer`
+   nos botões; a regra fica na camada base para `cursor-*` em className continuar valendo. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab'],
+  [role='switch'],
+  [role='option'],
+  [role='menuitem'],
+  [role='checkbox'],
+  [role='gridcell'][tabindex],
+  summary,
+  select {
+    cursor: pointer;
+  }
+}
+
+:root {
+  /* Lista do select, calendário do campo de data e barras de rolagem nativas seguem o tema do app. */
+  color-scheme: light;
+
+  /* Breakpoint tokens (mirror src/shared/breakpoints.ts) */
+  --bp-sm: 640px;
+  --bp-md: 768px;
+  --bp-lg: 1024px;
+  --bp-xl: 1280px;
+  --bp-2xl: 1536px;
+  /* Shell switch: mobile shell when width <= 1023px */
+  --bp-shell-max: 1023px;
+
+  /* Spacing scale (DESIGN.md) */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --space-3xl: 48px;
+  --space-4xl: 64px;
+  /* Canonical layout widths — single desktop shell */
+  --layout-max: 1440px;
+  --layout-max-narrow: var(--layout-max);
+  --layout-max-wide: var(--layout-max);
+  --layout-max-book: var(--layout-max);
+  --layout-gutter: var(--space-2xl); /* 32px */
+  --layout-card-min: 280px;
+  --layout-aside: 320px;
+  --control-height: 40px;
+  --control-height-mobile: 44px;
+  /* Back-compat numeric aliases */
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 48px;
+
+  /* Radius tokens (DESIGN.md: sm 8 / md 12 / lg 16 / xl 24) */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-card: 12px;
+  --radius-card-mobile: 12px;
+  --radius-overlay: 16px;
+  --radius-input: 8px;
+  --radius-pill: 999px;
+
+  /* iOS HIG type scale (1pt ≈ 1 CSS px). Mobile chrome uses the smaller rungs
+     so UI does not look inflated: Title 2 / Body / Callout / Footnote.
+     Large Title (34) and Title 1 (28) are not default mobile chrome. */
+  --font-size-large-title: 2.125rem;   /* 34 */
+  --font-size-title-1: 1.75rem;        /* 28 */
+  --font-size-title-2: 1.375rem;       /* 22 */
+  --font-size-title-3: 1.25rem;        /* 20 */
+  --font-size-body-reading: 1.0625rem; /* 17 — roteiro / long-form */
+  --font-size-callout: 0.9375rem;      /* 15 */
+  --font-size-footnote: 0.8125rem;     /* 13 */
+  --font-size-caption: 0.75rem;        /* 12 */
+
+  /* Typography scale (DESIGN.md) */
+  --text-display: 2.5rem;   /* 40 desktop hero */
+  --text-h1: 2rem;          /* 32 */
+  --text-h2: 1.5rem;        /* 24 */
+  --text-h3: 1.25rem;       /* 20 */
+  --text-body: var(--font-size-callout);
+  --text-small: var(--font-size-footnote);
+  --text-meta: var(--font-size-footnote); /* 13 no celular; no desktop vira 12 (escala de 01/11, mais abaixo) */
+  --font-size-page-title-mobile: 1.125rem;                 /* 18 — compact mobile chrome */
+  --font-size-page-title-desktop: 1.5rem;                      /* 24 */
+  --font-size-section-title-mobile: var(--font-size-body-reading); /* 17 */
+  --font-size-section-title-desktop: 1.125rem;                 /* 18 */
+  --font-size-item-title: 0.875rem;                             /* 14 mobile list cards */
+  --font-size-item-title-desktop: 1rem;                        /* 16 — título de card no desktop */
+  --font-size-panel-section: 0.875rem;                          /* 14 */
+  --font-size-label-mobile: var(--font-size-caption);
+  --font-size-label-desktop: var(--font-size-caption);
+  --font-size-body: var(--font-size-callout);                   /* 15 UI */
+  --font-size-body-mobile: var(--font-size-callout);            /* 15 UI */
+  --font-size-secondary: var(--font-size-caption);              /* 12 — só desktop; o celular usa -mobile */
+  --font-size-secondary-mobile: var(--font-size-footnote);      /* 13 */
+  --font-size-button: var(--font-size-footnote);
+  --font-size-button-mobile: var(--font-size-footnote);
+  --font-size-nav-mobile: 0.6875rem;          /* 11 */
+  --tracking-page-title: -0.02em;
+  --tracking-page-title-mobile: -0.02em;
+  --tracking-label: 0;
+  --tracking-button: 0;
+  --tracking-nav: 0;
+
+  /* Surfaces & text (DESIGN.md) */
+  --bg-primary: #F6F5F3;
+  --bg-secondary: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-hover: #F1F1EF;
+  --surface-subtle: #F1F1EF;
+  --surface-editorial: var(--bg-elevated);
+  --text-primary: #111111;
+  --text-secondary: #5F5F5A;
+  /* ≥ 4.5:1 também sobre --surface-subtle (cards informativos), não só sobre os fundos de página. */
+  --text-tertiary: #6B6B65;
+  --border-color: #E5E5E1;
+  --creation-card-border: #EDEDED;
+  --creation-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  --border-strong: #D7D7D2;
+  /* Separators for major blocks only (header/content, modal body/footer) */
+  --border-subtle: #F3F4F6;
+
+  /* Monochrome accent (DESIGN.md) */
+  --accent: #111111;
+  --accent-soft: #EFEFEA;
+
+  /* Criaki brand
+     --brand-accent (#FF2D6F): decorative mark (nav rail, login, progress)
+     --brand-accent-strong (#E0185A): primary button fill; ≥4.5:1 with --brand-on-accent
+     --accent (black/white): selection (active tab, toggle, current day)
+     Blue (--focus-ring / --accent-blue): focus ring only */
+  --brand-accent: #FF2D6F;
+  --brand-accent-strong: #E0185A;
+  --brand-accent-soft: #FFE4EF;
+  --brand-on-accent: #FFFFFF;
+  --brand-fab: #0C0C0C;
+  /* Rosa usado como TEXTO/icone (links, selecionado, asterisco). >= 4,5:1 sobre os fundos e sobre --brand-accent-soft. */
+  --brand-accent-text: #D0104F;
+  /* Texto sobre preenchimento colorido (dia de hoje azul, selo laranja). Escuro nos dois temas. */
+  --text-on-accent-color: #111111;
+  /* Contorno de controles de formulario (input, select, botao secundario): >= 3:1 (WCAG 1.4.11). */
+  --border-input: #85857E;
+  /* Veu fixo escuro para texto branco sobre imagem/overlay, igual nos dois temas. */
+  --overlay-scrim: rgba(0, 0, 0, 0.6);
+  /* O foco é sempre azul (DESIGN.md). O nome fica para não quebrar quem já usa. */
+  --focus-ring-brand: var(--focus-ring);
+
+  /* Semantic / status palette (DESIGN.md — dessaturado) */
+  --success: #4F8A5B;
+  --warning: #C58A2B;
+  --danger: #B95C5C;
+  --info: #5D7EA8;
+  --accent-blue: #5D7EA8;
+  --accent-purple: #8B6AD9;
+  --accent-pink: #B96A9A;
+  --accent-orange: #C58A2B;
+  --accent-green: #4F8A5B;
+  --accent-red: #B95C5C;
+  /* Cor de marca das redes, só no ícone (com o nome ao lado). */
+  --platform-instagram: #D62976;
+  --platform-youtube: #FF0000;
+  --platform-tiktok: var(--text-primary);
+
+  /* Elevation: cards = border only; hover = light lift; overlays = deep shadow */
+  --shadow-card: none;
+  --shadow-card-hover: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  --shadow-dropdown: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.06);
+  --shadow-modal: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.06);
+  --shadow-soft: none;
+  --shadow-editorial: none;
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-raised: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --segment-track: #E2E8F0;
+  --shadow-focus: 0 0 0 3px rgba(17, 17, 17, 0.12);
+  --surface-transition: border-color 0.2s ease-in-out, box-shadow 0.2s ease-in-out, background-color 0.2s ease-in-out;
+  /* Folga de 2px na cor do fundo + anel sólido de 2px: ≥ 3:1 sobre qualquer fundo de página (WCAG 1.4.11),
+     inclusive em volta do botão rosa. Um halo translúcido ficava em 1,33:1. */
+  --focus-ring-color: var(--accent-blue);
+  --focus-ring: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--focus-ring-color);
+  --backdrop-soft: color-mix(in srgb, var(--text-primary) 20%, transparent);
+  --backdrop-medium: color-mix(in srgb, var(--text-primary) 40%, transparent);
+  --backdrop-strong: color-mix(in srgb, var(--text-primary) 60%, transparent);
+  --scrollbar-thumb: #D7D7D2;
+  --scrollbar-hover: #B9B9B2;
+
+  /* Tag select tokens (neutro, baixo contraste) */
+  --tag-bg: #EFEFEA;
+  --tag-bg-hover: #E5E5E1;
+  --tag-text: #5F5F5A;
+  --tag-border: #E5E5E1;
+
+  /* STATUS TOKENS (DESIGN.md editorial) */
+  --status-idea:      #9AA0A6;
+  --status-writing:   #6D7EEB;
+  --status-production:#8B6AD9;
+  --status-ready:     #C58A2B;
+  --status-recorded:  #8B6AD9;
+  --status-editing:   #C58A2B;
+  --status-edited:    #5D7EA8;
+  --status-scheduled: #4F8A5B;
+  --status-posted:    #3E8E68;
+  --status-archived:  #7D7D78;
+
+  /* Texto tingido: o tom puro sobre o próprio fundo claro fica abaixo de 4,5:1 (idea 2,40:1).
+     O texto mistura o tom com --text-primary; quanto menor a parte do tom, mais contraste.
+     --tint-text-share: cores do sistema (status, acentos). --user-tint-text-share: cores que a
+     pessoa escolhe (pilar, série, projeto), que podem ser quase brancas. Testado em tokenContrast.test.ts. */
+  --tint-text-share: 55%;
+  --user-tint-text-share: 36%;
+
+  /* Status background tints — pre-computed, respects dark-mode overrides automatically */
+  --status-ready-bg:     color-mix(in srgb, var(--status-ready), transparent 90%);
+  --status-recorded-bg:  color-mix(in srgb, var(--status-recorded), transparent 90%);
+  --status-scheduled-bg: color-mix(in srgb, var(--status-scheduled), transparent 90%);
+  --warning-bg:          color-mix(in srgb, var(--warning), transparent 94%);
+  --warning-bg-hover:    color-mix(in srgb, var(--warning), transparent 88%);
+
+  /* Idea cards sit beside script cards; a soft warm paper tint keeps them distinct. */
+  --idea-card-bg: #FCFAF5;
+  --idea-card-bg-hover: #F7F3EA;
+  --idea-card-border: color-mix(in srgb, var(--border-color) 85%, var(--warning));
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-primary: #0F0F0E;
+  --bg-secondary: #161614;
+  --bg-elevated: #1B1B19;
+  --bg-hover: #23231F;
+  --surface-subtle: #1B1B19;
+  --surface-editorial: var(--bg-elevated);
+  --text-primary: #F5F5F2;
+  --text-secondary: #A3A39B;
+  --text-tertiary: #8A8A81;
+  --border-color: #2A2A26;
+  --creation-card-border: var(--border-color);
+  --creation-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  --border-strong: #3A3A34;
+  --border-subtle: #1F1F1C;
+
+  /* Monochrome accent — dark */
+  --accent: #F5F5F2;
+  --accent-soft: #23231F;
+
+  --brand-accent: #FF2D6F;
+  /* Same strong pink as light: lightening it would drop white text below 4.5:1. */
+  --brand-accent-strong: #E0185A;
+  --brand-accent-soft: #3D1528;
+  --brand-on-accent: #FFFFFF;
+  --brand-fab: #FAFAFA;
+  --brand-accent-text: #FF5C8D;
+  --text-on-accent-color: #0F0F0E;
+  --border-input: #737369;
+  /* No escuro o veu e preto (antes era o texto claro, que clareava a tela). */
+  --backdrop-soft: rgba(0, 0, 0, 0.45);
+  --backdrop-medium: rgba(0, 0, 0, 0.6);
+  --backdrop-strong: rgba(0, 0, 0, 0.72);
+
+  /* Semantic / status palette — dark */
+  --success: #6FA87A;
+  --warning: #D6A24E;
+  --danger: #CE7B7B;
+  --info: #7E9DC4;
+  --accent-blue: #7E9DC4;
+  --accent-purple: #A88BE0;
+  --accent-pink: #CE8AB4;
+  --accent-orange: #D6A24E;
+  --accent-green: #6FA87A;
+  --accent-red: #CE7B7B;
+  --platform-instagram: #F06292;
+  --platform-youtube: #FF4E45;
+  --platform-tiktok: var(--text-primary);
+
+  --shadow-card: none;
+  --shadow-card-hover: 0 4px 6px -1px rgba(0, 0, 0, 0.28);
+  --shadow-dropdown: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.3);
+  --shadow-modal: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.3);
+  --shadow-soft: none;
+  --shadow-editorial: none;
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-raised: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --segment-track: #161614;
+  --shadow-focus: 0 0 0 3px rgba(245, 245, 242, 0.18);
+  --scrollbar-thumb: #3A3A34;
+  --scrollbar-hover: #53534B;
+
+  /* Tag select tokens — dark */
+  --tag-bg: #23231F;
+  --tag-bg-hover: #2A2A26;
+  --tag-text: #A3A39B;
+  --tag-border: #2A2A26;
+
+  /* STATUS TOKENS — dark */
+  --status-idea:      #9AA0A6;
+  --status-writing:   #8B97F0;
+  --status-production:#A88BE0;
+  --status-ready:     #D6A24E;
+  --status-recorded:  #A88BE0;
+  --status-editing:   #D6A24E;
+  --status-edited:    #7E9DC4;
+  --status-scheduled: #6FA87A;
+  --status-posted:    #5FA37E;
+  --status-archived:  #8A8A82;
+
+  --tint-text-share: 72%;
+  --user-tint-text-share: 50%;
+
+  --idea-card-bg: color-mix(in srgb, var(--warning) 8%, var(--bg-elevated));
+  --idea-card-bg-hover: color-mix(in srgb, var(--warning) 14%, var(--bg-elevated));
+  --idea-card-border: color-mix(in srgb, var(--warning) 24%, var(--border-color));
+}

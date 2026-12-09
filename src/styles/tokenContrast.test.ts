@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {describe, it} from 'node:test';
 
-const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 function extractBlock(selector: RegExp): string {
   const match = selector.exec(css);
-  assert.ok(match, `index.css must contain ${selector}`);
+  assert.ok(match, `tokens.css must contain ${selector}`);
   const start = match.index + match[0].length;
   let depth = 1;
   for (let index = start; index < css.length; index += 1) {

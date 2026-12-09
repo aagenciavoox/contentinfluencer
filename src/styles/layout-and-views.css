@@ -1,0 +1,777 @@
+/* ── Spacing stack utilities (use instead of ad-hoc space-y/gap) ── */
+.stack-xs { display: flex; flex-direction: column; gap: var(--space-xs); }
+.stack-sm { display: flex; flex-direction: column; gap: var(--space-sm); }
+.stack-md { display: flex; flex-direction: column; gap: var(--space-md); }
+.stack-lg { display: flex; flex-direction: column; gap: var(--space-lg); }
+.stack-xl { display: flex; flex-direction: column; gap: var(--space-xl); }
+.stack-2xl { display: flex; flex-direction: column; gap: var(--space-2xl); }
+
+.inline-stack-sm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.inline-stack-md { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
+
+/* Rolagem principal do MobileAppShell com o MobileHeaderIOS fixo por cima.
+   O header mede área segura + 56px (h-14) + 1px de borda inferior. Antes o <main> descontava
+   só área segura + 56px: a borda cobria 1px do primeiro item e nada separava o conteúdo do
+   header. Agora desconta a altura inteira + o respiro --space-md, igual em todas as telas.
+   O scroll-padding-top faz scrollIntoView/âncoras pararem abaixo do header, não por baixo dele. */
+.mobile-shell-scroll--header {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 3.5rem + 1px + var(--space-md));
+  scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 3.5rem + 1px + var(--space-md));
+}
+
+/* Faixa grudada logo abaixo do MobileHeaderIOS, dentro do <main> acima.
+   O sticky conta o top a partir do fim do padding-top do <main> (área segura + header + respiro),
+   não da borda da tela. Antes o top era a altura do header: a faixa parava 69px abaixo dele e as
+   anotações apareciam no vão. Agora o top desconta o respiro e, quando o header some ao rolar
+   para baixo, desconta o header também: a faixa sobe junto e encosta na área segura. */
+.mobile-sticky-below-header {
+  top: calc(-1 * var(--space-md));
+  transition: top 300ms ease-out;
+}
+
+[data-mobile-header-hidden] .mobile-sticky-below-header {
+  top: calc(-1 * (3.5rem + 1px + var(--space-md)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-sticky-below-header {
+    transition: none;
+  }
+}
+
+/* O respiro do topo já vem do <main> do shell: o PageContainer que abre a página não soma outro. */
+html.mobile-app-shell .mobile-shell-scroll--header main > .desktop-content-frame {
+  padding-top: 0;
+}
+
+/* Rolagem principal do MobileAppShell: no toque não há barra fixa de 8px na borda direita. */
+.mobile-shell-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mobile-shell-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Mobile chrome: single-row horizontal chip/tab scroller */
+.mobile-h-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-sm); /* 8px */
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mobile-h-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+html.mobile-app-shell .mobile-h-scroll {
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* Fileira rolável com a borda esmaecida quando há mais itens escondidos (useScrollEdgeFade). */
+.scroll-edge-fade[data-fade-end] {
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--space-xl)), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - var(--space-xl)), transparent);
+}
+
+.scroll-edge-fade[data-fade-start] {
+  -webkit-mask-image: linear-gradient(to right, transparent, black var(--space-xl));
+  mask-image: linear-gradient(to right, transparent, black var(--space-xl));
+}
+
+.scroll-edge-fade[data-fade-start][data-fade-end] {
+  -webkit-mask-image: linear-gradient(to right, transparent, black var(--space-xl), black calc(100% - var(--space-xl)), transparent);
+  mask-image: linear-gradient(to right, transparent, black var(--space-xl), black calc(100% - var(--space-xl)), transparent);
+}
+
+.scroll-edge-fade-y[data-fade-end] {
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--space-xl)), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--space-xl)), transparent);
+}
+
+.scroll-edge-fade-y[data-fade-start] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--space-xl));
+  mask-image: linear-gradient(to bottom, transparent, black var(--space-xl));
+}
+
+.scroll-edge-fade-y[data-fade-start][data-fade-end] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--space-xl), black calc(100% - var(--space-xl)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, black var(--space-xl), black calc(100% - var(--space-xl)), transparent);
+}
+
+/* Espaço no fim da rolagem do shell mobile: altura da barra inferior (3.25rem + respiro da
+   área segura) mais um respiro. Elemento real, e não padding do <main>, porque o WebKit
+   ignora o padding-bottom de contêiner rolável em alguns layouts. */
+.mobile-shell-bottom-spacer {
+  height: calc(3.5rem + 1px + max(0.25rem, env(safe-area-inset-bottom, 0px)) + var(--space-xl));
+  flex-shrink: 0;
+}
+
+/* Editor de roteiro no celular: a barra flutuante (+Bloco, Padrão, tamanho) fica fixa embaixo.
+   O scroll-padding faz o navegador deixar a linha do cursor acima dela ao rolar. */
+html.mobile-app-shell main:has(.roteiro-typography) {
+  scroll-padding-bottom: calc(max(0.75rem, env(safe-area-inset-bottom, 0px)) + 6rem);
+}
+
+/* Compact meta chips inside list cards */
+html.mobile-app-shell .mobile-list-card-meta > * {
+  font-size: var(--font-size-caption); /* 12px */
+  line-height: 1.25;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+
+html.mobile-app-shell .mobile-list-card-meta .rounded-full {
+  border-radius: var(--radius-sm);
+}
+
+/* Search + filter on one row (filter = 44px control) */
+.mobile-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.mobile-search-row--with-trailing {
+  grid-template-columns: minmax(0, 1fr) 44px auto;
+}
+
+.mobile-search-row--trailing-only {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.mobile-search-row--search-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ── Canonical content grids ── */
+.grid-content {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+/* Library covers — 6 columns on desktop */
+.grid-catalog {
+  display: grid;
+  gap: var(--space-lg);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .grid-catalog { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1024px) {
+  .grid-catalog { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+/* Editor / detail: main column + 320px aside */
+.grid-editor {
+  display: grid;
+  gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .grid-editor {
+    grid-template-columns: minmax(0, 1fr) var(--layout-aside);
+    align-items: start;
+  }
+}
+
+.grid-form {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+@media (min-width: 769px) {
+  .grid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.grid-metrics {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid-metrics-3 {
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Dashboard operational lists — 3 columns on xl */
+.grid-dashboard {
+  display: grid;
+  gap: var(--space-lg);
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@media (min-width: 1024px) {
+  .grid-dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1280px) {
+  .grid-dashboard { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Compact card row — deadlines, quick lists */
+.grid-cards-row {
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .grid-cards-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1280px) {
+  .grid-cards-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Book detail hero — sidebar + content */
+.grid-book-hero {
+  display: grid;
+  gap: var(--space-2xl);
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@media (min-width: 769px) {
+  .grid-book-hero { grid-template-columns: 200px 1fr; }
+}
+
+/* Series detail — create dock + content list */
+.grid-series-detail {
+  display: grid;
+  gap: var(--space-xl);
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .grid-series-detail {
+    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  }
+}
+
+/* ── Segment tabs (toolbar) ── */
+.segment-tabs {
+  display: inline-flex;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  padding: 2px;
+}
+
+html.mobile-app-shell .segment-tabs {
+  display: flex;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  gap: var(--space-sm);
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+html.mobile-app-shell .segment-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.segment-tabs-item {
+  border-radius: var(--radius-sm);
+  padding: 0.375rem 0.75rem;
+  color: var(--text-secondary);
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+html.mobile-app-shell .segment-tabs-item {
+  flex: 0 0 auto;
+  height: var(--control-height-mobile);
+  min-height: var(--control-height-mobile);
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  background: var(--bg-hover);
+}
+
+html.mobile-app-shell .segment-tabs-item-active {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+}
+
+.segment-tabs-item:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.segment-tabs-item-active:hover {
+  background: var(--text-primary);
+}
+
+.segment-tabs-item-active {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+  box-shadow: none;
+}
+
+.segment-tabs-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Trilho de largura toda, abas em partes iguais (Acervo/Análise, Info/Anotações/Roteiros).
+   No celular também volta a ter trilho, como no computador. */
+.segment-tabs.segment-tabs--full,
+html.mobile-app-shell .segment-tabs.segment-tabs--full {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  padding: 2px;
+  overflow: hidden;
+}
+
+.segment-tabs--full .segment-tabs-item,
+html.mobile-app-shell .segment-tabs--full .segment-tabs-item {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  background: transparent;
+}
+
+html.mobile-app-shell .segment-tabs--full .segment-tabs-item {
+  height: calc(var(--control-height-mobile) - 4px);
+  min-height: calc(var(--control-height-mobile) - 4px);
+}
+
+@media (hover: hover) {
+  .segment-tabs--full .segment-tabs-item:hover {
+    background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  }
+}
+
+.segment-tabs--full .segment-tabs-item-active,
+.segment-tabs--full .segment-tabs-item-active:hover,
+html.mobile-app-shell .segment-tabs--full .segment-tabs-item-active {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+}
+
+/* ── Pagination bar ── */
+.pagination-bar-btn {
+  min-height: 2rem;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--border-color);
+  padding: 0.375rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.pagination-bar-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.pagination-bar-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.pagination-bar-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.pagination-bar-btn-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-secondary);
+}
+
+.pagination-bar-btn-active:hover:not(:disabled) {
+  background: var(--accent);
+  opacity: 0.92;
+}
+
+/* ── Overlay scroll body ── */
+.overlay-body {
+  padding: var(--space-lg) var(--space-xl);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+@media (max-width: 1023px) {
+  .overlay-body {
+    padding: var(--space-md) var(--space-lg);
+  }
+}
+
+/* ── Mobile in-card section header ── */
+.mobile-section-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.mobile-section-header-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-input);
+  padding: var(--space-sm);
+}
+
+/* ── Media card (catalog covers) ── */
+.media-card {
+  width: 100%;
+}
+
+/* Skeleton loading utilities */
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-subtle) 25%,
+    var(--bg-hover) 50%,
+    var(--surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+  border-radius: var(--radius-input);
+}
+
+.skeleton-text {
+  display: block;
+  height: 1em;
+  width: 100%;
+  border-radius: var(--radius-sm);
+}
+
+.skeleton-text--short {
+  width: 60%;
+}
+
+.skeleton-card {
+  height: 120px;
+  width: 100%;
+  border-radius: var(--radius-card-mobile);
+}
+
+@media (min-width: 769px) {
+  .skeleton-card {
+    border-radius: var(--radius-card);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    background: var(--bg-hover);
+    background-size: auto;
+  }
+}
+
+/* ── Slider rosa (configurações do teleprompter) ──
+   O trilho fica rosa até --range-fill, que o componente calcula a partir do valor.
+   No Firefox quem pinta o trecho preenchido é ::-moz-range-progress. */
+.range-brand {
+  --range-fill: 50%;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range-brand::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--brand-accent-strong) 0 var(--range-fill),
+    var(--border-strong) var(--range-fill) 100%
+  );
+}
+
+.range-brand::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.range-brand::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--brand-accent-strong);
+}
+
+.range-brand::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border: 3px solid var(--bg-elevated);
+  border-radius: 50%;
+  background: var(--brand-accent-strong);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease;
+}
+
+.range-brand::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--bg-elevated);
+  border-radius: 50%;
+  background: var(--brand-accent-strong);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.range-brand:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+
+.range-brand:focus-visible {
+  outline: none;
+}
+
+.range-brand:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--focus-ring);
+}
+
+.range-brand:focus-visible::-moz-range-thumb {
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Criação: pesquisa ocupa o espaço disponível e filtros abrem sobre o conteúdo. */
+.filter-bar--fluid-search .filter-bar-search {
+  flex: 1 1 0;
+  width: 100%;
+  max-width: none;
+}
+
+.filter-bar--fluid-search .filter-bar-controls > .inline-stack-sm {
+  flex-shrink: 0;
+}
+
+.filter-bar-panel.filter-bar-panel--dropdown {
+  width: min(40rem, calc(100vw - 2rem));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* A semana usa colunas estreitas: cartões crescem com o texto sem invadir outro dia.
+   Escopo exclusivo da grade desktop; mês, painel sem data e celular mantêm sua apresentação. */
+.planejamento-week-grid .planner-card,
+.planejamento-week-grid .post-it-card {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.planejamento-week-grid .planner-card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 0.75rem;
+  line-height: 0.9375rem;
+}
+
+.planejamento-week-grid .planner-card :is(.truncate, .inline-flex),
+.planejamento-week-grid .post-it-card :is(.truncate, .inline-flex) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* Sábado e domingo do planejamento: um tom acima do papel, sem competir com o hoje. */
+/* Dia com pausa de publicação: hachura leve, sem competir com o hoje. */
+.planejamento-dia-pausado {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    color-mix(in srgb, var(--text-tertiary) 14%, transparent) 5px,
+    color-mix(in srgb, var(--text-tertiary) 14%, transparent) 10px
+  );
+}
+
+.planejamento-fim-de-semana {
+  background-color: color-mix(in srgb, var(--text-tertiary) 8%, var(--bg-elevated));
+}
+
+/* ── Cards do Planejamento ───────────────────────────────────────────────
+   Versão 1 (Atual Organizada): fundo tintado sutil (8–12%) na cor do pilar,
+   borda leve 1px, rodapé com separador e papel neutro quando publicado.
+   Reserva (post-it sem conteúdo): quadrada, com a ponta inferior direita dobrada. */
+.planner-card {
+  --card-accent: var(--border-subtle);
+  --card-divider: var(--border-subtle);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease, transform 120ms ease;
+}
+
+.planner-card--pilar {
+  --card-divider: color-mix(in srgb, var(--card-accent) 18%, var(--border-subtle));
+  border-color: color-mix(in srgb, var(--card-accent) 24%, var(--border-subtle));
+  background: color-mix(in srgb, var(--card-accent) 10%, var(--bg-elevated));
+}
+
+.planner-card--vencido {
+  --card-divider: color-mix(in srgb, var(--warning) 28%, var(--border-subtle));
+  border-color: color-mix(in srgb, var(--warning) 48%, var(--border-subtle));
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-elevated));
+}
+
+.planner-card:hover {
+  border-color: color-mix(in srgb, var(--card-accent) 48%, var(--border-strong));
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
+}
+
+.planner-card--pilar:hover {
+  border-color: color-mix(in srgb, var(--card-accent) 55%, var(--border-subtle));
+}
+
+.planner-card--vencido:hover {
+  border-color: color-mix(in srgb, var(--warning) 70%, var(--border-subtle));
+}
+
+/* Já foi ao ar e está no calendário: papel cinza neutro para não parecer pauta em aberto. */
+.planner-card--publicado {
+  --card-divider: color-mix(in srgb, var(--status-archived) 24%, var(--border-subtle));
+  background: color-mix(in srgb, var(--status-archived) 14%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--status-archived) 34%, var(--border-subtle));
+  opacity: 0.95;
+}
+
+.planner-card--publicado:hover {
+  border-color: color-mix(in srgb, var(--status-archived) 56%, var(--border-strong));
+  opacity: 1;
+}
+
+.planner-card--selected,
+.planner-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.planner-card--dragging {
+  opacity: 0.85;
+  transform: rotate(-1.5deg) scale(1.02);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+}
+
+.planner-card-footer {
+  border-top: 1px solid var(--card-divider);
+}
+
+/* Reserva de espaço — Versão 2 (Borda Tracejada & Ação):
+   metáfora de "vaga aberta" com borda dashed na cor do pilar/série. */
+.post-it-card {
+  --card-accent: var(--border-strong);
+  position: relative;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease, transform 120ms ease;
+}
+
+.post-it-card--pilar,
+.post-it-card--serie {
+  border-color: color-mix(in srgb, var(--card-accent) 62%, var(--border-subtle));
+  background: color-mix(in srgb, var(--card-accent) 5%, var(--bg-elevated));
+}
+
+.post-it-card--pausada {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--status-archived) 8%, var(--bg-elevated));
+  opacity: 0.82;
+}
+
+.post-it-card:hover {
+  border-color: var(--card-accent);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
+}
+
+.post-it-card--pausada:hover {
+  border-color: var(--text-tertiary);
+  opacity: 0.96;
+}
+
+.post-it-card--selected,
+.post-it-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.post-it-card--dragging {
+  border-color: var(--warning);
+  opacity: 0.9;
+  transform: rotate(-1.5deg) scale(1.02);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+}
+
+.post-it-card:focus-visible,
+.post-it-card--active {
+  --card-edge: var(--brand-accent);
+  outline: none;
+}
+
+.post-it-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--card-accent) 55%, var(--text-primary));
+}

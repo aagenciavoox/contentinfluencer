@@ -1,0 +1,336 @@
+/* GLOBAL RESET & BEHAVIOR */
+html, body {
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+/* Mobile app shell: single scroll container inside MobileAppShell */
+html.mobile-app-shell,
+html.mobile-app-shell body {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* PWA instalado no iOS (standalone): 100% e 100dvh podem ficar menores que a tela física,
+   deixando uma faixa vazia sob a barra inferior. 100vh força o canvas até a borda real. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html.mobile-app-shell,
+  html.mobile-app-shell body {
+    height: 100vh;
+  }
+}
+
+html.mobile-app-shell #root {
+  height: 100%;
+}
+
+/* Fundo do <html> e <body> no celular = fundo da barra inferior. Se o iOS deixar alguma faixa da tela
+   fora da área do app (bug do PWA instalado no iOS 26), ela aparece da cor da barra, colada nela,
+   e não como uma segunda barra de outra cor. O shell cobre todo o resto com --bg-primary. */
+html.mobile-app-shell,
+html.mobile-app-shell body {
+  background: var(--bg-elevated);
+}
+
+/* Faixa da área segura do topo nas telas sem o cabeçalho global (Hoje, obra da Biblioteca). */
+.mobile-status-bar-backdrop {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 70;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg-primary);
+}
+
+html.mobile-app-shell .desktop-header-frame,
+html.mobile-app-shell .desktop-header-frame-wide,
+html.mobile-app-shell .desktop-header-frame-book,
+html.mobile-app-shell .desktop-header-frame-full {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+  padding-top: 0;
+  padding-bottom: 0.75rem;
+}
+
+html.mobile-app-shell .desktop-content-frame,
+html.mobile-app-shell .desktop-content-frame-wide,
+html.mobile-app-shell .desktop-content-frame-book {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-xl);
+}
+
+html.mobile-app-shell .grid-content,
+html.mobile-app-shell .grid-editor,
+html.mobile-app-shell .filter-bar-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html.mobile-app-shell {
+  --text-display: 1.125rem;
+  --text-h1: 1.125rem;
+  --text-h2: var(--font-size-title-3);
+  --text-h3: var(--font-size-body-reading);
+  --font-size-page-title-mobile: 1.125rem;
+  --font-size-item-title: 0.875rem;
+  --font-size-secondary-mobile: var(--font-size-footnote);
+  --space-xl: 16px;
+  --space-2xl: 20px;
+  --space-3xl: 28px;
+  --space-4xl: 36px;
+}
+
+html.mobile-app-shell input,
+html.mobile-app-shell textarea,
+html.mobile-app-shell select,
+html.mobile-app-shell .input,
+html.mobile-app-shell .input-inline {
+  font-size: 16px !important;
+}
+
+/* Compact type + padding for every screen in the mobile shell (Creation Hub included).
+   Burst teleprompter keeps its own sizes. */
+html.mobile-app-shell .text-3xl,
+html.mobile-app-shell .text-2xl {
+  font-size: var(--font-size-title-2);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+html.mobile-app-shell .text-xl,
+html.mobile-app-shell .text-lg {
+  font-size: var(--font-size-body-reading);
+  line-height: 1.25;
+}
+
+html.mobile-app-shell .text-base {
+  font-size: var(--font-size-body-reading);
+  line-height: 1.5;
+}
+
+html.mobile-app-shell .text-sm {
+  font-size: var(--font-size-footnote);
+  line-height: 1.4;
+}
+
+html.mobile-app-shell .p-6,
+html.mobile-app-shell .p-8 {
+  padding: var(--space-lg);
+}
+
+html.mobile-app-shell .px-6,
+html.mobile-app-shell .px-8 {
+  padding-left: var(--space-lg);
+  padding-right: var(--space-lg);
+}
+
+html.mobile-app-shell .py-6,
+html.mobile-app-shell .py-8 {
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-md);
+}
+
+html.mobile-app-shell .pt-8 {
+  padding-top: var(--space-lg);
+}
+
+html.mobile-app-shell .pb-8 {
+  padding-bottom: var(--space-lg);
+}
+
+html.mobile-app-shell .mb-6 {
+  margin-bottom: var(--space-lg);
+}
+
+html.mobile-app-shell .mt-6 {
+  margin-top: var(--space-lg);
+}
+
+html.mobile-app-shell .gap-6,
+html.mobile-app-shell .gap-8 {
+  gap: var(--space-lg);
+}
+
+html.mobile-app-shell .mb-8 {
+  margin-bottom: var(--space-lg);
+}
+
+html.mobile-app-shell .empty-state {
+  min-height: 0;
+  padding: var(--space-lg) var(--space-md);
+}
+
+html.mobile-app-shell .empty-state .mb-4 {
+  margin-bottom: var(--space-sm);
+}
+
+html.mobile-app-shell .empty-state .mt-5 {
+  margin-top: var(--space-md);
+}
+
+html.mobile-app-shell .overlay-header,
+html.mobile-app-shell .overlay-footer {
+  padding: var(--space-sm) var(--space-lg);
+}
+
+[data-burst-portal] .text-lg,
+[data-burst-portal] .text-xl,
+[data-burst-portal] .text-2xl,
+[data-burst-portal] .text-3xl {
+  font-size: revert;
+}
+
+body {
+  @apply font-sans antialiased transition-colors duration-200;
+  font-size: var(--font-size-body);
+  font-weight: 400;
+  line-height: 1.6;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.mobile-burst-open #root {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body.mobile-burst-open > [data-burst-portal] {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-hover);
+}
+
+.pb-safe {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(1.25rem, env(safe-area-inset-top));
+}
+
+/* Barra inferior do celular (navegador e PWA): faixa inteira colada na base, cinco colunas iguais.
+   A área segura de baixo fica dentro da barra, abaixo da fileira de 56px. */
+.mobile-bottom-nav {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-elevated);
+}
+
+/* Global Form Elements Branding */
+input:not([type]):not(.filter-bar-search-input):not(.input-plain),
+input[type="text"]:not(.filter-bar-search-input):not(.input-plain),
+input[type="number"], input[type="password"], input[type="email"], input[type="date"], input[type="time"], input[type="url"], input[type="tel"],
+textarea, select, .input, .input-inline, .ds-input {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-input);
+  padding: 0.5rem 0.75rem;
+  font-size: var(--font-size-body);
+  font-weight: 400;
+  color: var(--text-primary);
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  outline: none;
+}
+
+input:not([type]):not(.filter-bar-search-input):not(.input-plain),
+input[type="text"]:not(.filter-bar-search-input):not(.input-plain),
+input[type="number"], input[type="password"], input[type="email"], input[type="date"], input[type="time"], input[type="url"], input[type="tel"],
+select, .input, .input-inline, .ds-input {
+  min-height: var(--control-height);
+}
+
+input:hover:not(.filter-bar-search-input):not(.input-plain):not([type="search"]),
+textarea:hover, select:hover, .input:hover, .input-inline:hover {
+  border-color: var(--border-strong);
+}
+
+input:focus:not(.filter-bar-search-input):not(.input-plain):not([type="search"]),
+textarea:focus,
+select:focus,
+.input:focus,
+.input-inline:focus {
+  border-color: color-mix(in srgb, var(--accent), var(--border-strong) 50%);
+  box-shadow: var(--focus-ring);
+}
+
+input[aria-invalid="true"]:not(.filter-bar-search-input):not(.input-plain):not([type="search"]),
+textarea[aria-invalid="true"],
+select[aria-invalid="true"],
+input[aria-invalid="true"]:hover:not(.filter-bar-search-input):not(.input-plain):not([type="search"]),
+textarea[aria-invalid="true"]:hover,
+select[aria-invalid="true"]:hover,
+input[aria-invalid="true"]:focus:not(.filter-bar-search-input):not(.input-plain):not([type="search"]),
+textarea[aria-invalid="true"]:focus,
+select[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+}
+
+/* Opções do select nativo: o select costuma ter fundo transparente, e a lista aberta caía
+   no branco do sistema com o texto claro do tema escuro. */
+select option,
+select optgroup {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+select option:disabled {
+  color: var(--text-tertiary);
+}
+
+textarea {
+  min-height: 120px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+textarea.caption-locked,
+input.caption-locked {
+  background-color: var(--bg-primary);
+  cursor: default;
+  pointer-events: none;
+}
+
+textarea.caption-locked:hover,
+input.caption-locked:hover,
+textarea.caption-locked:focus,
+input.caption-locked:focus {
+  border-color: var(--border-color);
+  box-shadow: none;
+}
+
+.input {
+  width: 100%;
+}
+
+.touch-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.interactive-press:active {
+  opacity: 0.7;
+  background-color: var(--bg-hover);
+}
