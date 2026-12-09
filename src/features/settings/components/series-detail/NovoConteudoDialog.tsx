@@ -10,14 +10,14 @@ import {
   textoDaSugestaoDoFoco,
   type OrigemDosDestinos,
 } from '../../../editorial/lib/focoTemporada';
-import type { WritingMode } from '../../../../lib/database';
+import type { WritingMode } from '../../../../lib/databaseTypes';
 import { OverlayBody } from '../../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../../components/overlays/OverlayFooter';
 import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { SegmentTabs } from '../../../../components/ui/SegmentTabs';
 import { Text } from '../../../../components/ui/Text';
-import type { ContentPlataforma, Platform } from '../../../../lib/database';
+import type { ContentPlataforma, Platform } from '../../../../lib/databaseTypes';
 import type { RedeDoFiltro } from '../../../contas/lib/contas';
 import { cn } from '../../../../lib/utils';
 import { generateUUID } from '../../../../utils/uuid';

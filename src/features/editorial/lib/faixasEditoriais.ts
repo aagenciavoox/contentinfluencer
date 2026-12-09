@@ -1,4 +1,4 @@
-import type { Content, Platform } from '../../../lib/database.ts';
+import type { Content, Platform } from '../../../lib/databaseTypes.ts';
 import { redeDaConta } from '../../contas/lib/contas.ts';
 import type { AvisoCiente, PreferenciasGerais, TipoDeAvisoCiente, VigenciaEditorial } from './editorialSettings.ts';
 import { avaliarFaixa, type FaixaDoIndicador, type LeituraDaFaixa } from './indicadoresProducao.ts';

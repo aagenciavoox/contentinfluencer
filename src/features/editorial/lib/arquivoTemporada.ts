@@ -1,4 +1,4 @@
-import type { StatusSerie } from '../../../lib/database.ts';
+import type { StatusSerie } from '../../../lib/databaseTypes.ts';
 
 type ComArquivo = { status?: StatusSerie | null; arquivadaEm?: string | null };
 

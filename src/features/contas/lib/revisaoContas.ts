@@ -1,4 +1,4 @@
-import type { Content, ContentMetric, ContentPlataforma, RedeSocial } from '../../../lib/database.ts';
+import type { Content, ContentMetric, ContentPlataforma, RedeSocial } from '../../../lib/databaseTypes.ts';
 import { platformKey } from '../../../components/ui/platformName.ts';
 import { normalizarHandle, redeDaConta, resolverConta, rotuloConta, type ContaRef } from './contas.ts';
 

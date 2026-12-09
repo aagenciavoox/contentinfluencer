@@ -4,7 +4,7 @@ import {format} from 'date-fns';
 import {AlertCircle, ArrowUpRight, Pencil, Plus, Undo2} from 'lucide-react';
 import {useAppContext} from '../../../context/AppContext';
 import {useAuth} from '../../../context/AuthContext';
-import type {Content, ContentPlataforma, Platform, RedeSocial} from '../../../lib/database';
+import type {Content, ContentPlataforma, Platform, RedeSocial} from '../../../lib/databaseTypes';
 import {AppButton} from '../../../components/ui/AppButton';
 import {Badge} from '../../../components/ui/Badge';
 import {DisclosureButton} from '../../../components/ui/DisclosureButton';

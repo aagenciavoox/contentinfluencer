@@ -1,4 +1,4 @@
-import type {AgendaItem, Projeto} from '../../../lib/database.ts';
+import type {AgendaItem, Projeto} from '../../../lib/databaseTypes.ts';
 
 export type EntregaDoProjeto = {
   /** `passou`: a última data combinada já foi e o projeto segue aberto. */

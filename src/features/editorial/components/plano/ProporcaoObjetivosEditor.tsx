@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Text } from '../../../../components/ui/Text';
-import type { FuncaoEditorial } from '../../../../lib/database';
+import type { FuncaoEditorial } from '../../../../lib/databaseTypes';
 import { COR_DA_FUNCAO, FUNCAO_CURTA, FUNCAO_DESCRICOES, FUNCOES } from '../../lib/funcoes';
 import { proporcaoIgual, somaDaProporcao, type ProporcaoFuncoes } from '../../lib/proporcaoObjetivos';
 import { inteiroNaoNegativo } from '../../../../lib/inteiro';

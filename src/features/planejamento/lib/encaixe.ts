@@ -1,4 +1,4 @@
-import type { Content, FuncaoEditorial, Serie } from '../../../lib/database.ts';
+import type { Content, FuncaoEditorial, Serie } from '../../../lib/databaseTypes.ts';
 import { etapaDoStatus, type Etapa } from '../../editorial/lib/etapas.ts';
 import { FUNCAO_CURTA } from '../../editorial/lib/funcoes.ts';
 import type { GradeSerie } from '../../editorial/lib/gradeEntries.ts';

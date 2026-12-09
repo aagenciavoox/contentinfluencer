@@ -1,4 +1,4 @@
-import type { ContaMetrica } from '../../../lib/database.ts';
+import type { ContaMetrica } from '../../../lib/databaseTypes.ts';
 
 function diasDesdeEpoch(iso: string): number | null {
   const [ano, mes, dia] = iso.slice(0, 10).split('-').map(Number);

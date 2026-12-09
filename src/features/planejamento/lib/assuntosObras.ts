@@ -1,4 +1,4 @@
-import type {BibliotecaItem, Content, Tema} from '../../../lib/database.ts';
+import type {BibliotecaItem, Content, Tema} from '../../../lib/databaseTypes.ts';
 import type {PlanejamentoPostIt} from './postIt.ts';
 
 /** Livros ligados ao conteúdo: lista, senão o livro único. */

@@ -1,5 +1,5 @@
 import { isWithinInterval, parseISO, startOfDay } from 'date-fns';
-import type { Content } from '../../lib/database.ts';
+import type { Content } from '../../lib/databaseTypes.ts';
 import {
   canAdvanceToRecording,
   CONTENT_STATUS,

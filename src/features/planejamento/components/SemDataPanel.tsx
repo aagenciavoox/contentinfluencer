@@ -5,7 +5,7 @@ import {EmptyState} from '../../../components/ui/EmptyState';
 import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
 import {cn} from '../../../lib/utils';
-import type {Content, Serie, Tema} from '../../../lib/database';
+import type {Content, Serie, Tema} from '../../../lib/databaseTypes';
 import {postItKind, postItTitle, type PlanejamentoPostIt, type PostItKind} from '../lib/postIt';
 import {KIND_LABEL} from './PostItNote';
 

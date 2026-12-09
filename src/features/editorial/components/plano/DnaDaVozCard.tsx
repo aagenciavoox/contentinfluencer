@@ -5,7 +5,7 @@ import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
-import type { DnaVoz } from '../../../../lib/database';
+import type { DnaVoz } from '../../../../lib/databaseTypes';
 import { atualizarPerfilEditorial, lerPerfilEditorial, type PerfilEditorial } from '../../lib/editorialSettings';
 import { ANCORA_DNA } from '../../lib/abasEditorial';
 import { EditorialDrawer } from './EditorialDrawer';

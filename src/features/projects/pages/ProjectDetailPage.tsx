@@ -68,7 +68,7 @@ import {
   type EscolhaFuncaoEvento,
   type ProjetoTipoFormulario,
 } from '../lib/evento';
-import type { BibliotecaItem, ProjetoLivro } from '../../../lib/database';
+import type { BibliotecaItem, ProjetoLivro } from '../../../lib/databaseTypes';
 import { notifySaveFeedback } from '../../../lib/saveFeedback';
 import { PROJECT_STATUS_LABEL } from './ProjectsPage';
 

@@ -1,4 +1,4 @@
-import type { Content, ContentPlataforma, FuncaoEditorial, Serie } from '../../../lib/database.ts';
+import type { Content, ContentPlataforma, FuncaoEditorial, Serie } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { cicloDaPublicacao } from './cicloPublicacao.ts';
 import { type ContaNaGradeOrigem } from './contaNaGradeOrigem.ts';

@@ -1,7 +1,7 @@
 import { Badge } from '../../../components/ui/Badge';
 import { TagSelect } from '../../../components/ui/TagSelect';
 import { Text } from '../../../components/ui/Text';
-import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie } from '../../../lib/database';
+import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie } from '../../../lib/databaseTypes';
 import { FUNCAO_LABELS, resolveFuncao } from '../../editorial/lib/funcoes';
 import {
   escolhaFuncaoNoEvento,

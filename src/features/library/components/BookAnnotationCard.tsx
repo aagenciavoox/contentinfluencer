@@ -4,7 +4,7 @@ import { Bookmark, CheckCircle2, MoreVertical, Pencil } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AppButton } from '../../../components/ui/AppButton';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
-import type { Anotacao } from '../../../lib/database';
+import type { Anotacao } from '../../../lib/databaseTypes';
 import { dia, hora } from '../../../lib/dates';
 import { EDITING_LANG } from '../../../lib/portugueseEditing';
 import { cn } from '../../../lib/utils';

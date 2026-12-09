@@ -7,7 +7,7 @@ import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Text } from '../../../../components/ui/Text';
-import type { Platform, Temporada } from '../../../../lib/database';
+import type { Platform, Temporada } from '../../../../lib/databaseTypes';
 import type { RedeDoFiltro } from '../../../contas/lib/contas';
 import { acharTemporadaPorNome } from '../../../editorial/lib/temporadas';
 import { RedeChips } from '../../../planejamento/components/RedeChips';

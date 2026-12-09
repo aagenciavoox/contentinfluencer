@@ -1,4 +1,4 @@
-import type { Serie } from '../../../lib/database';
+import type { Serie } from '../../../lib/databaseTypes';
 import { tipoDaSerie } from '../../settings/lib/serieAgrupamento';
 import { caminhoDaSerie } from './serieArvore';
 

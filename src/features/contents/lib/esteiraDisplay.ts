@@ -1,4 +1,4 @@
-import type {Content, ContentPlataforma} from '../../../lib/database.ts';
+import type {Content, ContentPlataforma} from '../../../lib/databaseTypes.ts';
 import {temLegenda} from '../../editorial/lib/captions.ts';
 import {formatoDaPublicacao, type FormatoPublicacao} from '../../editorial/lib/publicacoes.ts';
 import {normalizePublicacaoStatus} from '../../editorial/lib/publicacaoSituacao.ts';

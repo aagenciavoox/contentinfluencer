@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react';
-import type {RedeSocial} from '../../../lib/database';
+import type {RedeSocial} from '../../../lib/databaseTypes';
 import {PlatformIcon} from '../../../components/ui/PlatformIcon';
 import {REDE_ROTULO} from '../../contas/lib/contas';
 

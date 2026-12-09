@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check } from 'lucide-react';
-import type { ContentPlataforma, FormatoEscolhidoNaPublicacao } from '../../../lib/database';
+import type { ContentPlataforma, FormatoEscolhidoNaPublicacao } from '../../../lib/databaseTypes';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Text } from '../../../components/ui/Text';
 import { Tooltip } from '../../../components/ui/Tooltip';

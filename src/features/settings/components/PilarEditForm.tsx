@@ -16,7 +16,7 @@ import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { TimeField } from '../../../components/ui/TimeField';
-import type { Pilar, PilarPlataforma, Platform, PostingTimeEntry, Serie } from '../../../lib/database';
+import type { Pilar, PilarPlataforma, Platform, PostingTimeEntry, Serie } from '../../../lib/databaseTypes';
 import { cn } from '../../../lib/utils';
 import { generateUUID } from '../../../utils/uuid';
 import { pilarPrincipalDaSerie } from '../../editorial/lib/pilarDaSerie';

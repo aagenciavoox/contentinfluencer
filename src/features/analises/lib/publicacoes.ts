@@ -1,4 +1,4 @@
-import type { Content, ContentMetric, ContentPlataforma, Pilar, Serie } from '../../../lib/database.ts';
+import type { Content, ContentMetric, ContentPlataforma, Pilar, Serie } from '../../../lib/databaseTypes.ts';
 import { intervalo } from '../../../lib/dates.ts';
 import { contaDaRef, redeDaConta, rotuloConta, type ContaRef } from '../../contas/lib/contas.ts';
 import { contentPassaFiltroSerie } from '../../editorial/lib/filtroSubarvore.ts';

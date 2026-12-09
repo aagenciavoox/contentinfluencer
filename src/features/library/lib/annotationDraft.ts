@@ -1,4 +1,4 @@
-import type { Anotacao } from '../../../lib/database.ts';
+import type { Anotacao } from '../../../lib/databaseTypes.ts';
 import { generateUUID } from '../../../utils/uuid.ts';
 
 export const ANNOTATION_TYPES: Anotacao['tipo'][] = ['Anotação', 'Trecho', 'Reação', 'Análise', 'Ideia de conteúdo', 'Pergunta'];

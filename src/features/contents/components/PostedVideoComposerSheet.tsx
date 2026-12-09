@@ -5,7 +5,7 @@ import {ptBR} from 'date-fns/locale';
 import {Send, X} from 'lucide-react';
 import {AppButton} from '../../../components/ui/AppButton';
 import {SelectField} from '../../../components/ui/SelectField';
-import type {Content, Platform, PublicationKind, Serie} from '../../../lib/database';
+import type {Content, Platform, PublicationKind, Serie} from '../../../lib/databaseTypes';
 import {MarkPostedSheet} from './MarkPostedSheet';
 import {cn} from '../../../lib/utils';
 import {generateUUID} from '../../../utils/uuid';

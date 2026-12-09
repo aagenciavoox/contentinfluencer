@@ -1,4 +1,4 @@
-import type { AgendaItem } from '../../../lib/database.ts';
+import type { AgendaItem } from '../../../lib/databaseTypes.ts';
 import { eventoCobreDia } from '../../projects/lib/agendaEventos.ts';
 
 /** Filtra o dia antes de limitar; eventos longos também pertencem à agenda de hoje. */

@@ -1,4 +1,4 @@
-import type { Content, Platform, Serie } from '../../../lib/database.ts';
+import type { Content, Platform, Serie } from '../../../lib/databaseTypes.ts';
 import { REDE_ROTULO, ehRedePrincipal, redeDaConta } from '../../contas/lib/contas.ts';
 import { etapaDoStatus, type Etapa } from '../../editorial/lib/etapas.ts';
 import { cicloDaPublicacao } from '../../editorial/lib/cicloPublicacao.ts';

@@ -5,7 +5,7 @@ import { useAppContext } from '../../../context/AppContext';
 import { resolveDomainStatus } from '../../../context/domainLoading';
 import { useDomainsReady } from '../../../hooks/useDomainsReady';
 import { useSessionState } from '../../../hooks/useSessionState';
-import type { AppDataDomain } from '../../../lib/database';
+import type { AppDataDomain } from '../../../lib/databaseTypes';
 import { atualizarPreferencias } from '../../editorial/lib/editorialSettings';
 import { getSerieOpenItems } from '../../editorial/lib/serieCompleteness';
 import type { SerieCreateModalTarget } from '../components/SerieCreateModal';

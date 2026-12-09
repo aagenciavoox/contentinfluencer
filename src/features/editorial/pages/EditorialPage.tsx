@@ -10,7 +10,7 @@ import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { Ajuda } from '../../../components/ui/Ajuda';
 import { useAppContext } from '../../../context/AppContext';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import type { Platform } from '../../../lib/database';
+import type { Platform } from '../../../lib/databaseTypes';
 import { contasAtivas, iconeDaConta, ordenarContas, rotuloConta } from '../../contas/lib/contas';
 import { BrandGuidePanel } from '../components/BrandGuidePanel';
 import { DirecaoEditorialPanel } from '../components/DirecaoEditorialPanel';

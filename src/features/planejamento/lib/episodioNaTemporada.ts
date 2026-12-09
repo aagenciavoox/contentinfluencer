@@ -1,7 +1,7 @@
 import {differenceInCalendarDays, parseISO} from 'date-fns';
 import {isActiveCreation, isPostedContent} from '../../contents/lib/contentWorkflow.ts';
 import {compararOrdemEpisodio} from '../../settings/lib/ordemEpisodios.ts';
-import type {Content} from '../../../lib/database.ts';
+import type {Content} from '../../../lib/databaseTypes.ts';
 
 type Episodio = Pick<Content, 'id' | 'createdAt'> & Partial<Pick<Content, 'temporadaId' | 'ordemEpisodio' | 'archivedAt' | 'deletedAt'>>;
 

@@ -1,5 +1,5 @@
 import {canPullContent, type PlanejamentoPostIt} from './postIt.ts';
-import type {Content} from '../../../lib/database.ts';
+import type {Content} from '../../../lib/databaseTypes.ts';
 import type {GradeSerie} from '../../editorial/lib/gradeEntries.ts';
 import {
   buildPublishCalendarItems,

@@ -7,7 +7,7 @@ import {Dialog} from '../../../components/overlays/Dialog';
 import {OverlayBody} from '../../../components/overlays/OverlayBody';
 import {OverlayFooter} from '../../../components/overlays/OverlayFooter';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
-import type {Content, Platform} from '../../../lib/database';
+import type {Content, Platform} from '../../../lib/databaseTypes';
 import {contasAtivas, redeDaConta} from '../../contas/lib/contas';
 import type {PlanejamentoPostIt} from '../lib/postIt';
 import {

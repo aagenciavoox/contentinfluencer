@@ -1,7 +1,7 @@
 import {eachDayOfInterval, format, isValid, parseISO} from 'date-fns';
 import {ROTULO_REDE_DO_FILTRO} from '../../contas/lib/contas.ts';
 import type {FiltroCalendario} from './filtroCalendario.ts';
-import type {Content, RecordingBlock, RedeSocial} from '../../../lib/database.ts';
+import type {Content, RecordingBlock, RedeSocial} from '../../../lib/databaseTypes.ts';
 import type {GradeEntry} from '../../editorial/lib/gradeEntries.ts';
 import {getRecordingQueueContents} from '../../contents/lib/contentWorkflow.ts';
 import type {IntervaloAvaliado} from './saudeIndicadores.ts';

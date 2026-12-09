@@ -12,7 +12,7 @@ import { useAppContext } from '../../../context/AppContext';
 import { buildDetailBackState } from '../../../lib/navigation/detailBack';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { FUNCOES, FUNCAO_CURTA } from '../../editorial/lib/funcoes';
-import type { FuncaoEditorial } from '../../../lib/database';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes';
 import type { ItemSaude } from '../lib/saudeIndicadores';
 
 export type ListaDaSaude = {

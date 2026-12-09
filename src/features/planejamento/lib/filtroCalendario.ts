@@ -1,4 +1,4 @@
-import type { Platform, RedeSocial } from '../../../lib/database.ts';
+import type { Platform, RedeSocial } from '../../../lib/databaseTypes.ts';
 import { rotuloConta, type RedeDoFiltro } from '../../contas/lib/contas.ts';
 import { normalizarRedesDoFiltro, passaNoFiltroRede, redeDoFiltro } from '../../creation/lib/creationRedeFilter.ts';
 import { formatoNoYoutube } from '../../editorial/lib/publicacoes.ts';

@@ -1,4 +1,4 @@
-import type { ContentPlataforma, FormatoEscolhidoNaPublicacao, RedeSocial } from '../../../lib/database.ts';
+import type { ContentPlataforma, FormatoEscolhidoNaPublicacao, RedeSocial } from '../../../lib/databaseTypes.ts';
 import { platformKey } from '../../../components/ui/platformName.ts';
 import { generateUUID } from '../../../utils/uuid.ts';
 import { redeDaConta } from '../../contas/lib/contas.ts';

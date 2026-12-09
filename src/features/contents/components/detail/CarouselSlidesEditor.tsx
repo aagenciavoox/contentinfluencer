@@ -8,7 +8,7 @@ import {Skeleton} from '../../../../components/ui/Skeleton';
 import {Surface} from '../../../../components/ui/Surface';
 import {Text} from '../../../../components/ui/Text';
 import {useAuth} from '../../../../context/AuthContext';
-import type {CarouselImageRef, CarouselSlide, ScriptNote} from '../../../../lib/database';
+import type {CarouselImageRef, CarouselSlide, ScriptNote} from '../../../../lib/databaseTypes';
 import {cn} from '../../../../lib/utils';
 import {
   addSlideAfter,

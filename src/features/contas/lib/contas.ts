@@ -1,4 +1,4 @@
-import type { ConexaoStatus, Platform, RedeSocial } from '../../../lib/database.ts';
+import type { ConexaoStatus, Platform, RedeSocial } from '../../../lib/databaseTypes.ts';
 import { platformKey } from '../../../components/ui/platformName.ts';
 
 /**

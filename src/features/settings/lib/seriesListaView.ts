@@ -1,4 +1,4 @@
-import type { Content, Serie, SerieTipoAgrupamento } from '../../../lib/database.ts';
+import type { Content, Serie, SerieTipoAgrupamento } from '../../../lib/databaseTypes.ts';
 import { exibirSeriesVisiveis } from '../../editorial/lib/serieLista.ts';
 import { filhosDaSerie } from '../../editorial/lib/serieArvore.ts';
 import {

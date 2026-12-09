@@ -10,7 +10,7 @@ import { Badge } from '../../../../components/ui/Badge';
 import { MoreMenu } from '../../../../components/ui/MoreMenu';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Text } from '../../../../components/ui/Text';
-import type { Content, Platform, Serie, Temporada } from '../../../../lib/database';
+import type { Content, Platform, Serie, Temporada } from '../../../../lib/databaseTypes';
 import { getErrorMessage, notifySaveFeedback } from '../../../../lib/saveFeedback';
 import { getStatusColorVar } from '../../../../lib/statusClasses';
 import { cn } from '../../../../lib/utils';

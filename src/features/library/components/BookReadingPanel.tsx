@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { BibliotecaItem } from '../../../lib/database';
+import type { BibliotecaItem } from '../../../lib/databaseTypes';
 import { Surface } from '../../../components/ui/Surface';
 import { SelectField } from '../../../components/ui/SelectField';
 import { Text } from '../../../components/ui/Text';

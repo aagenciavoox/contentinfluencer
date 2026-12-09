@@ -3,7 +3,7 @@ import {useAppContext} from '../../../context/AppContext';
 import {contentById} from '../lib/postItAppearance';
 import {diaNoQuadro} from '../lib/postItsNaData';
 import {entraNoBloco} from '../../recording/lib/blocoDeGravacao';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import type {PlanejamentoPostIt} from '../lib/postIt';
 
 export function useSelecaoETeclado(args: {

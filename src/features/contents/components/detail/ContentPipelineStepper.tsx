@@ -7,7 +7,7 @@ import {
   getPipelineTabIndex,
   type StageOptions,
 } from '../../lib/contentPipeline';
-import type {Content} from '../../../../lib/database';
+import type {Content} from '../../../../lib/databaseTypes';
 
 const STEP_LABELS: Record<ContentDetailTab, string> = {
   roteiro: 'Roteiro',

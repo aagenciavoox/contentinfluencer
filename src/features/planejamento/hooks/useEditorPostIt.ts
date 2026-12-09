@@ -13,7 +13,7 @@ import {
   type PlanejamentoPostIt,
   type PostItEdit,
 } from '../lib/postIt';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 
 export function useEditorPostIt(args: {
   postIts: PlanejamentoPostIt[];

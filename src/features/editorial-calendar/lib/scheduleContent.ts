@@ -1,4 +1,4 @@
-import type {Content} from '../../../lib/database.ts';
+import type {Content} from '../../../lib/databaseTypes.ts';
 import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
 
 function earliestPlatformDate(content: Content): string | null {

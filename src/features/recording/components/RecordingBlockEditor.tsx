@@ -8,7 +8,7 @@ import {SelectField} from '../../../components/ui/SelectField';
 import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
 import {ToggleRow} from '../../../components/ui/ToggleSwitch';
-import type {Content, RecordingBlock, RecordingBlockContent} from '../../../lib/database';
+import type {Content, RecordingBlock, RecordingBlockContent} from '../../../lib/databaseTypes';
 import {cn, tintedTextColor} from '../../../lib/utils';
 import {
   addBlockContent,

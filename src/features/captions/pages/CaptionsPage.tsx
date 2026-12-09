@@ -11,7 +11,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { useAppContext } from '../../../context/AppContext';
 import { useHydrateContentBodies } from '../../../hooks/useHydrateContentBodies';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import type { Content } from '../../../lib/database';
+import type { Content } from '../../../lib/databaseTypes';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { PageLayout } from '../../../layouts/page/PageLayout';

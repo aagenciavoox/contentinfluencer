@@ -4,7 +4,7 @@ import { Ajuda } from '../../../components/ui/Ajuda';
 import { AppButton } from '../../../components/ui/AppButton';
 import { SelectField } from '../../../components/ui/SelectField';
 import { Text } from '../../../components/ui/Text';
-import type { Platform } from '../../../lib/database';
+import type { Platform } from '../../../lib/databaseTypes';
 import { generateUUID } from '../../../utils/uuid';
 import { rotuloConta } from '../../contas/lib/contas';
 import {

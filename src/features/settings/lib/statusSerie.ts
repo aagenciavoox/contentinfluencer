@@ -1,4 +1,4 @@
-import type { Serie, StatusSerie } from '../../../lib/database.ts';
+import type { Serie, StatusSerie } from '../../../lib/databaseTypes.ts';
 import { vezesNaRegraDeOuro } from '../../editorial/lib/regraDeOuro.ts';
 
 export type { StatusSerie };

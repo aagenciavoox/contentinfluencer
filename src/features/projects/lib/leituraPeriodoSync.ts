@@ -1,4 +1,4 @@
-import type { AgendaItem, BibliotecaItem, Projeto, ProjetoLivro } from '../../../lib/database.ts';
+import type { AgendaItem, BibliotecaItem, Projeto, ProjetoLivro } from '../../../lib/databaseTypes.ts';
 import { isPeriodoLeitura, tituloLeitura } from './agendaEventos.ts';
 
 export type PeriodoLeituraDatas = {

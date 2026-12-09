@@ -6,7 +6,7 @@ import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
-import type { FuncaoEditorial } from '../../../../lib/database';
+import type { FuncaoEditorial } from '../../../../lib/databaseTypes';
 import { inteiroNaoNegativo } from '../../../../lib/inteiro';
 import { cn, tintedTextColor } from '../../../../lib/utils';
 import { ANCORA_PROPORCAO } from '../../lib/abasEditorial';

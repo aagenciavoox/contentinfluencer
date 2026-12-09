@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
-import type { Serie } from '../../../lib/database';
+import type { Serie } from '../../../lib/databaseTypes';
 import { ordenarContas } from '../../contas/lib/contas';
 import { EditorialDrawer } from '../../editorial/components/plano/EditorialDrawer';
 import { nextFreeSerieColor, takenSerieColorKeys } from '../lib/serieColors';

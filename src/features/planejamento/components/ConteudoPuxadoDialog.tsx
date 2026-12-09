@@ -14,7 +14,7 @@ import {OverlayFooter} from '../../../components/overlays/OverlayFooter';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {useAppContext} from '../../../context/AppContext';
 import {useAuth} from '../../../context/AuthContext';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import {fetchContentsByIds} from '../../../lib/database';
 import {cn} from '../../../lib/utils';
 import {isContentBodyLoaded, upsertContent} from '../../contents/lib/contentBody';

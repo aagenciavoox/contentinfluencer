@@ -7,7 +7,7 @@ import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Text } from '../../../../components/ui/Text';
-import type { Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/database';
+import type { Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/databaseTypes';
 import { cn } from '../../../../lib/utils';
 import { filhosDaSerie } from '../../../editorial/lib/serieArvore';
 import { escopoTemporadas, temporadasDoEscopo } from '../../../editorial/lib/temporadas';

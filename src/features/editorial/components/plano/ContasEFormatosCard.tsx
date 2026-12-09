@@ -12,7 +12,7 @@ import { PlatformIcon } from '../../../../components/ui/PlatformIcon';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import { cn } from '../../../../lib/utils';
-import type { Platform, RedeSocial } from '../../../../lib/database';
+import type { Platform, RedeSocial } from '../../../../lib/databaseTypes';
 import { REDE_ROTULO, exibirHandle, iconeDaConta, redeDaConta } from '../../../contas/lib/contas';
 import { agendarMetaDaConta, avisoDaSomaDeFormatos, metaDaContaHoje, type MetaDaContaVigencia } from '../../lib/metasPorConta';
 import { faixaDeGravacao } from '../../lib/faixasEditoriais';

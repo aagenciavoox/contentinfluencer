@@ -1,4 +1,4 @@
-import type { EnergiaNivel } from '../../../lib/database.ts';
+import type { EnergiaNivel } from '../../../lib/databaseTypes.ts';
 
 export const FREQUENCIAS_SERIE = ['Semanal', 'Quinzenal', 'Mensal', 'Sob demanda'] as const;
 

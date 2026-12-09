@@ -1,4 +1,4 @@
-import type { Content, Serie } from '../../../lib/database.ts';
+import type { Content, Serie } from '../../../lib/databaseTypes.ts';
 import { aplicarLivros } from '../../../lib/livroIds.ts';
 import { generateUUID } from '../../../utils/uuid.ts';
 import { aplicarEscolhasDaSerie } from '../../editorial/lib/escolhasSerie.ts';

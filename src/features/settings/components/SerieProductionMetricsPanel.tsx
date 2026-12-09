@@ -2,7 +2,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Clock } from 'lucide-react';
 import { Text } from '../../../components/ui/Text';
-import type { Content, Serie } from '../../../lib/database';
+import type { Content, Serie } from '../../../lib/databaseTypes';
 import { computeSerieMetrics } from '../../recommendations/computeSerieMetrics';
 
 function Metric({ label, value }: { label: string; value: number }) {

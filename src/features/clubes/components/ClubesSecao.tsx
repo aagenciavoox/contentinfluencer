@@ -8,7 +8,7 @@ import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { cn } from '../../../lib/utils';
-import type { Clube } from '../../../lib/database';
+import type { Clube } from '../../../lib/databaseTypes';
 import { generateUUID } from '../../../utils/uuid';
 import { nextFreeSerieColor, serieColorKey } from '../../settings/lib/serieColors';
 import { ORIGEM_DO_CLUBE } from '../lib/clubeLista';

@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
-import type {ContentPlataforma} from '../../../lib/database';
+import type {ContentPlataforma} from '../../../lib/databaseTypes';
 import {DestinationChips} from '../../editorial/components/DestinationChips';
 import {destinosPadraoAtivos, publicacoesIniciais} from '../../editorial/lib/destinations';
 import {Dialog} from '../../../components/overlays/Dialog';

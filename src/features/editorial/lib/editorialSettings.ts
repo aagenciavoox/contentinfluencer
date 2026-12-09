@@ -1,5 +1,5 @@
 import { platformKey } from '../../../components/ui/platformName.ts';
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import { FUNCOES } from './funcoes.ts';
 import { readProporcao, type ProporcaoFuncoes } from './proporcaoObjetivos.ts';
 import { CHAVE_LIMITE_REGRA_DE_OURO, CHAVE_LIMITE_SATURACAO, lerAvisosLigados, type AvisosLigados, type LimiteSaturacaoQuadro, type TipoAvisoConfiguravel } from './avisosEditoriais.ts';

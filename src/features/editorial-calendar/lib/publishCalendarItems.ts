@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import type { Content, ContentPlataforma } from '../../../lib/database.ts';
+import type { Content, ContentPlataforma } from '../../../lib/databaseTypes.ts';
 import { platformKey } from '../../../components/ui/platformName.ts';
 import { contaDaRef, rotuloDaRef, type ContaRef } from '../../contas/lib/contas.ts';
 import { CONTENT_STATUS, DISPLAY_STATUS, getDisplayStatus, isReadyToPublish, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';

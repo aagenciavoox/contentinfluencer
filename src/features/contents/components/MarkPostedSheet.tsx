@@ -7,7 +7,7 @@ import { AppButton } from '../../../components/ui/AppButton';
 import { PropertyDatePicker } from '../../../components/ui/PropertyDatePicker';
 import { TimeField } from '../../../components/ui/TimeField';
 import { ToggleRow } from '../../../components/ui/ToggleSwitch';
-import type { Content, ContentPlataforma, Serie } from '../../../lib/database';
+import type { Content, ContentPlataforma, Serie } from '../../../lib/databaseTypes';
 import {
   markPublished,
   type EntradaPublicacao,

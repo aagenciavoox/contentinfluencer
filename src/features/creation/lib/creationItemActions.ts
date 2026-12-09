@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database';
+import type { Content } from '../../../lib/databaseTypes';
 import type { MoreMenuItem } from '../../../components/ui/MoreMenu';
 import {
   creationTabForContent,

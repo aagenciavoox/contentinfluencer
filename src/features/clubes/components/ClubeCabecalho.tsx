@@ -5,7 +5,7 @@ import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { Text } from '../../../components/ui/Text';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
-import type { Clube } from '../../../lib/database';
+import type { Clube } from '../../../lib/databaseTypes';
 import { ORIGEM_DO_CLUBE } from '../lib/clubeLista';
 
 function capaHttp(value: string | null | undefined) {

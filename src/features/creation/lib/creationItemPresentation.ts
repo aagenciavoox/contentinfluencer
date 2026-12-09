@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 import { dia } from '../../../lib/dates.ts';
 import { htmlToReadableText } from '../../../lib/utils.ts';
 import type { ContaRef } from '../../contas/lib/contas.ts';

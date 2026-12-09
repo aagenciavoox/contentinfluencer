@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 import { createContentDraft } from './createContentDraft.ts';
 import { CONTENT_STATUS } from './contentPipeline.ts';
 

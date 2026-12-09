@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Calendar, Check, FolderKanban, Target } from 'lucide-react';
-import type { BibliotecaItem, Projeto } from '../../../lib/database';
+import type { BibliotecaItem, Projeto } from '../../../lib/databaseTypes';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Badge } from '../../../components/ui/Badge';
 import { PropertyDatePicker } from '../../../components/ui/PropertyDatePicker';

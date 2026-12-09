@@ -1,4 +1,4 @@
-import type { Content, Platform, RedeSocial, Serie, SerieTipoAgrupamento, Temporada } from '../../../lib/database.ts';
+import type { Content, Platform, RedeSocial, Serie, SerieTipoAgrupamento, Temporada } from '../../../lib/databaseTypes.ts';
 import { isActiveCreation } from '../../contents/lib/contentWorkflow.ts';
 import { REDE_ROTULO, redeDaConta } from '../../contas/lib/contas.ts';
 import { destinosPadraoAtivos } from '../../editorial/lib/destinations.ts';

@@ -1,4 +1,4 @@
-import type {Platform} from '../../../lib/database';
+import type {Platform} from '../../../lib/databaseTypes';
 import {rotuloConta} from '../../contas/lib/contas.ts';
 import {CONTENT_STATUS, DISPLAY_STATUS, isWritingStatus} from '../../contents/lib/contentPipeline';
 import {STATUS_EDITADO} from '../../contents/lib/esteiraDisplay';

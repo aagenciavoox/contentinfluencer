@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { useAppContext } from '../../../context/AppContext';
-import type { Serie } from '../../../lib/database';
+import type { Serie } from '../../../lib/databaseTypes';
 import { comStatus, statusDaSerie, textoDaAtivacao, type StatusSerie } from '../lib/statusSerie';
 import { ehQuadroNaArvore, unidadesDaRegraDeOuro } from '../../editorial/lib/regraDeOuro';
 import { limiteRegraDeOuro } from '../../editorial/lib/avisosEditoriais';

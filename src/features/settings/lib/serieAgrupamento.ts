@@ -1,4 +1,4 @@
-import type { Content, Serie, SerieTipoAgrupamento } from '../../../lib/database.ts';
+import type { Content, Serie, SerieTipoAgrupamento } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { isActiveCreation } from '../../contents/lib/contentWorkflow.ts';
 import { publicacaoPublicada } from '../../editorial/lib/publicacaoSituacao.ts';

@@ -18,7 +18,7 @@ import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PageLayout } from '../../../layouts/page/PageLayout';
 import { MobileFilterSelect, MobileFilterSheet } from '../../../mobile/components/MobileFilterSheet';
 import { intervalo } from '../../../lib/dates';
-import type { ContaMetrica, PeriodoAnalise } from '../../../lib/database';
+import type { ContaMetrica, PeriodoAnalise } from '../../../lib/databaseTypes';
 import { generateUUID } from '../../../utils/uuid';
 import { contasAtivas, REDE_ROTULO, REDES_PRINCIPAIS, redeDaConta, rotuloConta } from '../../contas/lib/contas';
 import { intervaloDoModo, hojeIso, type ModoPeriodo } from '../../editorial/components/plano/PeriodoEditorialControl';

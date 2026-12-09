@@ -15,7 +15,7 @@ import {MoreMenu, type MoreMenuItem} from '../../../../components/ui/MoreMenu';
 import {Surface} from '../../../../components/ui/Surface';
 import {Text} from '../../../../components/ui/Text';
 import {dia} from '../../../../lib/dates';
-import type {Content, RecordingBlock} from '../../../../lib/database';
+import type {Content, RecordingBlock} from '../../../../lib/databaseTypes';
 import {cn, tintedTextColor} from '../../../../lib/utils';
 import {
   getRecordingBlockProgress,

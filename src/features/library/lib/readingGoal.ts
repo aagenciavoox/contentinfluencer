@@ -1,4 +1,4 @@
-import type { BibliotecaItem, BibliotecaProgressoEvento, Projeto } from '../../../lib/database';
+import type { BibliotecaItem, BibliotecaProgressoEvento, Projeto } from '../../../lib/databaseTypes';
 
 export type ModoProgressoLeitura = 'paginas' | 'percentual';
 

@@ -11,7 +11,7 @@ import {Dialog} from '../../../components/overlays/Dialog';
 import {OverlayBody} from '../../../components/overlays/OverlayBody';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {useAppContext} from '../../../context/AppContext';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import {
   mapaDeRedesDaCriacao,
   normalizarRedesDoFiltro,

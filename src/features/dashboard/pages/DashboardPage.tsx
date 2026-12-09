@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, format } from 'date-fns';
 import { FileText, Plus } from 'lucide-react';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
-import type { AppDataDomain, Content, ContentPlataforma } from '../../../lib/database';
+import type { AppDataDomain, Content, ContentPlataforma } from '../../../lib/databaseTypes';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PageLayout } from '../../../layouts/page/PageLayout';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';

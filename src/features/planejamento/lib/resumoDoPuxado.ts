@@ -1,4 +1,4 @@
-import type { Content, Platform, RedeSocial } from '../../../lib/database.ts';
+import type { Content, Platform, RedeSocial } from '../../../lib/databaseTypes.ts';
 import { htmlToReadableText } from '../../../lib/utils.ts';
 import { rotuloConta } from '../../contas/lib/contas.ts';
 import { contentReadableBody } from '../../contents/lib/carouselSlides.ts';

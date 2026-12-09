@@ -14,7 +14,7 @@ import { Badge } from '../../../../components/ui/Badge';
 import { MoreMenu, type MoreMenuItem } from '../../../../components/ui/MoreMenu';
 import { Text } from '../../../../components/ui/Text';
 import { useAppContext } from '../../../../context/AppContext';
-import type { Platform } from '../../../../lib/database';
+import type { Platform } from '../../../../lib/databaseTypes';
 import { cn } from '../../../../lib/utils';
 import { REDE_ROTULO, redeBaseDoFiltro, redeDaConta } from '../../../contas/lib/contas';
 import { fraseDaFrequencia } from '../../../editorial/lib/metaDaOnda';

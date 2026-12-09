@@ -1,4 +1,4 @@
-import type { Content, Serie } from '../../lib/database.ts';
+import type { Content, Serie } from '../../lib/databaseTypes.ts';
 import { normalizePublicacaoStatus } from '../editorial/lib/publicacaoSituacao.ts';
 import { idsDaSubarvore } from '../editorial/lib/serieArvore.ts';
 import { getRollingCycleWindow } from './cycle.ts';

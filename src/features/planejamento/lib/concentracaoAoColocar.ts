@@ -1,5 +1,5 @@
 import {addDays, format, parseISO} from 'date-fns';
-import type {Content} from '../../../lib/database.ts';
+import type {Content} from '../../../lib/databaseTypes.ts';
 import type {EditorialSettings} from '../../editorial/lib/editorialSettings.ts';
 import {publicacoesDaAgenda} from '../../editorial/lib/publicacoes.ts';
 import {conteudoPassa, filtroAtivo, indiceDaAgenda, postItPassa, type FiltroCalendario} from './filtroCalendario.ts';

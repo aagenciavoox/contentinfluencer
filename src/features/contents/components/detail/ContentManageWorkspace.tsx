@@ -8,7 +8,7 @@ import {selectOptionsFromChildren} from '../../../../components/ui/SelectMenu';
 import {Surface} from '../../../../components/ui/Surface';
 import {Text} from '../../../../components/ui/Text';
 import {useAppContext} from '../../../../context/AppContext';
-import type {Pilar, Serie} from '../../../../lib/database';
+import type {Pilar, Serie} from '../../../../lib/databaseTypes';
 import {cn} from '../../../../lib/utils';
 import {CONTENT_STATUS, getContentBlockSummary, getStatusOptions, statusWithReviewStage} from '../../lib/contentPipeline';
 import {isReviewStageEnabled} from '../../../settings/lib/reviewStage';

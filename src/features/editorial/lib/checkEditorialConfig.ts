@@ -1,4 +1,4 @@
-import type { FuncaoEditorial, FuncaoPadraoSerie } from '../../../lib/database.ts';
+import type { FuncaoEditorial, FuncaoPadraoSerie } from '../../../lib/databaseTypes.ts';
 import { percentuaisNaOrdem } from './distribuirEspacos.ts';
 import { distribuicaoFecha } from './gradeCounts.ts';
 

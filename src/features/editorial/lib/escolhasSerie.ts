@@ -1,4 +1,4 @@
-import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie, PilarOrigem } from '../../../lib/database.ts';
+import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie, PilarOrigem } from '../../../lib/databaseTypes.ts';
 import { funcaoHerdavelDaSerie } from './funcoes.ts';
 import { resolverHerancaSerie, type SerieHeranca } from './herancaSerie.ts';
 import { pilarPrincipalDaSerie } from './pilarDaSerie.ts';

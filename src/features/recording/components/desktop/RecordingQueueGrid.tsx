@@ -6,7 +6,7 @@ import {Text} from '../../../../components/ui/Text';
 import {AppButton} from '../../../../components/ui/AppButton';
 import {EmptyState} from '../../../../components/ui/EmptyState';
 import {PlatformIcons} from '../../../../components/ui/PlatformIcons';
-import type {Content} from '../../../../lib/database';
+import type {Content} from '../../../../lib/databaseTypes';
 import {useAppContext} from '../../../../context/AppContext';
 import {EMPTY} from '../../../../lib/uiCopy';
 import {cn} from '../../../../lib/utils';

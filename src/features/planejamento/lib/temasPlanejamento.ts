@@ -1,4 +1,4 @@
-import type {Content, Tema} from '../../../lib/database.ts';
+import type {Content, Tema} from '../../../lib/databaseTypes.ts';
 import type {PlanejamentoPostIt} from './postIt.ts';
 
 type ConteudoComTemas = Pick<Content, 'id' | 'temaIds'>;

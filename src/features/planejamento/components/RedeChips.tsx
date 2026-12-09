@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react';
 import {RedeIcon} from '../../../components/ui/PlatformIcons';
-import type {Platform} from '../../../lib/database';
+import type {Platform} from '../../../lib/databaseTypes';
 import {cn} from '../../../lib/utils';
 import {REDE_ROTULO, redeDaConta, rotuloCurtoConta, type RedeDoFiltro} from '../../contas/lib/contas';
 import {alternarRedeNoFoco, compararExibicaoRede, grupoVisualDaRede} from '../lib/redesPostIt';

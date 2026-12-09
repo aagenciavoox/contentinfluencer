@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 
 type ComOrdem = Partial<Pick<Content, 'ordemEpisodio'>>;
 

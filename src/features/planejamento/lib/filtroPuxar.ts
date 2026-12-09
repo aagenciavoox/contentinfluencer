@@ -1,4 +1,4 @@
-import type {Content, Pilar, Serie, Tema} from '../../../lib/database.ts';
+import type {Content, Pilar, Serie, Tema} from '../../../lib/databaseTypes.ts';
 import {etiquetasVisiveis} from '../../creation/lib/creationItemPresentation.ts';
 import {passaNoFiltroRede} from '../../creation/lib/creationRedeFilter.ts';
 import type {RedeDoFiltro} from '../../contas/lib/contas.ts';

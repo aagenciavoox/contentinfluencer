@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { BookOpen, Calendar, Check, ExternalLink, Plus, Trash2 } from 'lucide-react';
-import type { AgendaItem, BibliotecaItem, Projeto, ProjetoLivro } from '../../../lib/database';
+import type { AgendaItem, BibliotecaItem, Projeto, ProjetoLivro } from '../../../lib/databaseTypes';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Badge } from '../../../components/ui/Badge';
 import { EmptyState } from '../../../components/ui/EmptyState';

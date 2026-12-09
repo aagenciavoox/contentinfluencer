@@ -7,7 +7,7 @@ import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Text } from '../../../../components/ui/Text';
-import type { Temporada } from '../../../../lib/database';
+import type { Temporada } from '../../../../lib/databaseTypes';
 import { cn } from '../../../../lib/utils';
 import { textoQuantidade, type EstadoMarcacao, type PlanoDefinirQuadro, type PlanoDefinirTemporada } from '../../lib/selecaoEpisodios';
 

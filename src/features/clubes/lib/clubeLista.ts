@@ -1,4 +1,4 @@
-import type { ClubeConteudo, ClubeOrigem, ClubePasta, ClubeSerie, Content, Serie } from '../../../lib/database.ts';
+import type { ClubeConteudo, ClubeOrigem, ClubePasta, ClubeSerie, Content, Serie } from '../../../lib/databaseTypes.ts';
 import { isActiveCreation } from '../../contents/lib/contentWorkflow.ts';
 import { tipoDaSerie } from '../../settings/lib/serieAgrupamento.ts';
 

@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 import { buildPublishCalendarItems, type PublishCalendarItem } from '../../editorial-calendar/lib/publishCalendarItems.ts';
 
 type CalendarInput = Parameters<typeof buildPublishCalendarItems>[0];

@@ -1,4 +1,4 @@
-import type { Content, Platform, Serie } from '../../../lib/database.ts';
+import type { Content, Platform, Serie } from '../../../lib/databaseTypes.ts';
 import type { RedeDoFiltro } from '../../contas/lib/contas.ts';
 import { contaNoFiltro } from './filtroCalendario.ts';
 import { redeDaConta, rotuloConta } from '../../contas/lib/contas.ts';

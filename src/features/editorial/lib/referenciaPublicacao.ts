@@ -1,4 +1,4 @@
-import type { PublicacaoStatus } from '../../../lib/database.ts';
+import type { PublicacaoStatus } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { type DestinoPlataforma, mesmoDestino, resolverRedeReferencia } from './destinations.ts';
 import { normalizarFormato } from './funcoes.ts';

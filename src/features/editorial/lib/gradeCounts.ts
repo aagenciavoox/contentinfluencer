@@ -1,4 +1,4 @@
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { lerMetodoCalculo, METODO_CALCULO_PADRAO, type AjusteSemana, type DecisaoPeriodo, type MetodoCalculo, type PreferenciasGerais, type VigenciaEditorial } from './editorialSettings.ts';
 import type { GradeEntry } from './gradeEntries.ts';

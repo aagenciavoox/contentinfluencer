@@ -5,7 +5,7 @@ import { OverlayFooter } from '../../../../components/overlays/OverlayFooter';
 import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Text } from '../../../../components/ui/Text';
-import type { Serie } from '../../../../lib/database';
+import type { Serie } from '../../../../lib/databaseTypes';
 import { cn } from '../../../../lib/utils';
 import { tipoDaSerie } from '../../lib/serieAgrupamento';
 

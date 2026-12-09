@@ -12,7 +12,7 @@ import {OverlayFooter} from '../../../components/overlays/OverlayFooter';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {useAppContext} from '../../../context/AppContext';
 import {useAuth} from '../../../context/AuthContext';
-import type {Content, RecordingBlock} from '../../../lib/database';
+import type {Content, RecordingBlock} from '../../../lib/databaseTypes';
 import {fetchContentsByIds} from '../../../lib/database';
 import {getErrorMessage} from '../../../lib/saveFeedback';
 import {generateUUID} from '../../../utils/uuid';

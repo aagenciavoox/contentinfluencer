@@ -9,7 +9,7 @@ import {OverlayBody} from '../../../components/overlays/OverlayBody';
 import {OverlayFooter} from '../../../components/overlays/OverlayFooter';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {useAppContext} from '../../../context/AppContext';
-import type {AgendaItem, BibliotecaItem, Projeto, ProjetoLivro} from '../../../lib/database';
+import type {AgendaItem, BibliotecaItem, Projeto, ProjetoLivro} from '../../../lib/databaseTypes';
 import {cn} from '../../../lib/utils';
 import {PostingTimeSuggestions} from '../../settings/components/PostingTimeSuggestions';
 import {getPostingTimesForPlatform} from '../../settings/lib/postingTimes';

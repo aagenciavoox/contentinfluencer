@@ -3,7 +3,7 @@ import {AppButton} from '../../../components/ui/AppButton';
 import {Badge} from '../../../components/ui/Badge';
 import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import {statusNaTela} from '../../contents/lib/esteiraDisplay';
 
 /** Status do banco, ou "✓ Editado" com a cor própria quando a edição já foi concluída. */

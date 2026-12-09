@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Bookmark, CheckCircle2, Film, Lightbulb, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
-import type { Anotacao } from '../../../lib/database';
+import type { Anotacao } from '../../../lib/databaseTypes';
 import { cn } from '../../../lib/utils';
 import { formatAnnotationReference } from './BookAnnotationCard';
 

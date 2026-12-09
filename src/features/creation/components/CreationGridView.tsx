@@ -1,4 +1,4 @@
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import type { ContaRef } from '../../contas/lib/contas';
 import { CreationGridCard } from './CreationGridCard';
 import type { CreationItemActionHandlers } from '../lib/creationItemActions';

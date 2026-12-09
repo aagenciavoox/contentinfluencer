@@ -1,4 +1,4 @@
-import type { Serie, Temporada } from '../../../lib/database.ts';
+import type { Serie, Temporada } from '../../../lib/databaseTypes.ts';
 import type { MetaDaSerieNoEscopo } from './continuidadeEscopo.ts';
 import { semanaDe } from './periodoEditorial.ts';
 

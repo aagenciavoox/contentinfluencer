@@ -1,4 +1,4 @@
-import type {Template, TemplateBloco} from '../../../lib/database.ts';
+import type {Template, TemplateBloco} from '../../../lib/databaseTypes.ts';
 
 export function templateToHtml(template: {estrutura: TemplateBloco[]}): string {
   return template.estrutura

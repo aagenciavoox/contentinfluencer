@@ -1,4 +1,4 @@
-import type {Content, RecordingBlock} from '../../../lib/database.ts';
+import type {Content, RecordingBlock} from '../../../lib/databaseTypes.ts';
 import {CONTENT_STATUS, normalizeContentStatus} from './contentPipeline.ts';
 import {isCarouselContent} from './carouselSlides.ts';
 

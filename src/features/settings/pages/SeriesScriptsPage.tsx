@@ -13,7 +13,7 @@ import { useDomainsReady } from '../../../hooks/useDomainsReady';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useScrollMemory, useSessionState } from '../../../hooks/useSessionState';
 import { PageLayout } from '../../../layouts/page/PageLayout';
-import type { AppDataDomain, Content, RedeSocial, Temporada } from '../../../lib/database';
+import type { AppDataDomain, Content, RedeSocial, Temporada } from '../../../lib/databaseTypes';
 import { withDetailBack } from '../../../lib/navigation/detailBack';
 import { returnTo } from '../../../lib/navigation/goBack';
 import { notifySaveFeedback } from '../../../lib/saveFeedback';

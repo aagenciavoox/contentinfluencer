@@ -3,7 +3,7 @@ import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {getDay, parseISO} from 'date-fns';
 import {CalendarClock, ChevronDown, Clock, ExternalLink, ImageIcon, Layers, ListChecks, Palette, Sun, Target, Video, Zap} from 'lucide-react';
-import type {Content, EnergiaNivel, Pilar, Serie, Temporada} from '../../../../lib/database';
+import type {Content, EnergiaNivel, Pilar, Serie, Temporada} from '../../../../lib/databaseTypes';
 import {escopoTemporadas, temporadaNoEscopo, temporadasDoEscopo} from '../../../editorial/lib/temporadas';
 import {caminhoDaSerie, filhosDaSerie} from '../../../editorial/lib/serieArvore';
 import {tipoDaSerie} from '../../../settings/lib/serieAgrupamento';

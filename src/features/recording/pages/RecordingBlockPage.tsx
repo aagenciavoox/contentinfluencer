@@ -18,7 +18,7 @@ import {AppButton} from '../../../components/ui/AppButton';
 import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
 import {BurstModeMobileScreen} from '../../../mobile/screens/recording/BurstModeMobileScreen';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import {DesktopPageHeader} from '../../../layouts/page/DesktopPageHeader';
 import {PageLayout} from '../../../layouts/page/PageLayout';
 import {PAGE_SECTION} from '../../../layouts/navigation/navConfig';

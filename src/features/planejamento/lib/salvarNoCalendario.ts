@@ -1,4 +1,4 @@
-import type {Content, ContentPlataforma} from '../../../lib/database.ts';
+import type {Content, ContentPlataforma} from '../../../lib/databaseTypes.ts';
 import {CONTENT_STATUS, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
 import {applyScheduleToContent} from '../../editorial-calendar/lib/scheduleContent.ts';
 import {normalizePublicacaoStatus} from '../../editorial/lib/publicacaoSituacao.ts';

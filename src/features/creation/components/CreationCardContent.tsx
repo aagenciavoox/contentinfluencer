@@ -11,7 +11,7 @@ import {
   Scissors,
 } from 'lucide-react';
 import type { MouseEvent, KeyboardEvent } from 'react';
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import type { MoreMenuItem } from '../../../components/ui/MoreMenu';
 import type { ContaRef } from '../../contas/lib/contas';
 import { STATUS_EDITADO } from '../../contents/lib/esteiraDisplay';

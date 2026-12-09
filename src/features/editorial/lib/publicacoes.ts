@@ -1,4 +1,4 @@
-import type { Content, ContentPlataforma, FormatoEscolhidoNaPublicacao, FuncaoEditorial, RedeSocial } from '../../../lib/database.ts';
+import type { Content, ContentPlataforma, FormatoEscolhidoNaPublicacao, FuncaoEditorial, RedeSocial } from '../../../lib/databaseTypes.ts';
 import { redeDaConta, type ContaRef } from '../../contas/lib/contas.ts';
 import { cicloDaPublicacao } from './cicloPublicacao.ts';
 import { classificarOrigemContaNaGrade, type ContaNaGradeOrigem } from './contaNaGradeOrigem.ts';

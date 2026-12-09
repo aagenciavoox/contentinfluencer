@@ -6,7 +6,7 @@ import { BottomSheetModal } from '../../../components/feedback/modals/BottomShee
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../components/overlays/OverlayFooter';
 import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
-import type { Clube, ClubeOrigem } from '../../../lib/database';
+import type { Clube, ClubeOrigem } from '../../../lib/databaseTypes';
 import { CoverUploadField } from '../../library/components/CoverUploadField';
 import { PILAR_PRESET_CORES } from '../../settings/lib/pilarConstants';
 import { serieColorKey } from '../../settings/lib/serieColors';

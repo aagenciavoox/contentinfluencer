@@ -9,7 +9,7 @@ import { EmptyState } from '../../../components/ui/EmptyState';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
-import type { Pilar, Platform } from '../../../lib/database';
+import type { Pilar, Platform } from '../../../lib/databaseTypes';
 import { CONFIRM, type ConfirmState } from '../../../lib/uiCopy';
 import { sortPilares } from '../../settings/lib/activePilares';
 import { ContasHorariosPanel } from '../../contas/components/ContasHorariosPanel';

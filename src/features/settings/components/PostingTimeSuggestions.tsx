@@ -7,7 +7,7 @@ import {
   PostingTimesSettings,
   Weekday,
 } from '../lib/postingTimes';
-import type {Pilar, Platform, PostingTimeEntry} from '../../../lib/database';
+import type {Pilar, Platform, PostingTimeEntry} from '../../../lib/databaseTypes';
 import {horariosDaProgramacao} from '../lib/pilarPostingSchedule';
 
 interface PostingTimeSuggestionsProps {

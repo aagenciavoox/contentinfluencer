@@ -1,5 +1,5 @@
 import type {CSSProperties} from 'react';
-import type {Content, RecordingBlock, RecordingBlockContent} from '../../../lib/database.ts';
+import type {Content, RecordingBlock, RecordingBlockContent} from '../../../lib/databaseTypes.ts';
 import {tintedTextColor} from '../../../lib/utils.ts';
 import {CONTENT_STATUS, contaComoGravado, recordedPatch, statusRank} from '../../contents/lib/contentPipeline.ts';
 

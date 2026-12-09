@@ -15,7 +15,7 @@ import {AppButton} from '../../../../components/ui/AppButton';
 import {Badge} from '../../../../components/ui/Badge';
 import {Text} from '../../../../components/ui/Text';
 import {cn} from '../../../../lib/utils';
-import type {Content, Pilar, WritingMode} from '../../../../lib/database';
+import type {Content, Pilar, WritingMode} from '../../../../lib/databaseTypes';
 import {WRITING_MODE_HINTS, WRITING_MODE_LABELS, WRITING_MODES} from '../../lib/carouselSlides';
 import type {ContentPrimaryAction, ContentPrimaryActionId} from '../../lib/contentPipeline';
 import {statusNaTela} from '../../lib/esteiraDisplay';

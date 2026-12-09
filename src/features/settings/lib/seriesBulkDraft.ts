@@ -1,4 +1,4 @@
-import type { Content, FormatoEscolhidoNaPublicacao, Serie } from '../../../lib/database.ts';
+import type { Content, FormatoEscolhidoNaPublicacao, Serie } from '../../../lib/databaseTypes.ts';
 import { htmlToReadableText } from '../../../lib/utils.ts';
 import { generateUUID } from '../../../utils/uuid.ts';
 import { ideaTextToScriptHtml } from '../../contents/lib/ideaNotes.ts';

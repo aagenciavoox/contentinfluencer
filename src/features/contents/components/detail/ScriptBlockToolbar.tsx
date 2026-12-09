@@ -4,7 +4,7 @@ import {Dialog} from '../../../../components/overlays/Dialog';
 import {OverlayHeader} from '../../../../components/overlays/OverlayHeader';
 import {OverlayBody} from '../../../../components/overlays/OverlayBody';
 import {useAppContext} from '../../../../context/AppContext';
-import type {Template} from '../../../../lib/database';
+import type {Template} from '../../../../lib/databaseTypes';
 import {Text} from '../../../../components/ui/Text';
 import {cn} from '../../../../lib/utils';
 import {templateToHtml} from '../../lib/seriesScriptTemplate';

@@ -1,4 +1,4 @@
-import type { PostingTimeEntry } from '../../../lib/database';
+import type { PostingTimeEntry } from '../../../lib/databaseTypes';
 
 // Dias da semana usados como chaves (0 = domingo ... 6 = sabado)
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;

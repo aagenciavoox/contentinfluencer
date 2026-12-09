@@ -1,5 +1,5 @@
 import { useAppContext } from '../../../context/AppContext';
-import type { Serie } from '../../../lib/database';
+import type { Serie } from '../../../lib/databaseTypes';
 import { tipoDaSerie } from '../../settings/lib/serieAgrupamento';
 import { unidadesDaRegraDeOuro } from '../lib/regraDeOuro';
 import { limiteRegraDeOuro } from '../lib/avisosEditoriais';

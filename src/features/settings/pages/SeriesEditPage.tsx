@@ -14,7 +14,7 @@ import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { returnTo } from '../../../lib/navigation/goBack';
 import { PageLayout } from '../../../layouts/page/PageLayout';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
-import type { Serie, SerieTipoAgrupamento } from '../../../lib/database';
+import type { Serie, SerieTipoAgrupamento } from '../../../lib/databaseTypes';
 import { cn } from '../../../lib/utils';
 import { CONFIRM } from '../../../lib/uiCopy';
 import { MobileStickyActionBar } from '../../../mobile/components/MobileStickyActionBar';

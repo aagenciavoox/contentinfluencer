@@ -1,4 +1,4 @@
-import type { Pilar, Serie } from '../../../lib/database';
+import type { Pilar, Serie } from '../../../lib/databaseTypes';
 import { Text } from '../../../components/ui/Text';
 import { Badge } from '../../../components/ui/Badge';
 import { cn } from '../../../lib/utils';

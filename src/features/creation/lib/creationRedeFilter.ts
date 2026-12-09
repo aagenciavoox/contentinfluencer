@@ -1,4 +1,4 @@
-import type {Content, ContentPlataforma, RedeSocial} from '../../../lib/database.ts';
+import type {Content, ContentPlataforma, RedeSocial} from '../../../lib/databaseTypes.ts';
 import {contasAtivas, redeDaConta, redeDaRef, type ContaRef, type RedeDoFiltro} from '../../contas/lib/contas.ts';
 import {formatoDaPublicacao, formatoNoYoutube, type FormatoPublicacao} from '../../editorial/lib/publicacoes.ts';
 import {normalizarRedesPostIt, ORDEM_EXIBICAO_REDE} from '../../planejamento/lib/redesPostIt.ts';

@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { AgendaItem, BibliotecaItem } from '../../../lib/database.ts';
+import type { AgendaItem, BibliotecaItem } from '../../../lib/databaseTypes.ts';
 
 type LivroComProgresso = Pick<BibliotecaItem,
   'id' | 'titulo' | 'tipo' | 'deletedAt' | 'totalPaginas' | 'paginasLidas' | 'unidadeProgresso' | 'progressoEventos'

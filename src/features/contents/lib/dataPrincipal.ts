@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 import { retirarPrevisao } from '../../editorial/lib/dataVencida.ts';
 import { salvarRoteiroNoCalendario, tirarRoteiroDoCalendario } from '../../planejamento/lib/salvarNoCalendario.ts';
 

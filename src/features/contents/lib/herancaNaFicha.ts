@@ -1,4 +1,4 @@
-import type { EnergiaNivel } from '../../../lib/database.ts';
+import type { EnergiaNivel } from '../../../lib/databaseTypes.ts';
 import { ENERGIA_LABELS } from '../../editorial/lib/editorialOptions.ts';
 import { FUNCAO_LABELS } from '../../editorial/lib/funcoes.ts';
 import {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
-import type { Platform, PostingTimeEntry } from '../../../lib/database';
+import type { Platform, PostingTimeEntry } from '../../../lib/databaseTypes';
 import { AppButton } from '../../../components/ui/AppButton';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Surface } from '../../../components/ui/Surface';

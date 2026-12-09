@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Tag } from 'lucide
 import { Badge } from '../../../components/ui/Badge';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
-import type { Pilar } from '../../../lib/database';
+import type { Pilar } from '../../../lib/databaseTypes';
 import { cn } from '../../../lib/utils';
 import type { FaixasNoPeriodo, LinhaDeFaixa } from '../../editorial/lib/faixasEditoriais';
 import { COR_DA_FUNCAO } from '../../editorial/lib/funcoes';

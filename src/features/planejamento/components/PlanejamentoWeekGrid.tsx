@@ -8,7 +8,7 @@ import {Text} from '../../../components/ui/Text';
 import {cn} from '../../../lib/utils';
 import {classeDiaPausaPublicacao} from '../lib/reguaFrequencia';
 import type {PlanejamentoPostIt} from '../lib/postIt';
-import type {RedeSocial} from '../../../lib/database';
+import type {RedeSocial} from '../../../lib/databaseTypes';
 import {DivisoriaRede} from './DivisoriaRede';
 
 export type DiaSeparado = {

@@ -1,5 +1,5 @@
 import { addDays, format, parseISO } from 'date-fns';
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import { atualizarPreferencias, atualizarProporcao, type EditorialSettings, type PreferenciasGerais, type VigenciaEditorial } from './editorialSettings.ts';
 import { FUNCOES } from './funcoes.ts';
 import { semanaDe, semanasNoIntervalo } from './periodoEditorial.ts';

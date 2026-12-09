@@ -1,4 +1,4 @@
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import { Text } from '../../../components/ui/Text';
 import { cn } from '../../../lib/utils';
 import type { CreationSort } from '../../contents/lib/creationContent';

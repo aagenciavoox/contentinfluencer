@@ -5,7 +5,7 @@ import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { Skeleton } from '../../../components/ui/Skeleton';
-import type { Content } from '../../../lib/database';
+import type { Content } from '../../../lib/databaseTypes';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { CONTENT_STATUS, getDisplayStatus, isReadyToPublish, isWritingStatus } from '../../contents/lib/contentPipeline';
 import { isPostedContent } from '../../contents/lib/contentWorkflow';

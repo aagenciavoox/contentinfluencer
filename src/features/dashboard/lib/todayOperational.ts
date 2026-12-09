@@ -1,5 +1,5 @@
 import { addDays, format, parseISO } from 'date-fns';
-import type { Content, Platform, RecordingBlock, Serie } from '../../../lib/database.ts';
+import type { Content, Platform, RecordingBlock, Serie } from '../../../lib/databaseTypes.ts';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute.ts';
 import {
   CONTENT_STATUS,

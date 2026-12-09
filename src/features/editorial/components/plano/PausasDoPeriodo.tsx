@@ -8,7 +8,7 @@ import { PlatformIcon } from '../../../../components/ui/PlatformIcon';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
-import type { Platform, Serie } from '../../../../lib/database';
+import type { Platform, Serie } from '../../../../lib/databaseTypes';
 import { generateUUID } from '../../../../utils/uuid';
 import { iconeDaConta, rotuloConta } from '../../../contas/lib/contas';
 import { upsertDecisaoPeriodo, type DecisaoPeriodo } from '../../lib/editorialSettings';

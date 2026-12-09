@@ -13,7 +13,7 @@ import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { returnTo } from '../../../lib/navigation/goBack';
 import { PageLayout } from '../../../layouts/page/PageLayout';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
-import type { Pilar } from '../../../lib/database';
+import type { Pilar } from '../../../lib/databaseTypes';
 import { CONFIRM } from '../../../lib/uiCopy';
 import { MobileStickyActionBar } from '../../../mobile/components/MobileStickyActionBar';
 import { contasAtivas } from '../../contas/lib/contas';

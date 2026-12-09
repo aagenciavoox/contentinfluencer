@@ -1,7 +1,7 @@
 import {INICIO_DA_SEMANA} from '../../../lib/semana.ts';
 import type {DragEvent} from 'react';
 import {addMonths} from 'date-fns';
-import {AgendaItem, Content, Platform, Projeto} from '../../../lib/database';
+import {AgendaItem, Content, Platform, Projeto} from '../../../lib/databaseTypes';
 import {
   calendarEntryPillStyle,
   CalendarEventPill,

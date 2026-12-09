@@ -1,4 +1,4 @@
-import type {CarouselImageRef, CarouselSlide, Content, ScriptNote, WritingMode} from '../../../lib/database.ts';
+import type {CarouselImageRef, CarouselSlide, Content, ScriptNote, WritingMode} from '../../../lib/databaseTypes.ts';
 import {htmlToReadableText} from '../../../lib/utils.ts';
 import {generateUUID} from '../../../utils/uuid.ts';
 

@@ -1,4 +1,4 @@
-import type { Content, ContentPlataforma, SeriePlataforma } from '../../../lib/database.ts';
+import type { Content, ContentPlataforma, SeriePlataforma } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { atualizarLegendaBase, publicacaoJaPostada, voltarParaBase } from './captions.ts';
 

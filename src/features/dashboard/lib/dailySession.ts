@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import type { Content, RecordingBlock, RecordingBlockContent } from '../../../lib/database';
+import type { Content, RecordingBlock, RecordingBlockContent } from '../../../lib/databaseTypes';
 import { getRecordingQueueContents } from '../../contents/lib/contentWorkflow.ts';
 import { normalizeRecordingTags } from '../../recording/lib/recordingWorkflow.ts';
 import { generateUUID } from '../../../utils/uuid.ts';

@@ -26,7 +26,7 @@ import {CreationRedeQuickFilter} from '../../creation/components/CreationRedeQui
 import {redesDoFiltroRapido} from '../../creation/lib/creationRedeFilter';
 import {ROTULO_REDE_DO_FILTRO} from '../../contas/lib/contas';
 import {cn} from '../../../lib/utils';
-import type {Content, Platform, Serie, Tema} from '../../../lib/database';
+import type {Content, Platform, Serie, Tema} from '../../../lib/databaseTypes';
 import type {PlanejamentoPostIt} from '../lib/postIt';
 import type {VistaPlanejamento} from '../lib/periodoPlanejamento';
 import {diasDoCalendario, type IntervaloSaude} from '../lib/saudeActions';

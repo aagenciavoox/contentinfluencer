@@ -12,7 +12,7 @@ import {
   Weekday,
 } from '../lib/postingTimes';
 import {replacePostingTimesForPlatform} from '../../../lib/database';
-import type {PostingTimeEntry} from '../../../lib/database';
+import type {PostingTimeEntry} from '../../../lib/databaseTypes';
 import {notifySaveFeedback, getErrorDetail, mensagemDeErro} from '../../../lib/saveFeedback';
 import {broadcastDataSync} from '../../../lib/syncBroadcast';
 import {rotuloConta} from '../../contas/lib/contas';

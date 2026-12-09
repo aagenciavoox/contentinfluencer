@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from 'react';
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import type { ContaRef } from '../../contas/lib/contas';
 import { Badge } from '../../../components/ui/Badge';
 import { Text } from '../../../components/ui/Text';

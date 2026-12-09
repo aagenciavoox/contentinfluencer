@@ -7,7 +7,7 @@ import { AppButton } from '../../../../components/ui/AppButton';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Text } from '../../../../components/ui/Text';
 import { useAppContext } from '../../../../context/AppContext';
-import type { Serie, Temporada } from '../../../../lib/database';
+import type { Serie, Temporada } from '../../../../lib/databaseTypes';
 import {
   bloqueioAoExcluirQuadro,
   destinosAoExcluirQuadro,

@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 import { compararOrdemEpisodio } from './ordemEpisodios.ts';
 
 /** Três modos persistidos na série; o Planejamento (Fase 3) usa ao sugerir o próximo. */

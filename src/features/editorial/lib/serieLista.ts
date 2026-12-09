@@ -1,4 +1,4 @@
-import type { Serie } from '../../../lib/database.ts';
+import type { Serie } from '../../../lib/databaseTypes.ts';
 import { filhosDaSerie, seriesRaiz } from './serieArvore.ts';
 
 export type SerieListaModo = 'agrupada' | 'lista';

@@ -3,7 +3,7 @@ import { Dialog } from '../../../components/overlays/Dialog';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Text } from '../../../components/ui/Text';
 import { Surface } from '../../../components/ui/Surface';
-import type { Content, ContentPlataforma } from '../../../lib/database';
+import type { Content, ContentPlataforma } from '../../../lib/databaseTypes';
 import { contaDaRef, rotuloConta, type ContaRef } from '../../contas/lib/contas';
 import { getPlatformDotClass } from './CaptionQueueItemCard';
 import { Copy } from 'lucide-react';

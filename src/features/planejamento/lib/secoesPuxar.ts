@@ -1,4 +1,4 @@
-import type {Content, Serie, Temporada} from '../../../lib/database.ts';
+import type {Content, Serie, Temporada} from '../../../lib/databaseTypes.ts';
 import {filhosDaSerie, idsDaSubarvore} from '../../editorial/lib/serieArvore.ts';
 import type {PreferenciaLista} from '../../settings/lib/preferenciaLista.ts';
 import {

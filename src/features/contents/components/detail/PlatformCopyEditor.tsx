@@ -3,7 +3,7 @@ import { dia as diaVisivel } from '../../../../lib/dates';
 import {Check, ChevronDown, Copy, CopyPlus, Lock, Plus} from 'lucide-react';
 import {DEFAULT_PLATFORMS} from '../../../../constants';
 import {useAppContext} from '../../../../context/AppContext';
-import type {Content, ContentPlataforma, FormatoEscolhidoNaPublicacao, Pilar, Serie} from '../../../../lib/database';
+import type {Content, ContentPlataforma, FormatoEscolhidoNaPublicacao, Pilar, Serie} from '../../../../lib/databaseTypes';
 import {generateUUID} from '../../../../utils/uuid';
 import {cn} from '../../../../lib/utils';
 import {ConfirmModal} from '../../../../components/feedback/modals/ConfirmModal';

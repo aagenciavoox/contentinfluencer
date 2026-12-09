@@ -1,4 +1,4 @@
-import type { Pilar } from '../../../lib/database';
+import type { Pilar } from '../../../lib/databaseTypes';
 
 export function getActivePilares(pilares: Pilar[]): Pilar[] {
   return pilares.filter(p => p.ativo);

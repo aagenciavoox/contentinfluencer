@@ -10,7 +10,7 @@ import { rotuloDoFoco } from '../../../editorial/lib/focoTemporada';
 import { etapaDoStatus } from '../../../editorial/lib/etapas';
 import { normalizarRedesPostIt } from '../../../planejamento/lib/redesPostIt';
 import { Text } from '../../../../components/ui/Text';
-import type { Content, Platform, Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/database';
+import type { Content, Platform, Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/databaseTypes';
 import { dia, hora } from '../../../../lib/dates';
 import { cn, htmlToReadableText } from '../../../../lib/utils';
 import { isPostedContent } from '../../../contents/lib/contentWorkflow';

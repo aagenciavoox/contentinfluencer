@@ -3,7 +3,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Text } from '../../../components/ui/Text';
 import { cn } from '../../../lib/utils';
-import type { Content, ContentPlataforma } from '../../../lib/database';
+import type { Content, ContentPlataforma } from '../../../lib/databaseTypes';
 import { contaDaRef, iconeDaConta, redeDaRef, rotuloConta, type ContaRef } from '../../contas/lib/contas';
 import { temLegenda, legendaEfetiva, hashtagsNaLegenda } from '../../editorial/lib/captions';
 import { parseHashtags } from '../../contents/lib/captionHashtags';

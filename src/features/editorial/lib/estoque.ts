@@ -1,4 +1,4 @@
-import type { ContentPlataforma } from '../../../lib/database.ts';
+import type { ContentPlataforma } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { isPostableStock, isPublishedContent } from '../../recommendations/contentStock.ts';
 import { cicloDaPublicacao } from './cicloPublicacao.ts';

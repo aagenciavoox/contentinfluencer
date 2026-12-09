@@ -2,7 +2,7 @@ import { type CSSProperties } from 'react';
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { format, parseISO, eachDayOfInterval } from 'date-fns';
-import type { Projeto } from '../lib/database.ts';
+import type { Projeto } from '../lib/databaseTypes.ts';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

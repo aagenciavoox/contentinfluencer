@@ -6,7 +6,7 @@ import { useAppContext } from '../../../../../context/AppContext';
 import { useAuth } from '../../../../../context/AuthContext';
 import { inteiroDoCampo } from '../../../../analises/lib/leituras';
 import { interacoesDaMetrica, textoDeMetrica } from '../../../../analises/lib/publicacoes';
-import type { ContentMetric, ContentPlataforma } from '../../../../../lib/database';
+import type { ContentMetric, ContentPlataforma } from '../../../../../lib/databaseTypes';
 import { generateUUID } from '../../../../../utils/uuid';
 
 function Campo({ id, rotulo, valor, onChange }: { id: string; rotulo: string; valor: string; onChange: (valor: string) => void }) {

@@ -1,4 +1,4 @@
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import { distribuirEspacos } from './distribuirEspacos.ts';
 import { FUNCAO_CURTA, FUNCOES } from './funcoes.ts';
 

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Text } from '../../../components/ui/Text';
-import type { Content, Platform } from '../../../lib/database';
+import type { Content, Platform } from '../../../lib/databaseTypes';
 import { faixasNoPeriodo, type LinhaDeFaixa } from '../../editorial/lib/faixasEditoriais';
 import type { EditorialSettings } from '../../editorial/lib/editorialSettings';
 import type { LeituraDaFaixa } from '../../editorial/lib/indicadoresProducao';

@@ -1,4 +1,4 @@
-import type { Content, ContentPlataforma } from '../../../lib/database.ts';
+import type { Content, ContentPlataforma } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS, isWritingStatus, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { publicacaoJaPostada, temLegenda } from '../../editorial/lib/captions.ts';
 import { contaDaRef, rotuloConta, type ContaRef } from '../../contas/lib/contas.ts';

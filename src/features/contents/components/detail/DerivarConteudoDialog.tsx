@@ -11,7 +11,7 @@ import {
   Z_INDEX_CONFIRM,
 } from '../../../../components/overlays/overlayConstants';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
-import type { Content } from '../../../../lib/database';
+import type { Content } from '../../../../lib/databaseTypes';
 import type { OpcoesDerivacao } from '../../lib/derivarConteudo';
 
 type CopiarCampos = NonNullable<OpcoesDerivacao['copiar']>;

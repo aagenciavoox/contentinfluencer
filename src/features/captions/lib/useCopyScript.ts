@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Content } from '../../../lib/database';
+import type { Content } from '../../../lib/databaseTypes';
 import { isContentBodyLoaded } from '../../contents/lib/contentBody';
 import { contentReadableBody } from '../../contents/lib/carouselSlides';
 

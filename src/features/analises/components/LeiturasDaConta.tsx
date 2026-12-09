@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AppButton } from '../../../components/ui/AppButton';
 import { SelectField } from '../../../components/ui/SelectField';
 import { Text } from '../../../components/ui/Text';
-import type { ContaMetrica } from '../../../lib/database';
+import type { ContaMetrica } from '../../../lib/databaseTypes';
 import { dataCurta, textoDeMetrica } from '../lib/publicacoes';
 import { inteiroDoCampo, leituraMaisProxima } from '../lib/leituras';
 

@@ -1,5 +1,5 @@
 import {AlertTriangle, CalendarCheck, CalendarDays, Check, Copy, Pencil} from 'lucide-react';
-import type {Content, ContentPlataforma, Pilar, Serie} from '../../../../../lib/database';
+import type {Content, ContentPlataforma, Pilar, Serie} from '../../../../../lib/databaseTypes';
 import {AppButton} from '../../../../../components/ui/AppButton';
 import {setPublicacaoStatus} from '../../../../editorial/lib/markPublished';
 import {CONTENT_STATUS, DISPLAY_STATUS} from '../../../lib/contentPipeline';

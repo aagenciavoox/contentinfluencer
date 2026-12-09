@@ -54,7 +54,7 @@ import { LegendaBaseField } from '../../editorial/components/legendas/LegendaBas
 import { LegendaVersaoField } from '../../editorial/components/legendas/LegendaVersaoField';
 import { complementoDoRotulo, iconeDaConta, redeDaConta, rotuloConta } from '../../contas/lib/contas';
 import { FORMATOS_DE_DESTINO, rotuloDoFormato } from '../../editorial/lib/publicacoes';
-import type { FormatoEscolhidoNaPublicacao } from '../../../lib/database';
+import type { FormatoEscolhidoNaPublicacao } from '../../../lib/databaseTypes';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import {
   collectFormatoSuggestions,

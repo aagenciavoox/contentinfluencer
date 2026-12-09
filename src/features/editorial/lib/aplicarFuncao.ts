@@ -1,4 +1,4 @@
-import type { FuncaoEditorial, FuncaoOrigem } from '../../../lib/database.ts';
+import type { FuncaoEditorial, FuncaoOrigem } from '../../../lib/databaseTypes.ts';
 import { copiarFuncaoHerdada } from './escolhasSerie.ts';
 import { isFuncaoEditorial } from './funcoes.ts';
 

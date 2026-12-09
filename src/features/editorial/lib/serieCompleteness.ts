@@ -1,4 +1,4 @@
-import type { Content, Serie } from '../../../lib/database.ts';
+import type { Content, Serie } from '../../../lib/databaseTypes.ts';
 import { pilarPrincipalDaSerie } from './pilarDaSerie.ts';
 import { tipoNaArvore } from './regraDeOuro.ts';
 

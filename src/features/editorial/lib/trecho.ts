@@ -3,7 +3,7 @@ import type { AjusteSemana, DecisaoPeriodo, MetasPeriodo, VigenciaEditorial } fr
 import { metaDoPeriodo, resolverPausa } from './metaDoPeriodo.ts';
 import { diasDePausa, type PausaEditorial } from './pausas.ts';
 import { metasDoPeriodo, type MetaDoObjetivo, type ProporcaoFuncoes } from './proporcaoObjetivos.ts';
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 
 /**
  * O trecho do calendário (o mês ou a semana na tela) separado do plano escolhido no Editorial.

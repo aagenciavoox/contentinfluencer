@@ -1,4 +1,4 @@
-import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie, PublicacaoStatus } from '../../../lib/database.ts';
+import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie, PublicacaoStatus } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS } from '../../contents/lib/contentPipeline.ts';
 import { legendaEfetiva } from './captions.ts';
 import { congelarRedeReferencia } from './escolhasSerie.ts';

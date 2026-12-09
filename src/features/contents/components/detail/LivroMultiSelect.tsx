@@ -1,5 +1,5 @@
 import { TagSelect, type TagSelectProps } from '../../../../components/ui/TagSelect';
-import type { BibliotecaItem } from '../../../../lib/database';
+import type { BibliotecaItem } from '../../../../lib/databaseTypes';
 import { aplicarLivros, livroIdsEfetivos } from '../../../../lib/livroIds';
 
 interface LivroMultiSelectProps {

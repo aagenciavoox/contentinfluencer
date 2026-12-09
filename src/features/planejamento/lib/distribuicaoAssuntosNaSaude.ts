@@ -1,4 +1,4 @@
-import type { Content, Tema } from '../../../lib/database.ts';
+import type { Content, Tema } from '../../../lib/databaseTypes.ts';
 import type { GradeEntry } from '../../editorial/lib/gradeEntries.ts';
 import { LIMITES_CONCENTRACAO_PADRAO } from '../../editorial/lib/concentracao.ts';
 

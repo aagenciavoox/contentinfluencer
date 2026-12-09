@@ -1,6 +1,6 @@
 import {addDays, format, parseISO} from 'date-fns';
 import {ptBR} from 'date-fns/locale';
-import type {AgendaItem, BibliotecaItem, ProjetoLivro} from '../../../lib/database.ts';
+import type {AgendaItem, BibliotecaItem, ProjetoLivro} from '../../../lib/databaseTypes.ts';
 
 /** Tipos oferecidos ao criar um evento. `Entrega` permanece só nos registros antigos. */
 export const AGENDA_TIPOS = [

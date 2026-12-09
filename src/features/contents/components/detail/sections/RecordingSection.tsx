@@ -3,7 +3,7 @@ import {CheckCircle2, Clapperboard, ExternalLink, Layers3, Video} from 'lucide-r
 import {useNavigate} from 'react-router-dom';
 import {AppButton} from '../../../../../components/ui/AppButton';
 import {Text} from '../../../../../components/ui/Text';
-import type {Content, RecordingBlock} from '../../../../../lib/database';
+import type {Content, RecordingBlock} from '../../../../../lib/databaseTypes';
 import {
   getContentBlockSummary,
   type ContentStage,

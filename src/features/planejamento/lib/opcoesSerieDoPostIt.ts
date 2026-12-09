@@ -1,5 +1,5 @@
 import type { TagSelectOption } from '../../../components/ui/TagSelect.ts';
-import type { Serie } from '../../../lib/database.ts';
+import type { Serie } from '../../../lib/databaseTypes.ts';
 import { TIPO_AGRUPAMENTO_LABEL, tipoDaSerie, tiposDasSeries } from '../../settings/lib/serieAgrupamento.ts';
 
 export type SerieDoPostIt = Pick<Serie, 'id' | 'name' | 'parentId' | 'tipoAgrupamento' | 'ativa'>;

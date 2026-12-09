@@ -1,4 +1,4 @@
-import type { Pilar, PilarPlataforma, Platform, PostingTimeEntry } from '../../../lib/database';
+import type { Pilar, PilarPlataforma, Platform, PostingTimeEntry } from '../../../lib/databaseTypes';
 import {
   getPostingTimesForPlatform,
   getTimesForDay,

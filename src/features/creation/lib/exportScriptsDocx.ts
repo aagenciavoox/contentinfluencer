@@ -1,4 +1,4 @@
-import type {Content, Platform} from '../../../lib/database.ts';
+import type {Content, Platform} from '../../../lib/databaseTypes.ts';
 import {htmlToReadableText} from '../../../lib/utils.ts';
 import {UserFacingError} from '../../../lib/saveFeedback.ts';
 import {

@@ -1,4 +1,4 @@
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import { relativo } from '../../../lib/dates';
 import { pilarDoConteudo } from '../../editorial/lib/herancaSerie';
 import { getDisplayStatusLabel } from './contentPipeline';

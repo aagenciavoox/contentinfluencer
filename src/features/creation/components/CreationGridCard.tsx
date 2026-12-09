@@ -1,4 +1,4 @@
-import type { Content, Pilar, Serie } from '../../../lib/database';
+import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
 import type { ContaRef } from '../../contas/lib/contas';
 import { Surface } from '../../../components/ui/Surface';
 import { cn } from '../../../lib/utils';

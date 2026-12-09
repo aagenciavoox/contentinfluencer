@@ -2,7 +2,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {format} from 'date-fns';
 import {useAppContext} from '../../../context/AppContext';
 import {useAuth} from '../../../context/AuthContext';
-import type {AppDataDomain, Cenario, Look} from '../../../lib/database';
+import type {AppDataDomain, Cenario, Look} from '../../../lib/databaseTypes';
 import {SidePanel} from '../../../components/layout/SidePanel';
 import {AppButton} from '../../../components/ui/AppButton';
 import {ChoiceChips} from '../../../components/ui/ChoiceChips';

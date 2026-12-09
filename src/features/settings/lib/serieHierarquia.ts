@@ -1,4 +1,4 @@
-import type { Serie, SerieTipoAgrupamento } from '../../../lib/database.ts';
+import type { Serie, SerieTipoAgrupamento } from '../../../lib/databaseTypes.ts';
 import { formariaCicloParent } from '../../editorial/lib/serieArvore.ts';
 import { tipoDaSerie } from './serieAgrupamento.ts';
 

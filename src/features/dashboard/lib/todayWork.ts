@@ -1,4 +1,4 @@
-import type { Content, RecordingBlock } from '../../../lib/database.ts';
+import type { Content, RecordingBlock } from '../../../lib/databaseTypes.ts';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute.ts';
 import { CONTENT_STATUS, getDisplayStatus, isWritingStatus, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { isActiveCreation, isPostedContent } from '../../contents/lib/contentWorkflow.ts';

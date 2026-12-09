@@ -1,4 +1,4 @@
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import { FUNCOES_DA_GRADE } from './funcoes.ts';
 
 /**

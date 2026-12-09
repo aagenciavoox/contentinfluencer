@@ -1,4 +1,4 @@
-import type {Content, FuncaoEditorial, FuncaoPadraoSerie, RedeSocial} from '../../../lib/database.ts';
+import type {Content, FuncaoEditorial, FuncaoPadraoSerie, RedeSocial} from '../../../lib/databaseTypes.ts';
 import {mesmasRedes, normalizarRedesPostIt} from './redesPostIt.ts';
 import {generateUUID} from '../../../utils/uuid.ts';
 import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';

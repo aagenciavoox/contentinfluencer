@@ -6,7 +6,7 @@ import { AppButton } from '../../../components/ui/AppButton';
 import { Badge } from '../../../components/ui/Badge';
 import { Text } from '../../../components/ui/Text';
 import { readStoredJson, writeStoredJson } from '../../../lib/browserStorage';
-import type { Content, Pilar, Serie, Tema } from '../../../lib/database';
+import type { Content, Pilar, Serie, Tema } from '../../../lib/databaseTypes';
 import { withDetailBack } from '../../../lib/navigation/detailBack';
 import { cn } from '../../../lib/utils';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';

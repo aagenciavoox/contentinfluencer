@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import type { Content } from '../../../lib/database.ts';
+import type { Content } from '../../../lib/databaseTypes.ts';
 import type { AvisoOrientacao, TipoAvisoOrientacao } from './orientacaoEditorial.ts';
 import type { PlanejamentoPostIt } from './postIt.ts';
 

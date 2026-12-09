@@ -1,4 +1,4 @@
-import type { ContentPlataforma, FormatoEscolhidoNaPublicacao, WritingMode } from '../../../lib/database.ts';
+import type { ContentPlataforma, FormatoEscolhidoNaPublicacao, WritingMode } from '../../../lib/databaseTypes.ts';
 import { contasAtivas, redeDaConta, ROTULO_REDE_DO_FILTRO, type ContaRef, type RedeDoFiltro } from '../../contas/lib/contas.ts';
 import { compararExibicaoRede, normalizarRedesPostIt, REDES_DO_POSTIT } from '../../planejamento/lib/redesPostIt.ts';
 import { criarPublicacaoAgendada, destinosPadraoAtivos, publicacoesIniciais } from './destinations.ts';

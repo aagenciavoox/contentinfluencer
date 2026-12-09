@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/database';
+import type { Content } from '../../../lib/databaseTypes';
 
 /** Lista/calendário usam select leve sem roteiro — `script` fica `undefined` (não `null`). */
 export function isContentBodyLoaded(

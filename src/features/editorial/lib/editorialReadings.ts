@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import type { BibliotecaItem, Pilar, Serie } from '../../../lib/database.ts';
+import type { BibliotecaItem, Pilar, Serie } from '../../../lib/databaseTypes.ts';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute.ts';
 import { getGentleExperienceSettings } from '../../settings/lib/gentleExperience.ts';
 import { getModuleFlags } from '../../settings/lib/moduleFlags.ts';

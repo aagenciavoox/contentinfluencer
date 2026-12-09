@@ -22,7 +22,7 @@ import {Text} from '../../../components/ui/Text';
 import {useIsMobile} from '../../../hooks/useIsMobile';
 import {INICIO_DA_SEMANA} from '../../../lib/semana';
 import {cn, tintedTextColor} from '../../../lib/utils';
-import type {AgendaItem, ProjetoLivro} from '../../../lib/database';
+import type {AgendaItem, ProjetoLivro} from '../../../lib/databaseTypes';
 import {
   eventoCobreDia,
   isPeriodoLeitura,

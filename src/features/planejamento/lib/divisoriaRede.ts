@@ -1,4 +1,4 @@
-import type {PostingTimeEntry, RedeSocial} from '../../../lib/database.ts';
+import type {PostingTimeEntry, RedeSocial} from '../../../lib/databaseTypes.ts';
 import {redeDaConta, type ContaRef, type RedeDoFiltro} from '../../contas/lib/contas.ts';
 
 /**

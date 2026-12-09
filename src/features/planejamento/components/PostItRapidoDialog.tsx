@@ -8,7 +8,7 @@ import {OverlayBody} from '../../../components/overlays/OverlayBody';
 import {OverlayFooter} from '../../../components/overlays/OverlayFooter';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {cn} from '../../../lib/utils';
-import type {Pilar, Platform, Serie} from '../../../lib/database';
+import type {Pilar, Platform, Serie} from '../../../lib/databaseTypes';
 import {opcoesSerieDoPostIt} from '../lib/opcoesSerieDoPostIt';
 import {escolherSerieNoPostIt, type PostItEdit} from '../lib/postIt';
 import {postItRapidoPodeSalvar} from '../lib/redesPostIt';

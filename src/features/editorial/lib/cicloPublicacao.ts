@@ -1,4 +1,4 @@
-import type { ContentPlataforma } from '../../../lib/database.ts';
+import type { ContentPlataforma } from '../../../lib/databaseTypes.ts';
 import { generateUUID } from '../../../utils/uuid.ts';
 import { criarPublicacaoAgendada } from './destinations.ts';
 

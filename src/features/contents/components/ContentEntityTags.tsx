@@ -1,4 +1,4 @@
-import type { Pilar, Serie } from '../../../lib/database';
+import type { Pilar, Serie } from '../../../lib/databaseTypes';
 import { OverflowTags } from '../../../components/ui/OverflowTags';
 import { cn, getEntityTagStyle } from '../../../lib/utils';
 

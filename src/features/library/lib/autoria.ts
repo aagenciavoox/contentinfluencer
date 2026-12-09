@@ -1,4 +1,4 @@
-import type { BibliotecaItem, BibliotecaItemMeta } from '../../../lib/database';
+import type { BibliotecaItem, BibliotecaItemMeta } from '../../../lib/databaseTypes';
 
 /**
  * Quem escreveu a obra: gênero, país e raça da autoria, digitados livremente na ficha.

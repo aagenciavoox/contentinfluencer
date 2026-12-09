@@ -1,5 +1,5 @@
 import {addDays, format, getISODay, parseISO} from 'date-fns';
-import type {Content, Platform} from '../../../lib/database.ts';
+import type {Content, Platform} from '../../../lib/databaseTypes.ts';
 import {redeDaConta} from '../../contas/lib/contas.ts';
 import {semanaDe} from '../../editorial/lib/periodoEditorial.ts';
 import {formatoDaPublicacao, grupoDoFormato} from '../../editorial/lib/publicacoes.ts';

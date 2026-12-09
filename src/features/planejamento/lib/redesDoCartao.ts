@@ -1,4 +1,4 @@
-import type {Content, ContentPlataforma, RedeSocial} from '../../../lib/database.ts';
+import type {Content, ContentPlataforma, RedeSocial} from '../../../lib/databaseTypes.ts';
 import {redeDaRef, type ContaRef, type RedeDoFiltro} from '../../contas/lib/contas.ts';
 import {redeDoFiltro} from '../../creation/lib/creationRedeFilter.ts';
 import {formatoDaPublicacao} from '../../editorial/lib/publicacoes.ts';

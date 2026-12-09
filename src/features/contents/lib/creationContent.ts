@@ -1,4 +1,4 @@
-import type {Content, ContentPlataforma, FuncaoPadraoSerie, Idea, RedeSocial, WritingMode} from '../../../lib/database.ts';
+import type {Content, ContentPlataforma, FuncaoPadraoSerie, Idea, RedeSocial, WritingMode} from '../../../lib/databaseTypes.ts';
 import {htmlToReadableText} from '../../../lib/utils.ts';
 import {generateUUID, isUUID} from '../../../utils/uuid.ts';
 import { passaNoFiltroData, type FiltroData } from '../../editorial/lib/datasNaGrade.ts';

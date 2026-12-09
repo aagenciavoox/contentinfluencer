@@ -2,7 +2,7 @@ import type {CSSProperties} from 'react';
 import {BookOpen, GripVertical, Tag} from 'lucide-react';
 import {Badge} from '../../../components/ui/Badge';
 import {cn, tintedTextColor} from '../../../lib/utils';
-import type {Content, RedeSocial} from '../../../lib/database';
+import type {Content, RedeSocial} from '../../../lib/databaseTypes';
 import type {RedeDoFiltro} from '../../contas/lib/contas';
 import {PlatformIcons} from '../../../components/ui/PlatformIcons';
 import {EtapaBadge} from './EtapaBadge';

@@ -18,7 +18,7 @@ import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { PageLayout } from '../../../layouts/page/PageLayout';
-import type { Clube, ClubeConteudo, ClubePasta, ClubeSerie, Serie } from '../../../lib/database';
+import type { Clube, ClubeConteudo, ClubePasta, ClubeSerie, Serie } from '../../../lib/databaseTypes';
 import { withDetailBack } from '../../../lib/navigation/detailBack';
 import { generateUUID } from '../../../utils/uuid';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';

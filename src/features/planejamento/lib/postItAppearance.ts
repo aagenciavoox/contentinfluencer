@@ -1,4 +1,4 @@
-import type {Content, Pilar, Serie, Tema} from '../../../lib/database';
+import type {Content, Pilar, Serie, Tema} from '../../../lib/databaseTypes';
 import {FUNCAO_CURTA, FUNIL_DA_FUNCAO} from '../../editorial/lib/funcoes';
 import {objetivoDoConteudo, objetivoHerdadoDaSerie, pilarDoConteudo, pilarHerdadoDaSerie} from '../../editorial/lib/herancaSerie';
 import {type PostItMark} from '../components/PostItNote';

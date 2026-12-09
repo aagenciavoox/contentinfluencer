@@ -8,7 +8,7 @@ import {Text} from '../../../components/ui/Text';
 import {TextCount} from '../../../components/ui/TextCount';
 import {useBodyScrollLock} from '../../../hooks/useBodyScrollLock';
 import {readStoredJson, writeStoredJson} from '../../../lib/browserStorage';
-import type {Content} from '../../../lib/database';
+import type {Content} from '../../../lib/databaseTypes';
 import {cn, htmlToReadableText} from '../../../lib/utils';
 
 type ReaderSettings = {

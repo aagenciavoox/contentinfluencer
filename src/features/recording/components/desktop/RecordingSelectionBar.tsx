@@ -3,7 +3,7 @@ import {Check, Plus, X} from 'lucide-react';
 import {useState} from 'react';
 import {TagSelect} from '../../../../components/ui/TagSelect';
 import {cn} from '../../../../lib/utils';
-import type {RecordingBlock} from '../../../../lib/database';
+import type {RecordingBlock} from '../../../../lib/databaseTypes';
 
 interface RecordingSelectionBarProps {
   selectedCount: number;

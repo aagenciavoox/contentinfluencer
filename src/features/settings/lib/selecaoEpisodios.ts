@@ -1,4 +1,4 @@
-import type { Content, Serie, Temporada } from '../../../lib/database.ts';
+import type { Content, Serie, Temporada } from '../../../lib/databaseTypes.ts';
 import { filhosDaSerie } from '../../editorial/lib/serieArvore.ts';
 import { escopoTemporadas, temporadasDoEscopo } from '../../editorial/lib/temporadas.ts';
 import { moverConteudo } from './seriesGrupos.ts';

@@ -1,4 +1,4 @@
-import type { Content, Platform, Serie, Temporada } from '../../../lib/database.ts';
+import type { Content, Platform, Serie, Temporada } from '../../../lib/databaseTypes.ts';
 import { isActiveCreation, isPostedContent } from '../../contents/lib/contentWorkflow.ts';
 import { REDE_ROTULO, redeDaConta } from '../../contas/lib/contas.ts';
 import { etapaDoStatus } from '../../editorial/lib/etapas.ts';

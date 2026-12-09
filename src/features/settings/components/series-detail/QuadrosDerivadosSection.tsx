@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
-import type { Content, Serie } from '../../../../lib/database';
+import type { Content, Serie } from '../../../../lib/databaseTypes';
 import { isActiveCreation } from '../../../contents/lib/contentWorkflow';
 import { etapaDoStatus } from '../../../editorial/lib/etapas';
 import { rotuloDoFoco } from '../../../editorial/lib/focoTemporada';

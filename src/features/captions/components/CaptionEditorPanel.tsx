@@ -8,7 +8,7 @@ import { Text } from '../../../components/ui/Text';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { cn } from '../../../lib/utils';
-import type { Content, ContentPlataforma, FormatoEscolhidoNaPublicacao, Pilar, Serie } from '../../../lib/database';
+import type { Content, ContentPlataforma, FormatoEscolhidoNaPublicacao, Pilar, Serie } from '../../../lib/databaseTypes';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { contaDaRef, iconeDaConta, rotuloConta, redeDaRef, type ContaRef } from '../../contas/lib/contas';
 import { formatoNoYoutube } from '../../editorial/lib/publicacoes';

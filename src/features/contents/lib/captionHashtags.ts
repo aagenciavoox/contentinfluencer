@@ -1,4 +1,4 @@
-import type {Pilar, Serie} from '../../../lib/database';
+import type {Pilar, Serie} from '../../../lib/databaseTypes';
 import {contaDaRef, redeDaConta, type ContaRef} from '../../contas/lib/contas.ts';
 
 export type CaptionHashtagPreset = {

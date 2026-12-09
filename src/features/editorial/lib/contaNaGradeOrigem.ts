@@ -1,4 +1,4 @@
-import type { FuncaoEditorial } from '../../../lib/database.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import { contaNaGradePadrao, normalizarFormato } from './funcoes.ts';
 
 export type ContaNaGradeOrigem = 'manual' | 'regra';

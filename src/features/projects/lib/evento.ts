@@ -1,4 +1,4 @@
-import type { FuncaoEditorial, FuncaoOrigem, Projeto } from '../../../lib/database.ts';
+import type { FuncaoEditorial, FuncaoOrigem, Projeto } from '../../../lib/databaseTypes.ts';
 import { FUNCAO_LABELS, FUNCOES, funcaoHerdavelDaSerie, isFuncaoEditorial, rotuloDaSerie } from '../../editorial/lib/funcoes.ts';
 
 /** `campanha` é o valor legado de Publi. Produção e os demais tipos ficam como estão. */
