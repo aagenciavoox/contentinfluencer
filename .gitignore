@@ -11,3 +11,5 @@ coverage/
 mcp/bin/
 
 dev-dist/
+
+.tmp/
