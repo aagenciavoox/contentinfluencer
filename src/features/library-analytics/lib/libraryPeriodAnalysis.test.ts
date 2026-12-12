@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import type { Anotacao, BibliotecaItem } from '../../../lib/database';
 import {
+  availableFormatFilters,
   buildLibraryPeriodAnalysis,
   consumedFromHistory,
   findPeriod,
   formatConsumption,
   formatProgress,
+  formatUnitConsumption,
   libraryPeriodOptions,
+  parseLocalDate,
   periodRangeText,
 } from './libraryPeriodAnalysis.ts';
 
@@ -203,5 +206,65 @@ const outroAnalysis = buildLibraryPeriodAnalysis([
   item('o1', 'outro', 'Concluído', { dataFim: d(2026, 4), paginasLidas: 100, totalPaginas: 100 }),
 ], year, 'todos');
 assert.equal(outroAnalysis.formats.find(entry => entry.id === 'outro')?.unit, 'percentual');
+
+// Separação registrado vs estimado + agrupamento por unidade sem misturar páginas e percentual.
+const mixedUnits = buildLibraryPeriodAnalysis([
+  item('l-hist', 'livro', 'Lido', {
+    dataFim: '2026-01-01',
+    totalPaginas: 300,
+    progressoEventos: [{ id: 'ev1', itemId: 'l-hist', occurredAt: '2026-01-01', delta: 120, valorAtual: 300, unidade: 'paginas' }],
+  }),
+  item('l-est', 'livro', 'Lido', { dataFim: '2026-06-15', totalPaginas: 250 }),
+  item('l-pct-1', 'livro', 'Lendo', { unidadeProgresso: 'percentual', percentualLido: 40, updatedAt: '2026-07-01' }),
+  item('l-pct-2', 'livro', 'Pausado', { unidadeProgresso: 'percentual', percentualLido: 60, updatedAt: '2026-07-02' }),
+], year, 'livro');
+
+assert.equal(parseLocalDate('2026-01-01')?.getFullYear(), 2026, 'data YYYY-MM-DD não desloca para o ano anterior');
+assert.equal(mixedUnits.completed, 2, 'livro concluído em 2026-01-01 entra em 2026');
+assert.equal(mixedUnits.active, 2, 'Pausado entra em andamento / Para retomar');
+assert.equal(mixedUnits.activeItems.find(entry => entry.id === 'l-pct-2')?.paused, true);
+const pagesBucket = mixedUnits.consumptionByUnit.find(bucket => bucket.unit === 'paginas')!;
+assert.equal(pagesBucket.recorded, 120);
+assert.equal(pagesBucket.estimated, 250);
+assert.equal(pagesBucket.recordedItems, 1);
+assert.equal(pagesBucket.estimatedItems, 1);
+assert.equal(formatUnitConsumption(pagesBucket, 'recorded'), '120 páginas');
+assert.equal(formatUnitConsumption(pagesBucket, 'estimated'), '250 páginas');
+
+const pctBucket = mixedUnits.consumptionByUnit.find(bucket => bucket.unit === 'percentual')!;
+assert.equal(pctBucket.total, 0, 'percentuais de obras diferentes não são somados');
+assert.equal(pctBucket.estimatedItems, 2);
+assert.equal(formatUnitConsumption(pctBucket, 'estimated'), '2 obras em %');
+
+// Avaliações elegíveis e sem data de conclusão.
+const ratingsCheck = buildLibraryPeriodAnalysis([
+  item('r1', 'filme', 'Assistido', { dataFim: '2026-03-10', avaliacao: 5 }),
+  item('r2', 'filme', 'Assistido', { dataFim: '2026-04-10', avaliacao: null }),
+  item('r3', 'filme', 'Assistido', { dataFim: null, avaliacao: null }),
+], year, 'filme');
+assert.equal(ratingsCheck.completed, 2);
+assert.equal(ratingsCheck.completedUndated, 1);
+assert.equal(ratingsCheck.ratings.count, 1);
+assert.equal(ratingsCheck.ratings.eligibleInPeriod, 2);
+assert.equal(ratingsCheck.ratings.unratedInPeriod, 1);
+assert.equal(ratingsCheck.ratings.unratedInCollection, 2);
+
+// Filtros progressivos por formato.
+const filterItems: BibliotecaItem[] = [
+  item('f1', 'livro', 'Lido', { dataFim: '2026-02-01', generoIds: ['g1'], ficha: { generoAutor: 'Mulher' } }),
+  item('f2', 'livro', 'Lido', { dataFim: '2026-02-02', generoIds: ['g2'], ficha: { generoAutor: 'Homem' } }),
+  item('f3', 'série', 'Assistindo', { ficha: { plataforma: 'Netflix' } }),
+];
+const bookFilters = availableFormatFilters(filterItems, 'livro', generos);
+assert.equal(bookFilters.showAuthorGender, true);
+assert.equal(bookFilters.showPlatform, false);
+assert.deepEqual(bookFilters.authorGenders, ['Homem', 'Mulher']);
+const seriesFilters = availableFormatFilters(filterItems, 'série', generos);
+assert.equal(seriesFilters.showPlatform, true);
+assert.deepEqual(seriesFilters.platforms, ['Netflix']);
+
+const filteredBooks = buildLibraryPeriodAnalysis(filterItems, year, 'livro', generos, { generoAutor: 'Mulher' });
+assert.equal(filteredBooks.inCollection, 1);
+assert.equal(filteredBooks.completed, 1);
 
 console.log('libraryPeriodAnalysis tests passed');

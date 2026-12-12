@@ -124,7 +124,7 @@ export function ClubesSecao({
       createdAt: editando?.createdAt ?? agora,
       updatedAt: agora,
     };
-    void dispatch({ type: editando ? 'UPDATE_CLUBE' : 'ADD_CLUBE', payload: clube });
+    void dispatch({ type: editando ? 'UPDATE_CLUBE' : 'ADD_CLUBE', payload: clube }).catch(() => undefined);
     setFormAberto(false);
     setEditando(null);
   };

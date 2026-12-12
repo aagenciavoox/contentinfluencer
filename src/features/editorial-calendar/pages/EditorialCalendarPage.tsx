@@ -3,17 +3,20 @@ import { ValorVazio } from '../../../components/ui/ValorVazio';
 import {useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode} from 'react';
 import {Link, useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {
+  addDays,
+  differenceInCalendarDays,
   eachDayOfInterval,
   endOfMonth,
   endOfWeek,
   format,
   isSameDay,
   isWithinInterval,
+  parseISO,
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
 import {ptBR} from 'date-fns/locale';
-import {BookOpen, CalendarDays, ChevronDown, Clock, FileText, Mic2, PanelLeft, PanelRight, Plus, Radio, Send, Target, X} from 'lucide-react';
+import {BookOpen, CalendarDays, CheckCircle2, ChevronDown, Clock, FileText, FolderKanban, Mic2, PanelLeft, PanelRight, Plus, Radio, Send, Target, X} from 'lucide-react';
 import {
   calendarEntryPillStyle,
   CalendarDesktopShell,
@@ -23,11 +26,14 @@ import {
   CalendarPeriodNav,
   CalendarQuickCreatePopover,
 } from '../../../components/calendar';
+import type {QuickCreateEventPayload} from '../../../components/calendar/CalendarQuickCreatePopover';
 import {AppButton} from '../../../components/ui/AppButton';
+import {Badge} from '../../../components/ui/Badge';
 import {EmptyState} from '../../../components/ui/EmptyState';
 import {FilterBar} from '../../../components/ui/FilterBar';
 import {MultiFilterChips} from '../../../components/ui/MultiFilterChips';
 import {PageToolbar} from '../../../components/ui/PageToolbar';
+import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
 import {SelectField} from '../../../components/ui/SelectField';
 import {TagSelect} from '../../../components/ui/TagSelect';
@@ -41,6 +47,8 @@ import {OverlayFooter} from '../../../components/overlays/OverlayFooter';
 import {OverlayHeader} from '../../../components/overlays/OverlayHeader';
 import {Drawer} from '../../../components/overlays/Drawer';
 import {useAppContext} from '../../../context/AppContext';
+import {resolveDomainStatus} from '../../../context/domainLoading';
+import {useDomainsReady} from '../../../hooks/useDomainsReady';
 import {AgendaItem, Content, Platform, Projeto, type BibliotecaItem, type ProjetoLivro} from '../../../lib/database';
 import {AgendaEventoDialog} from '../../projects/components/AgendaEventoDialog';
 import {isPeriodoLeitura} from '../../projects/lib/agendaEventos';
@@ -59,8 +67,20 @@ import {CONTENT_STATUS, ContentStage, DISPLAY_STATUS, getContentStage} from '../
 import {buildContentDetailRoute} from '../../contents/lib/contentDetailRoute';
 import {buildDetailBackState} from '../../../lib/navigation/detailBack';
 import {PostedVideoComposerSheet} from '../../contents/components/PostedVideoComposerSheet';
-import {buildCalendarEntries, CalendarEntry, MonthlyCalendarView} from '../components/MonthlyCalendarView';
+import {buildCalendarEntries, CalendarEntry, extractMultiDaySpans, MonthlyCalendarView} from '../components/MonthlyCalendarView';
 import {CalendarTimelineView} from '../components/CalendarTimelineView';
+import {AgendaEventViewDrawer} from '../components/AgendaEventViewDrawer';
+import {
+  CALENDAR_DRAG_EVENT_MIME,
+  CalendarSpanningBar,
+  decodeCalendarDragPayload,
+  encodeCalendarDragPayload,
+} from '../components/CalendarSpanningBar';
+import {
+  buildSpanSegments,
+  describeSpanProgress,
+  formatShortDateRange,
+} from '../lib/calendarMultiDay';
 import {
   CALENDAR_VIEW_QUERY,
   parseCalendarViewMode,
@@ -86,11 +106,22 @@ import {
 } from '../lib/calendarContentFilters';
 
 const STORAGE_KEY = 'content-os:calendar-layers';
+const LAYERS_MIGRATED_KEY = 'content-os:calendar-layers-readings-v1';
 const PANEL_STORAGE_KEY = 'content-os:calendar-day-panel';
-const DEFAULT_LAYERS = ['recordings', 'posts', 'projects', 'agenda'];
+const DEFAULT_LAYERS = ['recordings', 'posts', 'projects', 'readings', 'agenda'];
 
 function loadLayers(): string[] {
-  return readStoredJson(STORAGE_KEY, DEFAULT_LAYERS);
+  const stored = readStoredJson<string[]>(STORAGE_KEY, DEFAULT_LAYERS);
+  const migrated = readStoredJson<boolean>(LAYERS_MIGRATED_KEY, false);
+  if (!migrated) {
+    writeStoredJson(LAYERS_MIGRATED_KEY, true);
+    if (stored.includes('agenda') && !stored.includes('readings')) {
+      const next = [...stored, 'readings'];
+      writeStoredJson(STORAGE_KEY, next);
+      return next;
+    }
+  }
+  return stored;
 }
 
 function loadDayPanelOpen(): boolean {
@@ -107,13 +138,19 @@ export function getStatusIcon() {
 }
 
 export function EditorialCalendarPage() {
-  const {state, dispatch} = useAppContext();
+  const {state, dispatch, domainStatus, ensureDataDomains} = useAppContext();
+  const calendarDomains = useMemo(() => ['agenda', 'projects'] as const, []);
+  const calendarDataReady = useDomainsReady(calendarDomains);
+  const calendarDataError = !calendarDataReady && calendarDomains.some(
+    domain => resolveDomainStatus(domainStatus, domain) === 'error',
+  );
   const editorialSettings = state.editorial;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isMobile = useIsMobile();
   const [isAddPostedVideoOpen, setIsAddPostedVideoOpen] = useState(false);
   const [selectedCalendarEntry, setSelectedCalendarEntry] = useState<CalendarEntry | null>(null);
+  const [viewingAgendaId, setViewingAgendaId] = useState<string | null>(null);
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(loadLayers);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortValue, setSortValue] = useState('proximos');
@@ -135,6 +172,11 @@ export function EditorialCalendarPage() {
     title?: string;
   }>(null);
   const [roteiroDragOver, setRoteiroDragOver] = useState<string | null>(null);
+
+  const viewingAgendaItem = useMemo(
+    () => (viewingAgendaId ? state.agendaItems.find(item => item.id === viewingAgendaId) ?? null : null),
+    [state.agendaItems, viewingAgendaId],
+  );
 
   useEffect(() => {
     if (searchParams.get('modo') !== 'agendar') return;
@@ -160,16 +202,106 @@ export function EditorialCalendarPage() {
     event.dataTransfer.getData(UNDATED_ROTEIRO_MIME) || event.dataTransfer.getData('text/plain');
 
   const handleRoteiroDragOver = (dateKey: string, event: DragEvent) => {
-    if (!event.dataTransfer.types.includes(UNDATED_ROTEIRO_MIME) && !event.dataTransfer.types.includes('text/plain')) {
+    const types = event.dataTransfer.types;
+    if (
+      !types.includes(UNDATED_ROTEIRO_MIME) &&
+      !types.includes(CALENDAR_DRAG_EVENT_MIME) &&
+      !types.includes('text/plain')
+    ) {
       return;
     }
     event.preventDefault();
     setRoteiroDragOver(dateKey);
   };
 
+  const rescheduleCalendarEvent = useCallback((
+    payload: {kind: 'agenda' | 'recording' | 'publish'; id: string; sourceDate: string; plataformaId?: string},
+    targetDateKey: string,
+  ) => {
+    if (!targetDateKey || payload.sourceDate === targetDateKey) return;
+    if (payload.kind === 'agenda') {
+      const item = state.agendaItems.find(atual => atual.id === payload.id);
+      if (!item) return;
+      const deltaDays = differenceInCalendarDays(parseISO(targetDateKey), parseISO(payload.sourceDate));
+      if (deltaDays === 0) return;
+      const nextDate = format(addDays(parseISO(item.date.slice(0, 10)), deltaDays), 'yyyy-MM-dd');
+      const nextDateEnd = item.dateEnd
+        ? format(addDays(parseISO(item.dateEnd.slice(0, 10)), deltaDays), 'yyyy-MM-dd')
+        : null;
+      const updatedItem: AgendaItem = {
+        ...item,
+        date: nextDate,
+        dateEnd: nextDateEnd,
+      };
+      const periodo = isPeriodoLeitura(item.tipo);
+      const datas = periodo ? normalizarPeriodoDatas(nextDate, nextDateEnd || nextDate) : null;
+      const projetoDoEvento = item.projetoId
+        ? state.projetos.find(p => p.id === item.projetoId)
+        : null;
+      const pl = item.projetoLivroId && projetoDoEvento
+        ? (projetoDoEvento.livros ?? []).find(l => l.id === item.projetoLivroId)
+        : null;
+      const livroAtualizado = pl && datas ? aplicarPeriodoNoProjetoLivro(pl, datas) : undefined;
+      dispatch({type: 'UPDATE_AGENDA_ITEM', payload: updatedItem, livroNovo: livroAtualizado});
+      if (periodo && datas) {
+        const bibId = item.bibliotecaItemId ?? pl?.bibliotecaItemId;
+        if (bibId) {
+          const book = state.bibliotecaItems.find(b => b.id === bibId && !b.deletedAt);
+          if (book) {
+            dispatch({
+              type: 'UPDATE_BOOK',
+              payload: aplicarPeriodoNoLivroBiblioteca(book, datas, new Date().toISOString()),
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    const content = state.contents.find(c => c.id === payload.id);
+    if (!content) return;
+    if (payload.kind === 'recording') {
+      dispatch({
+        type: 'UPDATE_CONTENT',
+        payload: {
+          ...content,
+          recordingDate: targetDateKey,
+          recordingDateEnabled: true,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    if (payload.kind === 'publish') {
+      const nextPlataformas = payload.plataformaId
+        ? content.plataformas.map(p => (
+            p.id === payload.plataformaId
+              ? {...p, publishDate: targetDateKey, publishDateEnabled: true}
+              : p
+          ))
+        : content.plataformas;
+      dispatch({
+        type: 'UPDATE_CONTENT',
+        payload: {
+          ...content,
+          publishDate: targetDateKey,
+          publishDateEnabled: true,
+          plataformas: nextPlataformas,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    }
+  }, [dispatch, state.agendaItems, state.bibliotecaItems, state.contents, state.projetos]);
+
   const handleRoteiroDrop = (dateKey: string, event: DragEvent) => {
     event.preventDefault();
     setRoteiroDragOver(null);
+    const draggedEvent = decodeCalendarDragPayload(event);
+    if (draggedEvent) {
+      rescheduleCalendarEvent(draggedEvent, dateKey);
+      return;
+    }
     const contentId = readRoteiroId(event);
     if (!undatedRoteiros.some(item => item.id === contentId)) return;
     placeUndatedRoteiro(contentId, dateKey);
@@ -214,9 +346,10 @@ export function EditorialCalendarPage() {
         statusFilter,
         series: state.series,
         redeReferenciaId: editorialSettings.redeReferenciaId,
+        bibliotecaItems: state.bibliotecaItems,
       },
     ),
-    [activeLayers, editorialSettings.redeReferenciaId, platformFilter, searchTerm, sortValue, statusFilter, state.agendaItems, state.contents, state.platforms, state.projetos, state.series]
+    [activeLayers, editorialSettings.redeReferenciaId, platformFilter, searchTerm, sortValue, statusFilter, state.agendaItems, state.bibliotecaItems, state.contents, state.platforms, state.projetos, state.series]
   );
   const selectedDateKey = format(selectedDate, 'yyyy-MM-dd');
   const selectedEntries = entriesByDate.get(selectedDateKey) || [];
@@ -237,7 +370,7 @@ export function EditorialCalendarPage() {
     };
   }, [currentMonth, viewMode]);
 
-  // Spec: projeto -> pagina dedicada; conteudo e evento -> drawer.
+  // Spec: projeto -> pagina dedicada; evento -> drawer de visualização (com botão Editar); conteudo -> drawer.
   const handleSelectEntry = useCallback(
     (entry: CalendarEntry) => {
       if (entry.type === 'project' && entry.projetoId && !entry.agendaId) {
@@ -247,7 +380,7 @@ export function EditorialCalendarPage() {
       if (entry.agendaId) {
         const item = state.agendaItems.find(atual => atual.id === entry.agendaId);
         if (item) {
-          setAgendaDialog({item});
+          setViewingAgendaId(item.id);
           return;
         }
       }
@@ -353,6 +486,91 @@ export function EditorialCalendarPage() {
     setAgendaDialog(null);
   };
 
+  const excluirAgenda = (evento: AgendaItem) => {
+    dispatch({type: 'DELETE_AGENDA_ITEM', payload: evento.id});
+    if (isPeriodoLeitura(evento.tipo)) {
+      const projetoDoEvento = evento.projetoId
+        ? state.projetos.find(p => p.id === evento.projetoId)
+        : null;
+      const pl = evento.projetoLivroId && projetoDoEvento
+        ? (projetoDoEvento.livros ?? []).find(l => l.id === evento.projetoLivroId)
+        : null;
+      if (pl && (pl.dataInicioMeta || pl.dataFimMeta || pl.dataInicio || pl.dataFim)) {
+        dispatch({
+          type: 'SAVE_PROJECT_BOOK',
+          payload: aplicarPeriodoNoProjetoLivro(pl, {inicio: null, fim: null, progressoInicial: null}),
+        });
+      }
+      sincronizarLivroBibliotecaDaAgenda(evento.bibliotecaItemId ?? pl?.bibliotecaItemId, {
+        inicio: null,
+        fim: null,
+        progressoInicial: null,
+      });
+    }
+    setAgendaDialog(null);
+    setViewingAgendaId(null);
+  };
+
+  const toggleAgendaCompleted = useCallback((item: AgendaItem, completed: boolean) => {
+    dispatch({
+      type: 'UPDATE_AGENDA_ITEM',
+      payload: {
+        ...item,
+        completedAt: completed ? new Date().toISOString() : null,
+      },
+    });
+  }, [dispatch]);
+
+  const marcarLivroComoLido = useCallback((book: BibliotecaItem) => {
+    const now = new Date().toISOString();
+    dispatch({
+      type: 'UPDATE_BOOK',
+      payload: {
+        ...book,
+        status: 'Lido',
+        paginasLidas: book.totalPaginas ?? book.paginasLidas,
+        percentualLido: 100,
+        dataFim: book.dataFim || now.slice(0, 10),
+        updatedAt: now,
+      },
+    });
+  }, [dispatch]);
+
+  const agendaViewDrawer = (
+    <Dialog
+      open={Boolean(viewingAgendaItem)}
+      onClose={() => setViewingAgendaId(null)}
+      desktopMaxW="max-w-lg"
+      ariaLabel={viewingAgendaItem?.title || 'Detalhes do evento'}
+    >
+      {viewingAgendaItem ? (
+        <AgendaEventViewDrawer
+          key={viewingAgendaItem.id}
+          item={viewingAgendaItem}
+          selectedDateKey={selectedDateKey}
+          projetos={state.projetos}
+          bibliotecaItems={state.bibliotecaItems}
+          onClose={() => setViewingAgendaId(null)}
+          onEdit={item => {
+            setViewingAgendaId(null);
+            setAgendaDialog({item});
+          }}
+          onToggleComplete={toggleAgendaCompleted}
+          onMarkBookAsRead={marcarLivroComoLido}
+          onDelete={excluirAgenda}
+          onOpenProjeto={projetoId => {
+            setViewingAgendaId(null);
+            navigate(`/projetos/${projetoId}`);
+          }}
+          onOpenBook={bookId => {
+            setViewingAgendaId(null);
+            navigate(`/biblioteca/${bookId}`);
+          }}
+        />
+      ) : null}
+    </Dialog>
+  );
+
   const agendaEditor = (
     <Dialog
       open={agendaDialog != null}
@@ -371,29 +589,7 @@ export function EditorialCalendarPage() {
           tituloInicial={agendaDialog.title}
           onClose={() => setAgendaDialog(null)}
           onSave={salvarAgenda}
-          onDelete={evento => {
-            dispatch({type: 'DELETE_AGENDA_ITEM', payload: evento.id});
-            if (isPeriodoLeitura(evento.tipo)) {
-              const projetoDoEvento = evento.projetoId
-                ? state.projetos.find(p => p.id === evento.projetoId)
-                : null;
-              const pl = evento.projetoLivroId && projetoDoEvento
-                ? (projetoDoEvento.livros ?? []).find(l => l.id === evento.projetoLivroId)
-                : null;
-              if (pl && (pl.dataInicioMeta || pl.dataFimMeta || pl.dataInicio || pl.dataFim)) {
-                dispatch({
-                  type: 'SAVE_PROJECT_BOOK',
-                  payload: aplicarPeriodoNoProjetoLivro(pl, {inicio: null, fim: null, progressoInicial: null}),
-                });
-              }
-              sincronizarLivroBibliotecaDaAgenda(evento.bibliotecaItemId ?? pl?.bibliotecaItemId, {
-                inicio: null,
-                fim: null,
-                progressoInicial: null,
-              });
-            }
-            setAgendaDialog(null);
-          }}
+          onDelete={excluirAgenda}
           onOpenProjeto={projetoId => {
             setAgendaDialog(null);
             navigate(`/projetos/${projetoId}`);
@@ -415,6 +611,7 @@ export function EditorialCalendarPage() {
             platformFilter={platformFilter}
             agendaItems={state.agendaItems}
             projetos={state.projetos}
+            bibliotecaItems={state.bibliotecaItems}
             listMode={viewMode === 'timeline' ? 'timeline' : 'agenda'}
             onListModeChange={mode => handleViewChange(mode === 'timeline' ? 'timeline' : 'agenda')}
             periodStart={agendaPeriod.start}
@@ -422,11 +619,13 @@ export function EditorialCalendarPage() {
             onAddAgenda={() => setAgendaDialog({item: null})}
             onAddPostedVideo={() => setIsAddPostedVideoOpen(true)}
             onSelectEntry={handleSelectEntry}
+            onToggleAgendaComplete={toggleAgendaCompleted}
             undatedRoteiros={undatedRoteiros}
             onPlaceUndatedRoteiro={placeUndatedRoteiro}
           />
         </div>
 
+        {agendaViewDrawer}
         {agendaEditor}
 
         <Dialog
@@ -493,17 +692,23 @@ export function EditorialCalendarPage() {
     );
   };
 
-  const handleQuickCreateSave = (payload: {title: string; date: string; time: string | null}) => {
+  const handleQuickCreateSave = (payload: QuickCreateEventPayload) => {
     if (!payload.title.trim() || !payload.date) return;
+    const isReading = payload.isReadingPeriod;
+    const rawTitle = payload.title.trim();
+    const title = isReading && !rawTitle.toLowerCase().startsWith('leitura ')
+      ? `Leitura de ${rawTitle}`
+      : rawTitle;
     dispatch({
       type: 'ADD_AGENDA_ITEM',
       payload: {
         id: generateUUID(),
         userId: '',
-        title: payload.title.trim(),
+        title,
         date: payload.date,
-        time: payload.time,
-        tipo: 'Outro',
+        dateEnd: isReading ? (payload.dateEnd || payload.date) : null,
+        time: isReading ? null : payload.time,
+        tipo: isReading ? 'Período de leitura' : 'Outro',
         projetoId: null,
         createdAt: new Date().toISOString(),
       },
@@ -683,7 +888,7 @@ export function EditorialCalendarPage() {
                 variant="ghost"
                 size="sm"
                 leftIcon={<Clock className="h-3.5 w-3.5" />}
-                onClick={() => navigate('/contas')}
+                onClick={() => navigate('/editorial?aba=contas')}
               >
                 Horários
               </AppButton>
@@ -726,8 +931,10 @@ export function EditorialCalendarPage() {
             <CalendarDayPanel
               selectedDate={selectedDate}
               entries={selectedEntries}
+              agendaItems={state.agendaItems}
               onClose={() => setDayPanelOpen(false)}
               onSelectEntry={handleSelectEntry}
+              onToggleAgendaComplete={toggleAgendaCompleted}
               onAddAgenda={() => setQuickCreateDate(selectedDate)}
               pendencias={pendenciasDoDia}
             />
@@ -735,6 +942,24 @@ export function EditorialCalendarPage() {
         }
       >
         <div className="stack-md p-3 md:p-4">
+          {!calendarDataReady ? (
+            <Surface variant="info" padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+              <Text variant="meta" role="status" aria-live="polite">
+                {calendarDataError
+                  ? 'Não foi possível carregar compromissos e projetos.'
+                  : 'Carregando compromissos e projetos…'}
+              </Text>
+              {calendarDataError ? (
+                <AppButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => { void ensureDataDomains(calendarDomains, {force: true}).catch(() => undefined); }}
+                >
+                  Tentar novamente
+                </AppButton>
+              ) : null}
+            </Surface>
+          ) : null}
           {viewMode === 'agenda' ? (
             <CalendarMainWithPile showPile={showUndatedPile} pile={undatedPile}>
               <CalendarAgendaListView
@@ -783,6 +1008,7 @@ export function EditorialCalendarPage() {
                 redeReferenciaId={editorialSettings.redeReferenciaId}
                 agendaItems={state.agendaItems}
                 projetos={state.projetos}
+                bibliotecaItems={state.bibliotecaItems}
                 activeLayers={activeLayers}
                 searchTerm={searchTerm}
                 sortValue={sortValue}
@@ -838,6 +1064,7 @@ export function EditorialCalendarPage() {
         }}
       />
 
+      {agendaViewDrawer}
       {agendaEditor}
 
       <Dialog
@@ -889,7 +1116,8 @@ export function EditorialCalendarPage() {
 const EDITORIAL_LAYER_ITEMS = [
   {id: 'recordings', label: 'Gravações', color: 'var(--accent-orange)', icon: Mic2},
   {id: 'posts', label: 'Postagens', color: 'var(--accent-purple)', icon: Send},
-  {id: 'projects', label: 'Projetos', color: 'var(--accent-blue)', icon: BookOpen},
+  {id: 'projects', label: 'Projetos', color: 'var(--accent-blue)', icon: FolderKanban},
+  {id: 'readings', label: 'Leituras', color: 'var(--accent-blue)', icon: BookOpen},
   {id: 'agenda', label: 'Eventos', color: 'var(--accent-green)', icon: CalendarDays},
 ];
 
@@ -980,6 +1208,10 @@ function CalendarWeekView({
     start: startOfWeek(weekDate, SEMANA),
     end: endOfWeek(weekDate, SEMANA),
   });
+  const multiDaySpans = extractMultiDaySpans(entriesByDate);
+  const weekSpanLayout = buildSpanSegments(days, multiDaySpans);
+  const isMultiDay = (entry: CalendarEntry) =>
+    Boolean(entry.agendaId && entry.dateStart && entry.dateEnd && entry.dateEnd > entry.dateStart);
 
   return (
     <section className="overflow-hidden rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] shadow-[var(--shadow-soft)]">
@@ -1015,10 +1247,45 @@ function CalendarWeekView({
         })}
       </div>
 
+      {weekSpanLayout.maxLanes > 0 ? (
+        <div className="stack-xs border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--surface-subtle),transparent_40%)] py-2">
+          {weekSpanLayout.lanes.map((laneSegments, laneIndex) => (
+            <div key={`week-span-${laneIndex}`} className="grid grid-cols-7">
+              {laneSegments.map(segment => (
+                <CalendarSpanningBar
+                  key={`${segment.item.id}-${laneIndex}`}
+                  segment={segment}
+                  draggable
+                  onDragStart={event => {
+                    const startDayKey = format(days[segment.startCol], 'yyyy-MM-dd');
+                    event.dataTransfer.setData(
+                      CALENDAR_DRAG_EVENT_MIME,
+                      encodeCalendarDragPayload({
+                        kind: 'agenda',
+                        id: segment.item.agendaId,
+                        sourceDate: startDayKey,
+                      }),
+                    );
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onSelect={seg => {
+                    const anchorDay = days[seg.startCol];
+                    const dateKey = format(anchorDay, 'yyyy-MM-dd');
+                    const match = (entriesByDate.get(dateKey) || []).find(e => e.agendaId === seg.item.agendaId);
+                    onSelectDate(anchorDay);
+                    if (match) onSelectEntry(match);
+                  }}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <div className="grid min-h-[620px] grid-cols-7">
         {days.map(day => {
           const dateKey = format(day, 'yyyy-MM-dd');
-          const entries = entriesByDate.get(dateKey) || [];
+          const entries = (entriesByDate.get(dateKey) || []).filter(entry => !isMultiDay(entry));
           return (
             <div
               key={day.toISOString()}
@@ -1039,28 +1306,57 @@ function CalendarWeekView({
                 ) : (
                   entries.map(entry => (
                     entry.type === 'publish' ? (
-                      <PublishCalendarCard
+                      <div
                         key={entry.id}
-                        label={entry.label}
-                        time={entry.time}
-                        secondary={entry.secondary}
-                        contas={entry.contas}
-                        variant="expanded"
-                        estado={estadoDoCard(entry)}
-                        onOpen={() => {
-                          onSelectDate(day);
-                          onSelectEntry(entry);
+                        draggable={Boolean(entry.contentId)}
+                        onDragStart={event => {
+                          if (!entry.contentId) return;
+                          event.dataTransfer.setData(
+                            CALENDAR_DRAG_EVENT_MIME,
+                            encodeCalendarDragPayload({
+                              kind: 'publish',
+                              id: entry.contentId,
+                              sourceDate: dateKey,
+                              plataformaId: entry.plataformaId,
+                            }),
+                          );
+                          event.dataTransfer.effectAllowed = 'move';
                         }}
-                      />
+                      >
+                        <PublishCalendarCard
+                          label={entry.label}
+                          time={entry.time}
+                          secondary={entry.secondary}
+                          contas={entry.contas}
+                          variant="expanded"
+                          estado={estadoDoCard(entry)}
+                          onOpen={() => {
+                            onSelectDate(day);
+                            onSelectEntry(entry);
+                          }}
+                        />
+                      </div>
                     ) : (
                       <CalendarEventPill
                         key={entry.id}
                         label={entry.label}
                         icon={calendarEntryIcon(entry)}
                         time={entry.time}
+                        completed={entry.completed}
                         secondary={getEntryLabel(entry)}
                         variant="expanded"
                         style={calendarEntryPillStyle(entry)}
+                        draggable={entry.type === 'recording' || Boolean(entry.agendaId)}
+                        onDragStart={event => {
+                          const payload = entry.agendaId
+                            ? {kind: 'agenda' as const, id: entry.agendaId, sourceDate: dateKey}
+                            : entry.type === 'recording' && entry.contentId
+                              ? {kind: 'recording' as const, id: entry.contentId, sourceDate: dateKey}
+                              : null;
+                          if (!payload) return;
+                          event.dataTransfer.setData(CALENDAR_DRAG_EVENT_MIME, encodeCalendarDragPayload(payload));
+                          event.dataTransfer.effectAllowed = 'move';
+                        }}
                         onClick={event => {
                           event.stopPropagation();
                           onSelectDate(day);
@@ -1104,15 +1400,26 @@ function CalendarAgendaListView({
     periodLabel === 'semana' ||
     headerPeriodLabel.trim().toLowerCase() !== headerMonthLabel.trim().toLowerCase();
 
+  const periodStartKey = format(periodStart, 'yyyy-MM-dd');
+  const periodEndKey = format(periodEnd, 'yyyy-MM-dd');
+  const isMultiDay = (entry: CalendarEntry) =>
+    Boolean(entry.agendaId && entry.dateStart && entry.dateEnd && entry.dateEnd > entry.dateStart);
+
+  // Deduplica eventos multi-dia que cruzam o período para não repetir 10x na lista.
+  const multiDayInPeriod = extractMultiDaySpans(entriesByDate)
+    .filter(item => item.dateEnd >= periodStartKey && item.dateStart <= periodEndKey)
+    .sort((a, b) => a.dateStart.localeCompare(b.dateStart) || a.label.localeCompare(b.label, 'pt-BR'));
+
   const groupedEntries = Array.from(entriesByDate.entries())
     .filter(([dateKey]) => {
       const date = new Date(`${dateKey}T12:00:00`);
       return isWithinInterval(date, {start: periodStart, end: periodEnd});
     })
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([dateKey, entries]) => [dateKey, entries] as const);
+    .map(([dateKey, entries]) => [dateKey, entries.filter(entry => !isMultiDay(entry))] as const)
+    .filter(([, entries]) => entries.length > 0);
 
-  const totalRows = groupedEntries.reduce((total, [, rows]) => total + rows.length, 0);
+  const totalRows = groupedEntries.reduce((total, [, rows]) => total + rows.length, 0) + multiDayInPeriod.length;
 
   return (
     <section className="rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-3 shadow-[var(--shadow-soft)]">
@@ -1130,8 +1437,61 @@ function CalendarAgendaListView({
         <span className="status-pill">{totalRows} eventos</span>
       </div>
 
+      {multiDayInPeriod.length > 0 ? (
+        <Surface variant="info" padding="sm" className="mb-3 stack-sm">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <Text variant="label" className="text-[var(--text-secondary)]">
+              Em andamento no período
+            </Text>
+            <Badge variant="neutral">{multiDayInPeriod.length}</Badge>
+          </div>
+          <div className="stack-xs">
+            {multiDayInPeriod.map(spanItem => {
+              const range = formatShortDateRange(spanItem.dateStart, spanItem.dateEnd);
+              const progressSuffix = typeof spanItem.progressPercent === 'number'
+                ? ` · ${spanItem.progressPercent}%`
+                : '';
+              return (
+                <CalendarEventPill
+                  key={spanItem.id}
+                  label={spanItem.label}
+                  completed={spanItem.completed}
+                  icon={calendarEntryIcon({agendaTipo: spanItem.agendaTipo})}
+                  secondary={`${range}${progressSuffix}`}
+                  variant="expanded"
+                  style={calendarEntryPillStyle({
+                    type: 'agenda',
+                    color: spanItem.color,
+                    agendaTipo: spanItem.agendaTipo,
+                    completed: spanItem.completed,
+                  })}
+                  onClick={() => {
+                    const anchorDate = parseISO(spanItem.dateStart);
+                    onSelectDate(anchorDate);
+                    onSelectEntry({
+                      id: spanItem.id,
+                      type: 'agenda',
+                      label: spanItem.label,
+                      date: spanItem.dateStart,
+                      dateStart: spanItem.dateStart,
+                      dateEnd: spanItem.dateEnd,
+                      agendaId: spanItem.agendaId,
+                      agendaTipo: spanItem.agendaTipo,
+                      projetoId: spanItem.projetoId ?? undefined,
+                      completed: spanItem.completed,
+                      secondary: spanItem.secondary,
+                      color: spanItem.color,
+                    });
+                  }}
+                />
+              );
+            })}
+          </div>
+        </Surface>
+      ) : null}
+
       <div className="stack-md">
-        {groupedEntries.length === 0 ? (
+        {groupedEntries.length === 0 && multiDayInPeriod.length === 0 ? (
           <div className="rounded-[var(--radius-input)] bg-[var(--surface-subtle)] px-4 py-10 text-center t-secondary text-[var(--text-secondary)]">
             Nenhum evento encontrado no período atual.
           </div>
@@ -1174,6 +1534,7 @@ function CalendarAgendaListView({
                         key={entry.id}
                         label={entry.label}
                         time={entry.time}
+                        completed={entry.completed}
                         icon={calendarEntryIcon(entry)}
                         secondary={[...new Set([getEntryLabel(entry), entry.secondary].filter(Boolean))].join(' · ')}
                         variant="expanded"
@@ -1198,21 +1559,26 @@ function CalendarAgendaListView({
 function CalendarDayPanel({
   selectedDate,
   entries,
+  agendaItems,
   onClose,
   onSelectEntry,
+  onToggleAgendaComplete,
   onAddAgenda,
   pendencias,
 }: {
   selectedDate: Date;
   entries: CalendarEntry[];
+  agendaItems: AgendaItem[];
   onClose: () => void;
   onSelectEntry: (entry: CalendarEntry) => void;
+  onToggleAgendaComplete: (item: AgendaItem, completed: boolean) => void;
   onAddAgenda: () => void;
   pendencias: ItemPendenciaDoDia[];
 }) {
   const location = useLocation();
   const detailBackState = buildDetailBackState(`${location.pathname}${location.search}`).state;
   const primaryEntry = entries[0];
+  const selectedKey = format(selectedDate, 'yyyy-MM-dd');
   const [eventsOpen, setEventsOpen] = useState(true);
   const [focusOpen, setFocusOpen] = useState(false);
 
@@ -1278,18 +1644,65 @@ function CalendarDayPanel({
                     onOpen={() => onSelectEntry(entry)}
                   />
                 ) : (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => onSelectEntry(entry)}
-                    className="w-full rounded-[var(--radius-input)] border px-3 py-2 text-left transition-all hover:-translate-y-0.5"
-                    style={calendarEntryPillStyle(entry)}
-                  >
-                    <Text variant="label" as="p" className="text-[var(--text-primary)]">{entry.label}</Text>
-                    <Text variant="meta" as="p" className="mt-0.5 text-[var(--text-secondary)]">
-                      {[entry.time, entry.secondary].filter(Boolean).join(' - ') || 'Sem horário'}
-                    </Text>
-                  </button>
+                  (() => {
+                    const spanInfo = entry.dateStart && entry.dateEnd && entry.dateEnd > entry.dateStart
+                      ? describeSpanProgress(selectedKey, entry.dateStart, entry.dateEnd)
+                      : null;
+                    const agendaObj = entry.agendaId
+                      ? agendaItems.find(a => a.id === entry.agendaId) ?? null
+                      : null;
+                    const metaText = [
+                      spanInfo ? `${spanInfo.label} · ${spanInfo.rangeLabel}` : entry.time,
+                      typeof entry.progressPercent === 'number' ? `${entry.progressPercent}%` : null,
+                      entry.secondary,
+                    ].filter(Boolean).join(' · ') || 'Sem horário';
+
+                    return (
+                      <div
+                        key={entry.id}
+                        className="flex items-start gap-2 rounded-[var(--radius-input)] border px-3 py-2 transition-all"
+                        style={calendarEntryPillStyle(entry)}
+                      >
+                        {agendaObj ? (
+                          <button
+                            type="button"
+                            aria-label={entry.completed ? `Reabrir ${entry.label}` : `Concluir ${entry.label}`}
+                            onClick={event => {
+                              event.stopPropagation();
+                              onToggleAgendaComplete(agendaObj, !entry.completed);
+                            }}
+                            className="mt-0.5 shrink-0 rounded-full p-0.5 text-current opacity-80 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                          >
+                            <CheckCircle2
+                              className={cn(
+                                'h-4 w-4',
+                                entry.completed ? 'text-[var(--status-posted)]' : 'opacity-50',
+                              )}
+                            />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => onSelectEntry(entry)}
+                          className="min-w-0 flex-1 text-left focus-visible:outline-none"
+                        >
+                          <Text
+                            variant="label"
+                            as="p"
+                            className={cn(
+                              'text-[var(--text-primary)]',
+                              entry.completed && 'line-through text-[var(--text-secondary)]',
+                            )}
+                          >
+                            {entry.label}
+                          </Text>
+                          <Text variant="meta" as="p" className="mt-0.5 text-[var(--text-secondary)]">
+                            {metaText}
+                          </Text>
+                        </button>
+                      </div>
+                    );
+                  })()
                 )
               ))
             )}
@@ -1749,6 +2162,15 @@ function CalendarEntryDetailModal({
                 Abrir roteiro
               </AppButton>
             ) : null}
+            {canEdit ? (
+              <AppButton
+                variant={canSchedulePosting && content ? 'secondary' : 'primary'}
+                className="flex-1"
+                onClick={() => setIsEditing(true)}
+              >
+                Editar
+              </AppButton>
+            ) : null}
             {canSchedulePosting && content ? (
               <AppButton
                 variant="primary"
@@ -1759,10 +2181,6 @@ function CalendarEntryDetailModal({
                 }}
               >
                 Agendar publicação
-              </AppButton>
-            ) : canEdit ? (
-              <AppButton variant="primary" className="flex-1" onClick={() => setIsEditing(true)}>
-                Editar
               </AppButton>
             ) : null}
           </>

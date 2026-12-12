@@ -60,17 +60,20 @@ export function PostingTimeSuggestions({
 
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      <Clock className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
+      <span className="inline-flex items-center gap-1 t-meta text-[var(--text-tertiary)]">
+        <Clock className="h-3 w-3 shrink-0" aria-hidden />
+        <span>Sugeridos:</span>
+      </span>
       {times.map((t) => (
         <button
           key={t}
           type="button"
           onClick={() => onSelect(t)}
           className={cn(
-            'rounded-[var(--radius-input)] border px-2.5 py-1 t-label tracking-wide transition-all',
+            'rounded-[var(--radius-pill)] border px-2.5 py-1 t-label tracking-wide transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
             selectedTime === t
-              ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-primary)]'
-              : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]',
+              ? 'border-[var(--brand-accent-strong)] bg-[var(--brand-accent-strong)] text-[var(--brand-on-accent)]'
+              : 'border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-secondary)] hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent-strong)]',
           )}
         >
           {t}

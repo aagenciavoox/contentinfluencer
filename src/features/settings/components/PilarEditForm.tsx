@@ -36,6 +36,7 @@ import { EntityColorPicker, entitySwatchInk } from './EntityColorPicker';
 import { complementoDoRotulo, iconeDaConta, rotuloConta, rotuloDaRef } from '../../contas/lib/contas';
 import { useAppContext } from '../../../context/AppContext';
 import { useUnsavedChangesRegistration } from '../../../hooks/useUnsavedChangesRegistration';
+import { useNavigationBlocker } from '../../../lib/navigation/NavigationBlockerContext';
 
 const PILAR_QUICK_COLORS = ['#F5C543', '#FB923C', '#EF4444', '#9065B0', '#4A90D9', '#4ADE80'];
 
@@ -286,8 +287,10 @@ export function PilarEditForm({
     updatePilarPlataforma(platformId, {melhoresDias});
   };
 
+  const skipNavBlockRef = useRef(false);
   const handleSave = useCallback(() => {
     if (!form.nome.trim()) return;
+    skipNavBlockRef.current = true;
 
     onSave({
       pilar: {
@@ -324,13 +327,18 @@ export function PilarEditForm({
       isDirty,
       canSave,
       handleSave: () => handleSaveRef.current(),
-      handleCancel: () => onCancelRef.current(),
+      handleCancel: () => {
+        skipNavBlockRef.current = true;
+        onCancelRef.current();
+      },
     });
   }, [isDirty, canSave]);
 
   useUnsavedChangesRegistration(isDirty, () => {
     if (canSave) handleSaveRef.current();
   });
+
+  const blocker = useNavigationBlocker(() => isDirty && !skipNavBlockRef.current);
 
   const copyHashtags = async (value: string) => {
     if (!value.trim()) return;
@@ -611,6 +619,24 @@ export function PilarEditForm({
           if (trocaPilarPendente) confirmarVinculo(trocaPilarPendente.serieId);
         }}
         onCancel={() => setTrocaPilarPendente(null)}
+      />
+      <ConfirmModal
+        open={blocker.state === 'blocked'}
+        message="Você tem alterações não salvas."
+        confirmLabel="Salvar e sair"
+        cancelLabel="Continuar editando"
+        altLabel="Sair sem salvar"
+        confirmDisabled={!canSave}
+        onConfirm={() => {
+          skipNavBlockRef.current = true;
+          handleSaveRef.current();
+          blocker.proceed?.();
+        }}
+        onCancel={() => blocker.reset?.()}
+        onAlt={() => {
+          skipNavBlockRef.current = true;
+          blocker.proceed?.();
+        }}
       />
     </div>
   );

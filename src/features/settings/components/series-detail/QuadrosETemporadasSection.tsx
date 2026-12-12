@@ -144,7 +144,7 @@ export function QuadrosETemporadasSection({
     if (!renomeando || !nomeLimpo || repetido) return;
     const quadro = state.series.find(item => item.id === renomeando.id);
     if (quadro && quadro.name !== nomeLimpo) {
-      void dispatch({ type: 'UPDATE_SERIE', payload: { ...quadro, name: nomeLimpo, updatedAt: new Date().toISOString() } });
+      void dispatch({ type: 'UPDATE_SERIE', payload: { ...quadro, name: nomeLimpo, updatedAt: new Date().toISOString() } }).catch(() => undefined);
     }
     setRenomeando(null);
   };
@@ -282,9 +282,9 @@ export function QuadrosETemporadasSection({
           void dispatch({
             type: 'ADD_TEMPORADA',
             payload: { id: generateUUID(), userId: user?.id || '', serieId: serie.id, nome, descricao, focoRedes, status, createdAt: new Date().toISOString() },
-          });
+          }).catch(() => undefined);
         }}
-        onRenomear={(item, nome, descricao, focoRedes, status) => void dispatch({ type: 'UPDATE_TEMPORADA', payload: { ...item, nome, descricao, focoRedes, status } })}
+        onRenomear={(item, nome, descricao, focoRedes, status) => void dispatch({ type: 'UPDATE_TEMPORADA', payload: { ...item, nome, descricao, focoRedes, status } }).catch(() => undefined)}
         onExcluir={() => undefined}
       />
       <ExcluirEstruturaDialog alvo={excluir} onClose={() => setExcluir(null)} />

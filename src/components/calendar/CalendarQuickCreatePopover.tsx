@@ -1,16 +1,24 @@
 import {useEffect, useRef, useState} from 'react';
-import {format} from 'date-fns';
-import {X} from 'lucide-react';
+import {addDays, format, parseISO} from 'date-fns';
+import {BookOpen, CalendarDays, X} from 'lucide-react';
 import {AppButton} from '../ui/AppButton';
 import {Text} from '../ui/Text';
 import {cn} from '../../lib/utils';
+
+export interface QuickCreateEventPayload {
+  title: string;
+  date: string;
+  dateEnd: string | null;
+  time: string | null;
+  isReadingPeriod: boolean;
+}
 
 interface CalendarQuickCreatePopoverProps {
   open: boolean;
   anchorDate: Date;
   onClose: () => void;
-  onSave: (payload: {title: string; date: string; time: string | null}) => void;
-  onMoreOptions: (payload: {title: string; date: string; time: string | null}) => void;
+  onSave: (payload: QuickCreateEventPayload) => void;
+  onMoreOptions: (payload: QuickCreateEventPayload) => void;
   anchorRect?: DOMRect | null;
 }
 
@@ -24,15 +32,20 @@ export function CalendarQuickCreatePopover({
 }: CalendarQuickCreatePopoverProps) {
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(format(anchorDate, 'yyyy-MM-dd'));
+  const [dateEnd, setDateEnd] = useState(format(addDays(anchorDate, 6), 'yyyy-MM-dd'));
   const [time, setTime] = useState('');
+  const [isReadingPeriod, setIsReadingPeriod] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
-      setDate(format(anchorDate, 'yyyy-MM-dd'));
+      const startKey = format(anchorDate, 'yyyy-MM-dd');
+      setDate(startKey);
+      setDateEnd(format(addDays(anchorDate, 6), 'yyyy-MM-dd'));
       setTitle('');
       setTime('');
+      setIsReadingPeriod(false);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open, anchorDate]);
@@ -57,7 +70,21 @@ export function CalendarQuickCreatePopover({
 
   if (!open) return null;
 
-  const payload = {title: title.trim(), date, time: time || null};
+  const normalizedEnd = isReadingPeriod ? (dateEnd && dateEnd >= date ? dateEnd : date) : null;
+  const payload: QuickCreateEventPayload = {
+    title: title.trim(),
+    date,
+    dateEnd: normalizedEnd,
+    time: isReadingPeriod ? null : (time || null),
+    isReadingPeriod,
+  };
+
+  const handleStartDateChange = (nextDate: string) => {
+    setDate(nextDate);
+    if (nextDate && (!dateEnd || dateEnd < nextDate)) {
+      setDateEnd(format(addDays(parseISO(nextDate), 6), 'yyyy-MM-dd'));
+    }
+  };
 
   const style: React.CSSProperties = anchorRect
     ? {
@@ -98,29 +125,88 @@ export function CalendarQuickCreatePopover({
         </div>
 
         <div className="stack-md p-4">
+          <div role="radiogroup" aria-label="Tipo rápido" className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!isReadingPeriod}
+              onClick={() => setIsReadingPeriod(false)}
+              className={cn(
+                'flex items-center justify-center gap-1.5 rounded-[var(--radius-input)] border px-2 py-1.5 t-label transition-colors',
+                !isReadingPeriod
+                  ? 'border-[var(--text-primary)] bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-color)] text-[var(--text-secondary)]',
+              )}
+            >
+              <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+              Evento
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isReadingPeriod}
+              onClick={() => setIsReadingPeriod(true)}
+              className={cn(
+                'flex items-center justify-center gap-1.5 rounded-[var(--radius-input)] border px-2 py-1.5 t-label transition-colors',
+                isReadingPeriod
+                  ? 'border-[var(--text-primary)] bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-color)] text-[var(--text-secondary)]',
+              )}
+            >
+              <BookOpen className="h-3.5 w-3.5" aria-hidden />
+              Leitura
+            </button>
+          </div>
+
           <input
             ref={inputRef}
             type="text"
             value={title}
             onChange={event => setTitle(event.target.value)}
-            placeholder="Adicionar título"
+            placeholder={isReadingPeriod ? 'Nome do livro ou leitura' : 'Adicionar título'}
             className="w-full border-0 border-b-2 border-[var(--accent-blue)] bg-transparent pb-2 t-body-strong text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
           />
 
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="date"
-              value={date}
-              onChange={event => setDate(event.target.value)}
-              className="h-9 w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 t-body text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-            />
-            <input
-              type="time"
-              value={time}
-              onChange={event => setTime(event.target.value)}
-              className="h-9 w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 t-body text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-            />
-          </div>
+          {isReadingPeriod ? (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="stack-xs">
+                <Text variant="label" className="text-[var(--text-tertiary)]">Início</Text>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={event => handleStartDateChange(event.target.value)}
+                  className="input h-9 w-full px-2"
+                />
+              </label>
+              <label className="stack-xs">
+                <Text variant="label" className="text-[var(--text-tertiary)]">Fim</Text>
+                <input
+                  type="date"
+                  value={dateEnd}
+                  min={date || undefined}
+                  onChange={event => setDateEnd(event.target.value)}
+                  className="input h-9 w-full px-2"
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="date"
+                aria-label="Data"
+                value={date}
+                onChange={event => handleStartDateChange(event.target.value)}
+                className="input h-9 w-full px-2"
+              />
+              <input
+                type="time"
+                aria-label="Horário"
+                value={time}
+                onChange={event => setTime(event.target.value)}
+                className="input h-9 w-full px-2"
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between border-t border-[var(--border-color)] px-4 py-3">

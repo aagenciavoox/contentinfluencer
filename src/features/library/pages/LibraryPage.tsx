@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Clapperboard, Film, LucideIcon, Plus, Tv } from 'lucide-react';
+import { BookOpen, Clapperboard, Film, LucideIcon, NotebookPen, Plus, Tv, X } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { BibliotecaItem, BibliotecaItemMeta, fetchBibliotecaPage } from '../../../lib/database';
@@ -234,6 +234,8 @@ export function LibraryPage() {
   const filtroFase = statusNaUrl === null ? 'andamento' : faseDaUrl(statusNaUrl) ?? 'Todos';
   const filtroGenero = searchParams.get('genero') || 'Todos';
   const filtroCapa = capaDaUrl(searchParams.get('capa'));
+  const filtroSemData = searchParams.get('semData') === '1';
+  const filtroSemAvaliacao = searchParams.get('semAvaliacao') === '1';
   const searchTerm = searchParams.get('q') ?? '';
   const sortValue = ordemDaUrl(searchParams.get('ordem'));
   const libraryPage = paginaDaUrl(searchParams.get('pagina'));
@@ -257,6 +259,8 @@ export function LibraryPage() {
   const setFiltroFase = (value: StatusFase | 'Todos') => updateParams({ status: value === 'Todos' ? 'todos' : faseParaUrl(value) });
   const setFiltroGenero = (value: string) => updateParams({ genero: value === 'Todos' ? null : value });
   const setFiltroCapa = (value: BibliotecaCapaFilter) => updateParams({ capa: value === 'Todos' ? null : value });
+  const clearSemData = () => updateParams({ semData: null });
+  const clearSemAvaliacao = () => updateParams({ semAvaliacao: null });
   const setSearchTerm = (value: string) => updateParams({ q: value || null });
   const setSortValue = (value: string) => updateParams({ ordem: value === 'recentes' ? null : value });
   const setLibraryPage = (page: number) => updateParams({ pagina: page > 1 ? String(page) : null }, true);
@@ -268,9 +272,11 @@ export function LibraryPage() {
     statusIn: filtroFase === 'Todos' ? undefined : statusesDaFase(filtroFase),
     genero: filtroGenero,
     capa: filtroCapa,
+    semData: filtroSemData || undefined,
+    semAvaliacao: filtroSemAvaliacao || undefined,
     search: searchTerm,
     sortValue,
-  }), [filtroCapa, filtroFase, filtroGenero, filtroTipo, libraryPage, searchTerm, sortValue]);
+  }), [filtroCapa, filtroFase, filtroGenero, filtroSemAvaliacao, filtroSemData, filtroTipo, libraryPage, searchTerm, sortValue]);
 
   const fetchLibraryPageForUser = useCallback(
     (query: typeof libraryQuery) => {
@@ -297,7 +303,7 @@ export function LibraryPage() {
   });
 
   useEffect(() => {
-    void ensureDataDomains(['library', 'library-generos', 'content']);
+    void ensureDataDomains(['library', 'library-generos', 'content']).catch(() => undefined);
   }, [ensureDataDomains]);
 
   // A lista completa (já carregada para Hoje e Anotações) dá as contagens sem outra consulta ao banco.
@@ -421,7 +427,7 @@ export function LibraryPage() {
     notifySaveFeedback({
       status: 'success',
       message: `Ideia criada a partir de "${item.titulo}"`,
-      onUndo: () => void dispatch({ type: 'DELETE_CONTENT', payload: ideia.id }, { silent: true }),
+      onUndo: () => void dispatch({ type: 'DELETE_CONTENT', payload: ideia.id }, { silent: true }).catch(() => undefined),
     });
   };
 
@@ -572,7 +578,7 @@ export function LibraryPage() {
   ];
 
   const filtrosAtivos = filtroTipo !== 'Todos' || filtroFase !== 'Todos' || filtroGenero !== 'Todos'
-    || filtroCapa !== 'Todos' || searchTerm.trim() !== '';
+    || filtroCapa !== 'Todos' || filtroSemData || filtroSemAvaliacao || searchTerm.trim() !== '';
   const bibliotecaVazia = contagem ? contagem.obras === 0 : !filtrosAtivos && libraryTotal === 0;
   const emptyCopy = bibliotecaVazia ? EMPTY.biblioteca : EMPTY.bibliotecaSemResultado;
   const contagemTexto = libraryQueryStatus !== 'ready'
@@ -671,13 +677,22 @@ export function LibraryPage() {
           title="Biblioteca"
           rowAlign="center"
           actions={(
-            <AppButton
-              onClick={handleOpenModal}
-              variant="primary"
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              Nova obra
-            </AppButton>
+            <div className="flex items-center gap-2">
+              <AppButton
+                onClick={handleOpenModal}
+                variant="primary"
+                leftIcon={<Plus className="h-4 w-4" />}
+              >
+                Nova obra
+              </AppButton>
+              <AppButton
+                onClick={() => navigate('/biblioteca/anotacoes')}
+                variant="secondary"
+                leftIcon={<NotebookPen className="h-4 w-4" />}
+              >
+                Buscar anotações
+              </AppButton>
+            </div>
           )}
         />
       )}
@@ -712,6 +727,30 @@ export function LibraryPage() {
               <Text variant="meta" as="p" role="status" className="tabular-nums">{contagemTexto}</Text>
             ) : null}
           </div>
+          {filtroSemData || filtroSemAvaliacao ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {filtroSemData ? (
+                <button
+                  type="button"
+                  onClick={clearSemData}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-subtle)] px-3 py-1 t-meta text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                >
+                  Sem data de conclusão
+                  <X className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden />
+                </button>
+              ) : null}
+              {filtroSemAvaliacao ? (
+                <button
+                  type="button"
+                  onClick={clearSemAvaliacao}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--surface-subtle)] px-3 py-1 t-meta text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                >
+                  Sem avaliação
+                  <X className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       }
     >

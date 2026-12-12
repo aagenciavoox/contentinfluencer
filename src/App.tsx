@@ -8,15 +8,17 @@ import { useAuth } from './context/AuthContext';
 import { supabaseConfigStatus } from './lib/supabase';
 
 function AppRouter() {
-  const { loading, backendReady } = useAuth();
+  const { user, loading, backendReady } = useAuth();
+  const isPublicShareRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/share/');
 
   useEffect(() => {
-    if (loading || !backendReady) return;
+    if (loading || !backendReady || !user) return;
     // Prefetch da rota inicial enquanto o bootstrap crítico roda.
     void import('./features/creation/pages/CreationHubPage');
-  }, [backendReady, loading]);
+  }, [backendReady, loading, user]);
 
-  if (loading) {
+  if (loading && !isPublicShareRoute) {
     return (
       <div className="h-screen w-full flex items-center justify-center bg-[var(--bg-primary)]">
         <Loader2 className="w-10 h-10 animate-spin text-[var(--text-primary)]" />

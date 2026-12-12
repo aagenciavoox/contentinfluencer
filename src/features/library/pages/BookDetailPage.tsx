@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useUnsavedChangesRegistration } from '../../../hooks/useUnsavedChangesRegistration';
+import { useNavigationBlocker } from '../../../lib/navigation/NavigationBlockerContext';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Dialog } from '../../../components/overlays/Dialog';
 import {
@@ -28,6 +29,7 @@ import { collectBibliotecaTags, mergeBibliotecaGeneros } from '../lib/libraryGen
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { CONFIRM, type ConfirmState } from '../../../lib/uiCopy';
 import { createIdeaContent, createScriptWithPublications, promoteContentToScript } from '../../contents/lib/creationContent';
+import { buildIdeaFromAnnotation } from '../lib/transformAnnotationToIdea';
 import { pilarEscolhidoDaBiblioteca } from '../lib/pilarDeItemDaBiblioteca';
 import { ScriptComposer } from '../../creation/components/ScriptComposer';
 import { buildIdeaFields, getIdeaNotes, getIdeaTitle, parseLegacyIdeaText } from '../../ideas/lib/ideaText';
@@ -283,25 +285,34 @@ export function BookDetailPage() {
   bibliotecaItemsRef.current = state.bibliotecaItems;
 
   const [obraAusente, setObraAusente] = useState(false);
+  const [erroCarregamentoObra, setErroCarregamentoObra] = useState(false);
+  const [tentativaObra, setTentativaObra] = useState(0);
   useEffect(() => {
     if (!id || !user || livro) return;
     let cancelled = false;
     setObraAusente(false);
+    setErroCarregamentoObra(false);
     // O livro acabou de vir do servidor: entra só no estado, sem gravar de volta nem avisar "Alterações salvas".
-    void fetchBibliotecaItemById(user.id, id).then(item => {
-      if (cancelled) return;
-      if (!item) {
-        setObraAusente(true);
-        return;
-      }
-      const atuais = bibliotecaItemsRef.current;
-      if (atuais.some(b => b.id === item.id)) return;
-      dispatch({ type: 'SET_DATA', payload: { bibliotecaItems: [item, ...atuais] } });
-    });
+    void fetchBibliotecaItemById(user.id, id)
+      .then(item => {
+        if (cancelled) return;
+        if (!item) {
+          setObraAusente(true);
+          return;
+        }
+        const atuais = bibliotecaItemsRef.current;
+        if (atuais.some(b => b.id === item.id)) return;
+        dispatch({ type: 'SET_DATA', payload: { bibliotecaItems: [item, ...atuais] } });
+      })
+      .catch(error => {
+        console.error('[BookDetailPage] fetchBibliotecaItemById failed:', error);
+        if (cancelled) return;
+        setErroCarregamentoObra(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [dispatch, id, livro, user]);
+  }, [dispatch, id, livro, tentativaObra, user]);
   const tab = tabDaUrl(searchParams.get('tab'));
   const setTab = (next: Tab) => {
     const params = new URLSearchParams(searchParams);
@@ -363,10 +374,14 @@ export function BookDetailPage() {
   // Ficha editada e ainda não salva segura a troca de versão do app.
   const infoSavedSnapshotRef = useRef(JSON.stringify(infoLocal));
   const salvarInfoRef = useRef<() => void | Promise<void>>(() => {});
+  const skipNavBlockRef = useRef(false);
+  const [leavingPage, setLeavingPage] = useState(false);
+  const infoDirty = Boolean(livro) && JSON.stringify(infoLocal) !== infoSavedSnapshotRef.current;
   useUnsavedChangesRegistration(
-    Boolean(livro) && JSON.stringify(infoLocal) !== infoSavedSnapshotRef.current,
+    infoDirty,
     () => salvarInfoRef.current(),
   );
+  const blocker = useNavigationBlocker(() => infoDirty && !skipNavBlockRef.current);
   // A ficha salva sozinha ~0,9s depois da ultima mudanca (antes so no botao Salvar)
   // e grava o que faltar ao sair da tela.
   const infoJson = JSON.stringify(infoLocal);
@@ -404,7 +419,19 @@ export function BookDetailPage() {
     return (
       <div className="flex min-h-full items-center justify-center px-4 py-16">
         <div className="stack-lg text-center">
-          {livro || !obraAusente ? (
+          {erroCarregamentoObra ? (
+            <>
+              <Text variant="bodyStrong">Não foi possível carregar a ficha</Text>
+              <div className="flex flex-wrap justify-center gap-2">
+                <AppButton variant="primary" onClick={() => setTentativaObra(n => n + 1)}>
+                  Tentar novamente
+                </AppButton>
+                <AppButton variant="secondary" onClick={() => returnTo(navigate, '/biblioteca')}>
+                  Voltar à biblioteca
+                </AppButton>
+              </div>
+            </>
+          ) : livro || !obraAusente ? (
             <Text variant="bodyStrong">Carregando a ficha…</Text>
           ) : (
             <>
@@ -519,20 +546,14 @@ export function BookDetailPage() {
   };
 
   const handleTransformarEmIdeia = (anotacao: BookAnnotation) => {
-    const parsed = parseLegacyIdeaText(anotacao.texto);
-    const fields = buildIdeaFields({
-      title: parsed.title || anotacao.texto.slice(0, 60),
-      notes: parsed.notes,
+    const result = buildIdeaFromAnnotation({
+      itemId: livro.id,
+      anotacao,
+      pilares: state.pilares,
     });
-    const ideia = createIdeaContent({
-      title: fields.title || 'Ideia sem título',
-      notes: fields.notes || null,
-      ...(pilarEscolhidoDaBiblioteca(state.pilares) ?? { pilarId: null }),
-      seriesId: null,
-      bibliotecaItemId: livro.id,
-    });
-    dispatch({ type: 'ADD_CONTENT', payload: ideia });
-    dispatch({ type: 'DISTILL_ANNOTATION', payload: { livroId: livro.id, annotationId: anotacao.id } });
+    if (!result) return;
+    dispatch({ type: 'ADD_CONTENT', payload: result.idea });
+    dispatch({ type: 'DISTILL_ANNOTATION', payload: result.distillPayload });
   };
 
   const handleTransformarEmConteudo = (anotacao: BookAnnotation) => {
@@ -1290,17 +1311,42 @@ export function BookDetailPage() {
   );
 
   const confirmModal = (
-    <ConfirmModal
-      open={!!confirm}
-      message={confirm?.message || ''}
-      confirmLabel={confirm?.confirmLabel}
-      cancelLabel={confirm?.cancelLabel}
-      onConfirm={() => {
-        confirm?.onConfirm();
-        setConfirm(null);
-      }}
-      onCancel={() => setConfirm(null)}
-    />
+    <>
+      <ConfirmModal
+        open={!!confirm}
+        message={confirm?.message || ''}
+        confirmLabel={confirm?.confirmLabel}
+        cancelLabel={confirm?.cancelLabel}
+        onConfirm={() => {
+          confirm?.onConfirm();
+          setConfirm(null);
+        }}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmModal
+        open={blocker.state === 'blocked'}
+        message="Você tem alterações não salvas."
+        confirmLabel={leavingPage ? 'Salvando…' : 'Salvar e sair'}
+        cancelLabel="Continuar editando"
+        altLabel="Sair sem salvar"
+        confirmDisabled={leavingPage}
+        onConfirm={async () => {
+          setLeavingPage(true);
+          try {
+            await salvarInfoRef.current();
+            skipNavBlockRef.current = true;
+            blocker.proceed?.();
+          } finally {
+            setLeavingPage(false);
+          }
+        }}
+        onCancel={() => blocker.reset?.()}
+        onAlt={() => {
+          skipNavBlockRef.current = true;
+          blocker.proceed?.();
+        }}
+      />
+    </>
   );
 
   const metaDeLeitura = metaNoDetalheDoLivro(state.agendaItems, livro, localDateKey(hoje));

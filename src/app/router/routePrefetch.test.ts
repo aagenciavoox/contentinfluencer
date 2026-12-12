@@ -9,5 +9,8 @@ assert.equal(loaderForPath('/clubes/abc'), routeLoaders.clube);
 assert.equal(loaderForPath('/clubes/abc?aba=pecas'), routeLoaders.clube);
 assert.equal(loaderForPath('/editorial?aba=guia-de-marca'), routeLoaders.editorial);
 assert.equal(loaderForPath('/configuracoes/guia-de-marca'), routeLoaders.editorial);
+assert.equal(loaderForPath('/configuracoes/regras'), routeLoaders.editorial);
+assert.equal(loaderForPath('/dashboard'), routeLoaders.creation);
+assert.equal(loaderForPath('/menu'), routeLoaders.menuMobile);
 
 console.log('routePrefetch.test.ts: ok');

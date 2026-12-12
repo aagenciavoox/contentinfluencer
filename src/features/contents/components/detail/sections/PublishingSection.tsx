@@ -4,7 +4,7 @@ import {AppButton} from '../../../../../components/ui/AppButton';
 import {setPublicacaoStatus} from '../../../../editorial/lib/markPublished';
 import {CONTENT_STATUS, DISPLAY_STATUS} from '../../../lib/contentPipeline';
 import type {PostingAlert} from '../../../lib/contentPipeline';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 import {useAppContext} from '../../../../../context/AppContext';
 import {cicloDaPublicacao, criarCicloDeRepost} from '../../../../editorial/lib/cicloPublicacao';
 import {retirarPrevisao} from '../../../../editorial/lib/dataVencida';
@@ -29,8 +29,11 @@ import {OverlayHeader} from '../../../../../components/overlays/OverlayHeader';
 import {Badge} from '../../../../../components/ui/Badge';
 import {MoreMenu} from '../../../../../components/ui/MoreMenu';
 import {PlatformIcon} from '../../../../../components/ui/PlatformIcon';
+import {PropertyDatePicker} from '../../../../../components/ui/PropertyDatePicker';
 import {Surface} from '../../../../../components/ui/Surface';
 import {Text} from '../../../../../components/ui/Text';
+import {TimeField} from '../../../../../components/ui/TimeField';
+import {diaNumerico, hora} from '../../../../../lib/dates';
 
 type PublishingDraft = Pick<
   Content,
@@ -49,20 +52,92 @@ interface PublishingSectionProps {
 
 type SaidaDaConta = {id: string; status: 'nao_publicada' | 'removida'; rotulo: string};
 
-const campoClass =
-  'w-full rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-3 t-body-strong text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--text-primary)]/30 focus-visible:shadow-[var(--focus-ring)] md:rounded-[var(--radius-card)]';
-
 const campoDiscretoClass =
   'h-8 pointer-coarse:h-11 rounded-[var(--radius-input)] border border-transparent bg-transparent px-2 t-meta text-[var(--text-secondary)] outline-none transition-colors hover:bg-[var(--bg-hover)] focus:border-[var(--border-color)] focus:bg-[var(--bg-elevated)] focus-visible:shadow-[var(--focus-ring)]';
 
-function updatePlatformDate(
+function normalizeTime(value: string | null | undefined): string {
+  if (!value) return '';
+  const match = /^(\d{2}:\d{2})/.exec(value.trim());
+  return match ? match[1] : '';
+}
+
+function extractLocalDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function extractLocalTime(iso: string | null | undefined): string {
+  if (!iso || /^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return hora(date);
+}
+
+function buildIsoFromLocal(dateStr: string, timeStr: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const match = /^(\d{2}):(\d{2})/.exec(timeStr.trim());
+  const hh = match ? Number(match[1]) : 12;
+  const mm = match ? Number(match[2]) : 0;
+  const date = new Date(y, m - 1, d, hh, mm, 0, 0);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+function formatShortDate(dateOnly: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) return '';
+  const [, m, d] = dateOnly.split('-');
+  return `${d}/${m}`;
+}
+
+function formatShortDateTime(dateOnly: string, timeStr: string): string {
+  const shortDate = formatShortDate(dateOnly);
+  if (!shortDate) return '';
+  const normalizedTime = normalizeTime(timeStr);
+  return normalizedTime ? `${shortDate} às ${normalizedTime}` : shortDate;
+}
+
+function formatFullTimestamp(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const dateLabel = diaNumerico(date);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return dateLabel;
+  return `${dateLabel} às ${hora(date)}`;
+}
+
+function updatePlatformSchedule(
   plataformas: ContentPlataforma[],
   publicationId: string,
-  publishDate: string | null
+  patch: {publishDate?: string | null; publishTime?: string | null},
+) {
+  return plataformas.map(plataforma => {
+    if (plataforma.id !== publicationId) return plataforma;
+    const nextDate = patch.publishDate !== undefined ? patch.publishDate : plataforma.publishDate;
+    const nextTime = patch.publishTime !== undefined ? patch.publishTime : plataforma.publishTime;
+    return {
+      ...plataforma,
+      publishDate: nextDate,
+      publishDateEnabled: Boolean(nextDate),
+      publishTime: nextTime,
+    };
+  });
+}
+
+function updatePlatformManualTimestamp(
+  plataformas: ContentPlataforma[],
+  publicationId: string,
+  realizadaManualEm: string | null,
 ) {
   return plataformas.map(plataforma =>
     plataforma.id === publicationId
-      ? {...plataforma, publishDate, publishDateEnabled: Boolean(publishDate)}
+      ? {...plataforma, realizadaManualEm}
       : plataforma
   );
 }
@@ -120,18 +195,30 @@ export function PublishingSection({
   contentId = '',
 }: PublishingSectionProps) {
   const {state} = useAppContext();
+  const idPrefix = useId();
   const editorial = state.editorial;
   const referencia = state.platforms.find(platform => platform.id === editorial.redeReferenciaId) ?? null;
   const [repostDate, setRepostDate] = useState('');
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [copiadoId, setCopiadoId] = useState<string | null>(null);
   const [saida, setSaida] = useState<SaidaDaConta | null>(null);
-  const dataPrincipalRef = useRef<HTMLInputElement>(null);
+  const [editingPostedAt, setEditingPostedAt] = useState(false);
+  const [expandedScheduleIds, setExpandedScheduleIds] = useState<Record<string, boolean>>({});
+  const [editingPostedAccountIds, setEditingPostedAccountIds] = useState<Record<string, boolean>>({});
+  const schedulePickerRef = useRef<HTMLDivElement>(null);
   const isPosted = draft.status === CONTENT_STATUS.POSTADO || Boolean(draft.postedAt);
   const selo = seloDaPublicacao(draft, draft.plataformas);
   const confirmacao = confirmarProgramado(draft, draft.plataformas);
   const jaProgramado = !confirmacao.pode && confirmacao.motivo === 'ja-programado';
   const publishDateOnly = draft.publishDate ? draft.publishDate.slice(0, 10) : '';
+  const horaPrincipal = normalizeTime(draft.publishTime);
+  const postedDateOnly = extractLocalDate(draft.postedAt);
+  const postedTimeOnly = extractLocalTime(draft.postedAt);
+  const postedLabel = formatFullTimestamp(draft.postedAt);
+  const plannedDiffersFromPosted = Boolean(publishDateOnly) && (
+    publishDateOnly !== postedDateOnly
+    || (Boolean(horaPrincipal) && horaPrincipal !== postedTimeOnly)
+  );
   // No dia ou depois dele, a saída mais provável é registrar o que já foi ao ar.
   const publicadaPrimeiro = Boolean(publishDateOnly) && publishDateOnly <= hojeLocal();
   const contasMarcadas = draft.plataformas.filter(emDestino);
@@ -236,7 +323,10 @@ export function PublishingSection({
                   <AppButton
                     variant="secondary"
                     size="sm"
-                    onClick={() => dataPrincipalRef.current?.focus()}
+                    onClick={() => {
+                      schedulePickerRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+                      schedulePickerRef.current?.querySelector('button')?.focus();
+                    }}
                   >
                     Reagendar
                   </AppButton>
@@ -261,50 +351,115 @@ export function PublishingSection({
 
       <Surface as="section" variant="outlined" padding="lg" className="stack-lg bg-[var(--bg-elevated)]">
         <div className="flex items-center gap-2 t-label text-[var(--text-tertiary)]">
-          <CalendarDays className="h-4 w-4" />
-          Quando e onde
+          {isPosted ? <CalendarCheck className="h-4 w-4" aria-hidden /> : <CalendarDays className="h-4 w-4" aria-hidden />}
+          {isPosted ? 'Publicado em' : 'Previsão de publicação'}
         </div>
 
-        <div className="stack-sm">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <Text variant="label" as="span" className="mb-2 block text-[var(--text-tertiary)]">
-                Data principal
+        {isPosted ? (
+          <div className="stack-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Text variant="itemTitle" as="p" className="text-[var(--text-primary)]">
+                {postedLabel || 'Data não registrada'}
               </Text>
-              <input
-                ref={dataPrincipalRef}
-                type="date"
-                value={publishDateOnly}
-                onChange={event => {
-                  const mudanca = mudarDataPrincipal(draft, event.target.value || null, contentId);
-                  if (mudanca) onChange(mudanca);
-                }}
-                className={campoClass}
-              />
-            </label>
-            <label className="block">
-              <Text variant="label" as="span" className="mb-2 block text-[var(--text-tertiary)]">
-                Hora
+              <AppButton
+                size="xs"
+                variant="ghost"
+                onClick={() => setEditingPostedAt(current => !current)}
+              >
+                {editingPostedAt ? 'Concluir' : 'Corrigir horário'}
+              </AppButton>
+            </div>
+
+            {plannedDiffersFromPosted ? (
+              <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+                Previsto inicialmente para {formatShortDateTime(publishDateOnly, horaPrincipal)}
               </Text>
-              <input
-                type="time"
-                value={draft.publishTime ?? ''}
-                onChange={event => onChange(mudarHoraPrincipal(draft, event.target.value || null, contentId))}
-                className={campoClass}
-              />
-            </label>
+            ) : null}
+
+            {editingPostedAt ? (
+              <Surface variant="info" padding="md" className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <Text variant="label" as="span" className="mb-2 block text-[var(--text-tertiary)]">
+                    Data da publicação
+                  </Text>
+                  <PropertyDatePicker
+                    variant="field"
+                    ariaLabel="Data da publicação"
+                    value={postedDateOnly || null}
+                    placeholder="Escolher data"
+                    onChange={val => {
+                      if (!val) return;
+                      const iso = buildIsoFromLocal(val, postedTimeOnly || '12:00');
+                      if (iso) onChange({postedAt: iso});
+                    }}
+                  />
+                </label>
+                <div className="block">
+                  <label
+                    htmlFor={`${idPrefix}-posted-time`}
+                    className="mb-2 block t-label text-[var(--text-tertiary)]"
+                  >
+                    Horário
+                  </label>
+                  <TimeField
+                    id={`${idPrefix}-posted-time`}
+                    ariaLabel="Horário da publicação"
+                    value={postedTimeOnly}
+                    onChange={val => {
+                      const baseDate = postedDateOnly || hojeLocal();
+                      const iso = buildIsoFromLocal(baseDate, val || '12:00');
+                      if (iso) onChange({postedAt: iso});
+                    }}
+                  />
+                </div>
+              </Surface>
+            ) : null}
           </div>
-          {publishDateOnly ? (
-            <PostingTimeSuggestions
-              date={publishDateOnly}
-              selectedTime={draft.publishTime ?? ''}
-              postingTimeEntries={state.postingTimeEntries}
-              platforms={state.platforms}
-              pilar={pilar}
-              onSelect={time => onChange(mudarHoraPrincipal(draft, time, contentId))}
-            />
-          ) : null}
-        </div>
+        ) : (
+          <div ref={schedulePickerRef} className="stack-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block">
+                <Text variant="label" as="span" className="mb-2 block text-[var(--text-tertiary)]">
+                  Data principal
+                </Text>
+                <PropertyDatePicker
+                  variant="field"
+                  ariaLabel="Data principal"
+                  value={publishDateOnly || null}
+                  placeholder="Escolher data"
+                  onChange={val => {
+                    const mudanca = mudarDataPrincipal(draft, val || null, contentId);
+                    if (mudanca) onChange(mudanca);
+                  }}
+                />
+              </label>
+              <div className="block">
+                <label
+                  htmlFor={`${idPrefix}-main-time`}
+                  className="mb-2 block t-label text-[var(--text-tertiary)]"
+                >
+                  Horário
+                </label>
+                <TimeField
+                  id={`${idPrefix}-main-time`}
+                  ariaLabel="Horário de publicação"
+                  value={horaPrincipal}
+                  onChange={val => onChange(mudarHoraPrincipal(draft, val || null, contentId))}
+                />
+              </div>
+            </div>
+            {publishDateOnly ? (
+              <PostingTimeSuggestions
+                date={publishDateOnly}
+                selectedTime={horaPrincipal}
+                postingTimeEntries={state.postingTimeEntries}
+                platforms={state.platforms}
+                pilar={pilar}
+                onSelect={time => onChange(mudarHoraPrincipal(draft, time, contentId))}
+              />
+            ) : null}
+          </div>
+        )}
 
         <div className="border-t border-[var(--border-color)] pt-4">
           <PlatformCopyEditor {...editorProps} secoes="contas" />
@@ -322,11 +477,27 @@ export function PublishingSection({
               const texto = (longo
                 ? (draft.youtubeDescricao ?? '')
                 : legendaComHashtags(draft.legendaBase ?? null, plataforma)).trim();
+              const situacao = normalizePublicacaoStatus(plataforma.status);
+              const isAccountPosted = situacao === 'publicada';
               const diaDaConta = plataforma.publishDate ? plataforma.publishDate.slice(0, 10) : '';
+              const horaDaConta = normalizeTime(plataforma.publishTime);
               const outroDia = Boolean(diaDaConta) && diaDaConta !== publishDateOnly;
+              const outraHora = Boolean(horaDaConta) && horaDaConta !== horaPrincipal;
+              const hasOverride = outroDia || outraHora;
+              const isScheduleExpanded = hasOverride || Boolean(expandedScheduleIds[plataforma.id]);
+              const publishedIso = plataforma.realizadaApiEm ?? plataforma.realizadaManualEm ?? draft.postedAt ?? null;
+              const pubDateOnly = extractLocalDate(publishedIso);
+              const pubTimeOnly = extractLocalTime(publishedIso);
+              const isEditingAccountPosted = Boolean(editingPostedAccountIds[plataforma.id]);
               const conta = contaDaRef(plataforma.platformId, state.platforms);
               const nomeCompleto = conta ? rotuloConta(conta) : plataforma.platformId;
-              const podeSair = !isPosted || plataforma.status !== 'publicada';
+              const podeSair = !isPosted || !isAccountPosted;
+              const accountTimeId = `${idPrefix}-acc-time-${plataforma.id}`;
+              const accountPostedTimeId = `${idPrefix}-acc-posted-time-${plataforma.id}`;
+              const accountLinkId = `${idPrefix}-acc-link-${plataforma.id}`;
+              const effectiveAccountDate = diaDaConta || publishDateOnly;
+              const effectiveAccountTime = horaDaConta || horaPrincipal;
+
               return (
                 <li
                   key={plataforma.id || plataforma.platformId}
@@ -388,30 +559,196 @@ export function PublishingSection({
                   >
                     {texto || (longo ? 'Sem descrição ainda.' : 'Sem legenda ainda.')}
                   </Text>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <label className="inline-flex items-center gap-1">
+
+                  {isAccountPosted ? (
+                    <div className="stack-xs pt-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
+                          {pubDateOnly
+                            ? `Publicado em ${formatShortDateTime(pubDateOnly, pubTimeOnly)}`
+                            : 'Publicado'}
+                        </Text>
+                        {diaDaConta && pubDateOnly && diaDaConta !== pubDateOnly ? (
+                          <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">
+                            Previsto: {formatShortDate(diaDaConta)}
+                          </Text>
+                        ) : null}
+                        {!plataforma.realizadaApiEm ? (
+                          <AppButton
+                            size="xs"
+                            variant="ghost"
+                            onClick={() =>
+                              setEditingPostedAccountIds(prev => ({
+                                ...prev,
+                                [plataforma.id]: !prev[plataforma.id],
+                              }))
+                            }
+                          >
+                            {isEditingAccountPosted ? 'Concluir' : 'Corrigir'}
+                          </AppButton>
+                        ) : null}
+                      </div>
+                      {!plataforma.realizadaApiEm && isEditingAccountPosted ? (
+                        <Surface variant="info" padding="sm" className="grid gap-3 sm:grid-cols-2">
+                          <label className="block">
+                            <Text variant="label" as="span" className="mb-1 block text-[var(--text-tertiary)]">
+                              Data da publicação
+                            </Text>
+                            <PropertyDatePicker
+                              variant="field"
+                              ariaLabel={`Data da publicação em ${nomeCompleto}`}
+                              value={pubDateOnly || null}
+                              placeholder="Escolher data"
+                              onChange={val => {
+                                if (!val) return;
+                                const iso = buildIsoFromLocal(val, pubTimeOnly || '12:00');
+                                if (!iso) return;
+                                onChange({
+                                  plataformas: updatePlatformManualTimestamp(draft.plataformas, plataforma.id, iso),
+                                });
+                              }}
+                            />
+                          </label>
+                          <div className="block">
+                            <label
+                              htmlFor={accountPostedTimeId}
+                              className="mb-1 block t-label text-[var(--text-tertiary)]"
+                            >
+                              Horário
+                            </label>
+                            <TimeField
+                              id={accountPostedTimeId}
+                              ariaLabel={`Horário da publicação em ${nomeCompleto}`}
+                              value={pubTimeOnly}
+                              onChange={val => {
+                                const baseDate = pubDateOnly || hojeLocal();
+                                const iso = buildIsoFromLocal(baseDate, val || '12:00');
+                                if (!iso) return;
+                                onChange({
+                                  plataformas: updatePlatformManualTimestamp(draft.plataformas, plataforma.id, iso),
+                                });
+                              }}
+                            />
+                          </div>
+                        </Surface>
+                      ) : null}
+                    </div>
+                  ) : !isScheduleExpanded ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">
-                        {outroDia ? 'Data própria' : 'Data'}
+                        {publishDateOnly
+                          ? `Segue a previsão · ${formatShortDateTime(publishDateOnly, horaPrincipal)}`
+                          : horaPrincipal
+                            ? `Segue a previsão · ${horaPrincipal}`
+                            : 'Segue a previsão'}
                       </Text>
-                      <input
-                        type="date"
-                        aria-label={`Data em ${nomeCompleto}`}
-                        value={diaDaConta}
-                        onChange={event =>
-                          onChange({
-                            plataformas: updatePlatformDate(
-                              draft.plataformas,
-                              plataforma.id,
-                              event.target.value ? `${event.target.value}T12:00:00.000Z` : null
-                            ),
-                          })
+                      <AppButton
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          setExpandedScheduleIds(prev => ({
+                            ...prev,
+                            [plataforma.id]: true,
+                          }))
                         }
-                        className={campoDiscretoClass}
-                      />
-                    </label>
-                    <label className="inline-flex min-w-[12rem] flex-1 items-center gap-1">
-                      <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">Link</Text>
+                      >
+                        Horário próprio
+                      </AppButton>
+                    </div>
+                  ) : (
+                    <Surface variant="info" padding="sm" className="stack-xs mt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">
+                          Horário próprio nesta conta
+                        </Text>
+                        <AppButton
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => {
+                            onChange({
+                              plataformas: updatePlatformSchedule(draft.plataformas, plataforma.id, {
+                                publishDate: draft.publishDate ?? null,
+                                publishTime: draft.publishTime ?? null,
+                              }),
+                            });
+                            setExpandedScheduleIds(prev => ({
+                              ...prev,
+                              [plataforma.id]: false,
+                            }));
+                          }}
+                        >
+                          Seguir previsão
+                        </AppButton>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block">
+                          <Text variant="label" as="span" className="mb-1 block text-[var(--text-tertiary)]">
+                            Data
+                          </Text>
+                          <PropertyDatePicker
+                            variant="field"
+                            ariaLabel={`Data em ${nomeCompleto}`}
+                            value={effectiveAccountDate || null}
+                            placeholder="Escolher data"
+                            onChange={val =>
+                              onChange({
+                                plataformas: updatePlatformSchedule(draft.plataformas, plataforma.id, {
+                                  publishDate: val ? `${val}T12:00:00.000Z` : null,
+                                }),
+                              })
+                            }
+                          />
+                        </label>
+                        <div className="block">
+                          <label
+                            htmlFor={accountTimeId}
+                            className="mb-1 block t-label text-[var(--text-tertiary)]"
+                          >
+                            Horário
+                          </label>
+                          <TimeField
+                            id={accountTimeId}
+                            ariaLabel={`Horário em ${nomeCompleto}`}
+                            value={effectiveAccountTime}
+                            onChange={val =>
+                              onChange({
+                                plataformas: updatePlatformSchedule(draft.plataformas, plataforma.id, {
+                                  publishDate: plataforma.publishDate ?? draft.publishDate ?? null,
+                                  publishTime: val || null,
+                                }),
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                      {effectiveAccountDate ? (
+                        <PostingTimeSuggestions
+                          date={effectiveAccountDate}
+                          selectedTime={effectiveAccountTime}
+                          postingTimeEntries={state.postingTimeEntries}
+                          platformId={plataforma.platformId}
+                          platforms={state.platforms}
+                          pilar={pilar}
+                          onSelect={time =>
+                            onChange({
+                              plataformas: updatePlatformSchedule(draft.plataformas, plataforma.id, {
+                                publishDate: plataforma.publishDate ?? draft.publishDate ?? null,
+                                publishTime: time,
+                              }),
+                            })
+                          }
+                        />
+                      ) : null}
+                    </Surface>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <div className="inline-flex min-w-[12rem] flex-1 items-center gap-1">
+                      <label htmlFor={accountLinkId} className="t-meta text-[var(--text-tertiary)]">
+                        Link
+                      </label>
                       <input
+                        id={accountLinkId}
                         type="url"
                         aria-label={`Link em ${nomeCompleto}`}
                         value={plataforma.postUrl ?? ''}
@@ -423,7 +760,7 @@ export function PublishingSection({
                         }
                         className={`${campoDiscretoClass} min-w-0 flex-1`}
                       />
-                    </label>
+                    </div>
                     {plataforma.postCodigo ? (
                       <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">Código {plataforma.postCodigo}</Text>
                     ) : null}
@@ -444,22 +781,23 @@ export function PublishingSection({
       ) : null}
 
       {isPosted ? (
-        <section className="rounded-[var(--radius-card-mobile)] border border-[var(--border-color)] bg-[var(--bg-secondary)] p-6 md:rounded-[var(--radius-card)] md:p-6">
+        <Surface as="section" variant="info" padding="lg" className="stack-xs">
           <Text variant="itemTitle" as="p" className="text-[var(--text-primary)]">Repostar</Text>
-          <Text variant="secondary" as="p" className="mt-1 text-[var(--text-secondary)]">
+          <Text variant="secondary" as="p" className="text-[var(--text-secondary)]">
             Abre um ciclo novo no mesmo roteiro, sem desfazer a publicação anterior nem as métricas.
             {referencia
               ? ` Entra na grade pela conta de referência (${rotuloConta(referencia)}).`
               : ' Escolha a conta de referência no Editorial para o ciclo entrar na grade.'}
           </Text>
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
             <label className="block sm:min-w-[220px]">
               <Text variant="label" as="span" className="mb-2 block text-[var(--text-tertiary)]">Data do repost</Text>
-              <input
-                type="date"
-                value={repostDate}
-                onChange={event => setRepostDate(event.target.value)}
-                className="min-h-11 w-full rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 t-body text-[var(--text-primary)]"
+              <PropertyDatePicker
+                variant="field"
+                ariaLabel="Data do repost"
+                value={repostDate || null}
+                placeholder="Escolher data"
+                onChange={val => setRepostDate(val ?? '')}
               />
             </label>
             <AppButton
@@ -490,7 +828,7 @@ export function PublishingSection({
               Repostar
             </AppButton>
           </div>
-        </section>
+        </Surface>
       ) : null}
 
       {!isPosted ? (

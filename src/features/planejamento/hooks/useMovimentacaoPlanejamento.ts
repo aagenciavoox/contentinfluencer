@@ -91,7 +91,7 @@ export function useMovimentacaoPlanejamento(args: {
     if (ids.length === 0 || ids.some(id => !presentes.has(id))) return false;
     const proximos = encaixarPostIts(dia, ids, alvoId, antes);
     const mudados = proximos.filter(item => dia.find(atual => atual.id === item.id)?.ordem !== item.ordem);
-    if (mudados.length > 0) void dispatch({type: 'UPDATE_POST_ITS', payload: mudados});
+    if (mudados.length > 0) void dispatch({type: 'UPDATE_POST_ITS', payload: mudados}).catch(() => undefined);
     return true;
   };
 

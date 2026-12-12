@@ -54,6 +54,12 @@ interface ContentDetailHeaderProps {
   variant?: 'default' | 'document';
   /** Escolha do modo de escrita no topo do menu ⋯. */
   writingModes?: WritingModeMenu;
+  /** Substitui o botão principal padrão no cabeçalho (mantendo o menu ⋯ à direita). */
+  customActions?: ReactNode;
+  /** Metadado personalizado abaixo do título (ex.: Série · Pilar). */
+  metaOverride?: string;
+  /** Linha de selos abaixo do título (ex.: status + pilar + série, como em Biblioteca/Séries). */
+  headerBadges?: ReactNode;
 }
 
 export type WritingModeMenu = {
@@ -133,6 +139,9 @@ export function ContentDetailHeader({
   contentKind = 'script',
   variant = 'default',
   writingModes,
+  customActions,
+  metaOverride,
+  headerBadges,
 }: ContentDetailHeaderProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -386,7 +395,14 @@ export function ContentDetailHeader({
           <div className="min-w-0 flex-1">{titleBlock}</div>
           {saveIndicator ? <div className="shrink-0">{saveIndicator}</div> : null}
         </div>
-        <ContentTemaChips temaIds={content.temaIds} max={6} />
+        {headerBadges ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {headerBadges}
+            <ContentTemaChips temaIds={content.temaIds} max={6} />
+          </div>
+        ) : (
+          <ContentTemaChips temaIds={content.temaIds} max={6} />
+        )}
       </div>
     ) : (
       <div className="min-w-0 stack-sm">
@@ -430,11 +446,11 @@ export function ContentDetailHeader({
     );
   }
 
-  const meta = [
+  const meta = metaOverride ?? ([
     authorName,
     pilar?.nome,
     blockName ? (blockOrder ? `${blockName} (ordem ${blockOrder})` : blockName) : null,
-  ].filter(Boolean).join(' · ') || undefined;
+  ].filter(Boolean).join(' · ') || undefined);
 
   return (
     <DesktopPageHeader
@@ -447,13 +463,15 @@ export function ContentDetailHeader({
       rowAlign={contentKind === 'script' ? 'center' : 'start'}
       actions={(
         <>
-          {hasPrimaryAction ? (
-            <ContentPrimaryActionButton
-              primaryAction={primaryAction}
-              onPrimaryAction={onPrimaryAction}
-              busy={workflowBusy}
-            />
-          ) : null}
+          {customActions !== undefined ? customActions : (
+            hasPrimaryAction ? (
+              <ContentPrimaryActionButton
+                primaryAction={primaryAction}
+                onPrimaryAction={onPrimaryAction}
+                busy={workflowBusy}
+              />
+            ) : null
+          )}
           {overflowMenu}
         </>
       )}

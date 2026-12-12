@@ -8,7 +8,7 @@ export function CountBadge({ count, tone = 'neutral', className }: { count: numb
       className={cn(
         'inline-flex rounded-[var(--radius-sm)] px-1.5 py-0.5 leading-none tabular-nums',
         tone === 'onPrimary'
-          ? 'bg-[color-mix(in_srgb,var(--bg-primary)_22%,transparent)] text-[var(--bg-primary)]'
+          ? 'bg-[color-mix(in_srgb,var(--brand-on-accent)_22%,transparent)] text-[var(--brand-on-accent)]'
           : 'bg-[var(--bg-secondary)] text-[var(--text-tertiary)]',
         className,
       )}

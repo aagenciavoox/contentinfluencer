@@ -67,7 +67,7 @@ export function SerieCreateModal({
       ...serie,
       userId: serie.userId || user?.id || '',
     };
-    void dispatch({ type: 'ADD_SERIE', payload });
+    void dispatch({ type: 'ADD_SERIE', payload }).catch(() => undefined);
     onCreated?.(payload);
     setChrome(null);
     onClose();

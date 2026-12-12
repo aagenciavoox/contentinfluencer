@@ -184,7 +184,7 @@ export function useSeriesLista(onAbrirModalCriacao?: (target: SerieCreateModalTa
     preferencias,
     status,
     pronto,
-    tentarDeNovo: () => void ensureDataDomains(DOMINIOS_DA_LISTA, { force: true }),
+    tentarDeNovo: () => void ensureDataDomains(DOMINIOS_DA_LISTA, { force: true }).catch(() => undefined),
     total: state.series.length,
   };
 }

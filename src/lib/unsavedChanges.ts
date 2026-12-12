@@ -8,8 +8,27 @@ type Entry = { flush?: FlushUnsaved };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
+let beforeUnloadAttached = false;
+
+function handleBeforeUnload(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function syncBeforeUnload(): void {
+  if (typeof window === 'undefined') return;
+  const shouldAttach = entries.size > 0;
+  if (shouldAttach === beforeUnloadAttached) return;
+  beforeUnloadAttached = shouldAttach;
+  if (shouldAttach) {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+  } else {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+  }
+}
 
 function emit(): void {
+  syncBeforeUnload();
   listeners.forEach(listener => listener());
 }
 
@@ -54,4 +73,5 @@ export async function flushUnsavedChanges(): Promise<void> {
 export function resetUnsavedChangesForTests(): void {
   entries.clear();
   listeners.clear();
+  syncBeforeUnload();
 }

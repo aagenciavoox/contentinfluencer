@@ -1,7 +1,7 @@
 import {INICIO_DA_SEMANA} from '../../../lib/semana.ts';
 import type {DragEvent} from 'react';
-import {addMonths} from 'date-fns';
-import {AgendaItem, Content, Platform, Projeto} from '../../../lib/databaseTypes';
+import {addMonths, format} from 'date-fns';
+import {AgendaItem, type BibliotecaItem, Content, Platform, Projeto} from '../../../lib/databaseTypes';
 import {
   calendarEntryPillStyle,
   CalendarEventPill,
@@ -9,6 +9,7 @@ import {
 } from '../../../components/calendar';
 import {cn} from '../../../lib/utils';
 import {getDisplayStatus} from '../../contents/lib/contentPipeline';
+import {normalizarProgressoLivro} from '../../library/lib/readingGoal';
 import {
   ALL_PLATFORMS,
   ALL_STATUSES,
@@ -17,10 +18,19 @@ import {
 import {buildPublishCalendarItems, isScheduledItem, publishItemStatus, todayKey, type PublishCalendarConta} from '../lib/publishCalendarItems';
 import {PublishCalendarCard, estadoDoCard} from './PublishCalendarCard';
 import type {GradeSerie} from '../../editorial/lib/gradeEntries';
-import {diasCobertos, papelNoIntervalo} from '../../projects/lib/agendaEventos';
+import {diaChave, diasCobertos, isPeriodoLeitura, papelNoIntervalo} from '../../projects/lib/agendaEventos';
 import {calendarEntryIcon} from './CalendarNetworkIcons';
 import {rotuloDaRef} from '../../contas/lib/contas';
 import {estaEditado, pendenciasDoRoteiro, rotuloDaEtapaNaTela, rotuloDasPendencias} from '../../contents/lib/esteiraDisplay';
+import {
+  buildSpanSegments,
+  type MultiDaySpanItem,
+} from '../lib/calendarMultiDay';
+import {
+  CALENDAR_DRAG_EVENT_MIME,
+  CalendarSpanningBar,
+  encodeCalendarDragPayload,
+} from './CalendarSpanningBar';
 
 const WEEK_STARTS_ON = INICIO_DA_SEMANA;
 
@@ -29,6 +39,7 @@ type MonthlyCalendarViewProps = {
   platforms: Platform[];
   agendaItems: AgendaItem[];
   projetos: Projeto[];
+  bibliotecaItems?: BibliotecaItem[];
   activeLayers: string[];
   searchTerm: string;
   sortValue: string;
@@ -71,8 +82,38 @@ export type CalendarEntry = {
   agendaId?: string;
   projetoId?: string;
   agendaTipo?: string;
+  bibliotecaItemId?: string | null;
+  dateStart?: string;
+  dateEnd?: string;
+  completed?: boolean;
+  progressPercent?: number | null;
   span?: 'single' | 'start' | 'middle' | 'end';
 };
+
+export function extractMultiDaySpans(entriesByDate: Map<string, CalendarEntry[]>): MultiDaySpanItem[] {
+  const seen = new Map<string, MultiDaySpanItem>();
+  entriesByDate.forEach(entries => {
+    entries.forEach(entry => {
+      if (!entry.agendaId || !entry.dateStart || !entry.dateEnd || entry.dateEnd <= entry.dateStart) return;
+      if (seen.has(entry.agendaId)) return;
+      seen.set(entry.agendaId, {
+        id: entry.agendaId,
+        agendaId: entry.agendaId,
+        label: entry.label,
+        dateStart: entry.dateStart,
+        dateEnd: entry.dateEnd,
+        agendaTipo: entry.agendaTipo,
+        secondary: entry.secondary,
+        color: entry.color,
+        projetoId: entry.projetoId,
+        bibliotecaItemId: entry.bibliotecaItemId,
+        completed: entry.completed,
+        progressPercent: entry.progressPercent,
+      });
+    });
+  });
+  return Array.from(seen.values());
+}
 
 export function buildCalendarEntries(
   contents: Content[],
@@ -82,7 +123,13 @@ export function buildCalendarEntries(
   activeLayers: string[],
   searchTerm: string,
   sortValue: string,
-  filters?: {platformFilter?: string; statusFilter?: string; series?: GradeSerie[]; redeReferenciaId?: string | null},
+  filters?: {
+    platformFilter?: string;
+    statusFilter?: string;
+    series?: GradeSerie[];
+    redeReferenciaId?: string | null;
+    bibliotecaItems?: BibliotecaItem[];
+  },
 ) {
   const map = new Map<string, CalendarEntry[]>();
   const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -169,22 +216,54 @@ export function buildCalendarEntries(
     });
   }
 
-  if (activeLayers.includes('agenda') && !contentFilterActive) {
+  const showAgenda = activeLayers.includes('agenda');
+  const showReadings = activeLayers.includes('readings');
+  const bibliotecaById = new Map(
+    (filters?.bibliotecaItems ?? [])
+      .filter(b => !b.deletedAt)
+      .map(b => [b.id, b]),
+  );
+
+  if ((showAgenda || showReadings) && !contentFilterActive) {
     agendaItems.forEach(item => {
+      const periodo = isPeriodoLeitura(item.tipo);
+      if (periodo && !showReadings) return;
+      if (!periodo && !showAgenda) return;
+
       const linkedProjeto = item.projetoId ? projetos.find(p => p.id === item.projetoId) : null;
+      const projetoLivro = linkedProjeto && item.projetoLivroId
+        ? linkedProjeto.livros.find(l => l.id === item.projetoLivroId) ?? null
+        : null;
+      const bibId = item.bibliotecaItemId || projetoLivro?.bibliotecaItemId || null;
+      const livro = bibId ? bibliotecaById.get(bibId) ?? null : null;
+      const progressPercent = livro
+        ? normalizarProgressoLivro({
+            status: livro.status,
+            paginasLidas: livro.paginasLidas,
+            totalPaginas: livro.totalPaginas ?? item.planoLeitura?.totalPaginas ?? null,
+            percentualLido: livro.percentualLido,
+          }).percentual
+        : null;
+
       const dias = diasCobertos(item);
-      const fim = item.dateEnd || item.date;
+      const inicio = diaChave(item.date);
+      const fim = diaChave(item.dateEnd) || inicio;
       dias.forEach(dia => {
-        const papel = papelNoIntervalo(dia, item.date, fim);
+        const papel = papelNoIntervalo(dia, inicio, fim);
         push(dia, {
           id: dias.length > 1 ? `${item.id}:${dia}` : item.id,
           type: 'agenda',
           label: linkedProjeto ? `${item.title} · ${linkedProjeto.nome}` : item.title,
           date: '',
+          dateStart: inicio,
+          dateEnd: fim,
           time: papel === 'start' || papel === 'single' ? item.time : null,
           agendaId: item.id,
-          projetoId: item.projetoId,
+          projetoId: item.projetoId ?? undefined,
           agendaTipo: item.tipo,
+          bibliotecaItemId: bibId,
+          completed: Boolean(item.completedAt),
+          progressPercent,
           span: papel,
           secondary: linkedProjeto?.nome || item.tipo,
           color: linkedProjeto?.color,
@@ -264,6 +343,7 @@ export function MonthlyCalendarView({
   platforms,
   agendaItems,
   projetos,
+  bibliotecaItems,
   activeLayers,
   searchTerm,
   sortValue,
@@ -293,8 +373,26 @@ export function MonthlyCalendarView({
     activeLayers,
     searchTerm,
     sortValue,
-    {platformFilter, statusFilter, series, redeReferenciaId},
+    {platformFilter, statusFilter, series, redeReferenciaId, bibliotecaItems},
   );
+  const multiDaySpans = extractMultiDaySpans(entriesByDate);
+
+  const isMultiDay = (entry: CalendarEntry) =>
+    Boolean(entry.agendaId && entry.dateStart && entry.dateEnd && entry.dateEnd > entry.dateStart);
+
+  const startDrag = (entry: CalendarEntry, dateKey: string, event: DragEvent) => {
+    if (entry.type === 'project') return;
+    const payload = entry.agendaId
+      ? {kind: 'agenda' as const, id: entry.agendaId, sourceDate: dateKey}
+      : entry.type === 'recording' && entry.contentId
+        ? {kind: 'recording' as const, id: entry.contentId, sourceDate: dateKey}
+        : entry.type === 'publish' && entry.contentId
+          ? {kind: 'publish' as const, id: entry.contentId, sourceDate: dateKey, plataformaId: entry.plataformaId}
+          : null;
+    if (!payload) return;
+    event.dataTransfer.setData(CALENDAR_DRAG_EVENT_MIME, encodeCalendarDragPayload(payload));
+    event.dataTransfer.effectAllowed = 'move';
+  };
 
   return (
     <div className="stack-lg">
@@ -321,8 +419,64 @@ export function MonthlyCalendarView({
               onEmptyDayClick(dayProps.day);
             }
           }}
+          renderWeekSpans={weekDays => {
+            const layout = buildSpanSegments(weekDays, multiDaySpans);
+            if (layout.maxLanes === 0) return null;
+            return (
+              <div className="stack-xs">
+                {layout.lanes.map((laneSegments, laneIndex) => (
+                  <div key={`lane-${laneIndex}`} className="grid grid-cols-7">
+                    {laneSegments.map(segment => (
+                      <CalendarSpanningBar
+                        key={`${segment.item.id}-${laneIndex}`}
+                        segment={segment}
+                        draggable
+                        onDragStart={event => {
+                          const startDayKey = format(weekDays[segment.startCol], 'yyyy-MM-dd');
+                          event.dataTransfer.setData(
+                            CALENDAR_DRAG_EVENT_MIME,
+                            encodeCalendarDragPayload({
+                              kind: 'agenda',
+                              id: segment.item.agendaId,
+                              sourceDate: startDayKey,
+                            }),
+                          );
+                          event.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onSelect={seg => {
+                          const anchorDay = weekDays[seg.startCol];
+                          const dateKey = format(anchorDay, 'yyyy-MM-dd');
+                          const match = (entriesByDate.get(dateKey) || []).find(e => e.agendaId === seg.item.agendaId);
+                          onSelectDate?.(anchorDay);
+                          if (match) {
+                            onSelectEntry?.(match);
+                          } else {
+                            onSelectEntry?.({
+                              id: seg.item.id,
+                              type: 'agenda',
+                              label: seg.item.label,
+                              date: dateKey,
+                              dateStart: seg.item.dateStart,
+                              dateEnd: seg.item.dateEnd,
+                              agendaId: seg.item.agendaId,
+                              agendaTipo: seg.item.agendaTipo,
+                              projetoId: seg.item.projetoId ?? undefined,
+                              completed: seg.item.completed,
+                              secondary: seg.item.secondary,
+                              color: seg.item.color,
+                            });
+                          }
+                        }}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            );
+          }}
           renderDayContent={dayProps => {
-            const entries = entriesByDate.get(dayProps.dateKey) || [];
+            // Eventos multi-dia já ficam na faixa contínua da semana; aqui só entram os pontuais.
+            const entries = (entriesByDate.get(dayProps.dateKey) || []).filter(entry => !isMultiDay(entry));
             const visible = entries.slice(0, MAX_VISIBLE);
             const overflow = entries.length - MAX_VISIBLE;
 
@@ -335,18 +489,24 @@ export function MonthlyCalendarView({
                   };
                   if (entry.type === 'publish') {
                     return (
-                      <PublishCalendarCard
+                      <div
                         key={entry.id}
-                        label={entry.label}
-                        time={entry.time}
-                        secondary={entry.secondary}
-                        contas={entry.contas}
-                        variant="compact"
-                        estado={estadoDoCard(entry)}
-                        onOpen={aberto}
-                      />
+                        draggable
+                        onDragStart={event => startDrag(entry, dayProps.dateKey, event)}
+                      >
+                        <PublishCalendarCard
+                          label={entry.label}
+                          time={entry.time}
+                          secondary={entry.secondary}
+                          contas={entry.contas}
+                          variant="compact"
+                          estado={estadoDoCard(entry)}
+                          onOpen={aberto}
+                        />
+                      </div>
                     );
                   }
+                  const canDrag = entry.type === 'recording' || Boolean(entry.agendaId);
                   return (
                     <CalendarEventPill
                       key={entry.id}
@@ -354,17 +514,11 @@ export function MonthlyCalendarView({
                       time={entry.time}
                       secondary={entry.secondary}
                       variant="compact"
+                      completed={entry.completed}
                       icon={calendarEntryIcon(entry)}
                       style={calendarEntryPillStyle(entry)}
-                      className={
-                        entry.span === 'start'
-                          ? 'rounded-r-none'
-                          : entry.span === 'end'
-                            ? 'rounded-l-none'
-                            : entry.span === 'middle'
-                              ? 'rounded-none'
-                              : undefined
-                      }
+                      draggable={canDrag}
+                      onDragStart={canDrag ? event => startDrag(entry, dayProps.dateKey, event) : undefined}
                       onClick={event => {
                         event.stopPropagation();
                         aberto();

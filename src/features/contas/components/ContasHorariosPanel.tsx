@@ -239,7 +239,7 @@ export function ContasHorariosPanel({
     setConfirm({
       ...CONFIRM.excluirPlataforma,
       onConfirm: () => {
-        void dispatch({ type: 'DELETE_PLATFORM', payload: platform.id });
+        void dispatch({ type: 'DELETE_PLATFORM', payload: platform.id }).catch(() => undefined);
       },
     });
   };

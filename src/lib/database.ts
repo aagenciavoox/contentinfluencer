@@ -262,11 +262,28 @@ export async function fetchDataDomains(
 
   if (requested.has('production')) {
     tasks.push((async () => {
-      const [pilaresResult, seriesResult, cenariosResult, looksResult] = await Promise.all([
+      const [
+        pilaresResult,
+        seriesResult,
+        cenariosResult,
+        looksResult,
+        temasResult,
+        temporadasResult,
+        clubesResult,
+        vinculosResult,
+        pastasResult,
+        seriesDoClubeResult,
+      ] = await Promise.all([
         supabase.from('pilares').select('*, pilar_plataformas(*)').eq('user_id', uid).is('deleted_at', null),
         lerSeriesComAcompanhamento(client, uid),
         supabase.from('cenarios').select('*').eq('user_id', uid).is('deleted_at', null),
         supabase.from('looks').select('*').eq('user_id', uid).is('deleted_at', null).order('numero'),
+        supabase.from('temas').select('id, user_id, nome, created_at').eq('user_id', uid).order('nome'),
+        lerTemporadas(uid),
+        supabase.from('clubes').select('*').eq('user_id', uid).order('nome'),
+        supabase.from('clube_conteudos').select('*').eq('user_id', uid).order('ordem'),
+        supabase.from('clube_pastas').select('*').eq('user_id', uid).order('ordem'),
+        supabase.from('clube_series').select('*').eq('user_id', uid).order('ordem'),
       ]);
       const pilaresRows = assertQuerySuccess('pilares fetch', pilaresResult) || [];
       const seriesRows = assertQuerySuccess('series fetch', seriesResult) || [];
@@ -288,18 +305,12 @@ export async function fetchDataDomains(
       payload.cenarios = (assertQuerySuccess('cenarios fetch', cenariosResult) || []).map(mp.cenario);
       payload.looks = (assertQuerySuccess('looks fetch', looksResult) || []).map(mp.look);
 
-      const temasResult = await supabase
-        .from('temas')
-        .select('id, user_id, nome, created_at')
-        .eq('user_id', uid)
-        .order('nome');
       if (temasResult.error && isMissingTemasTable(temasResult.error)) {
         payload.temas = [];
       } else {
         payload.temas = (assertQuerySuccess('temas fetch', temasResult) || []).map(mp.tema);
       }
 
-      const temporadasResult = await lerTemporadas(uid);
       const temporadasErro = temporadasResult.error?.message ?? '';
       if (temporadasErro && /temporadas/i.test(temporadasErro) && /does not exist|Could not find the table/i.test(temporadasErro)) {
         payload.temporadas = [];
@@ -307,28 +318,30 @@ export async function fetchDataDomains(
         payload.temporadas = (assertQuerySuccess('temporadas fetch', temporadasResult) || []).map(mp.temporada);
       }
 
-      const clubesResult = await supabase.from('clubes').select('*').eq('user_id', uid).order('nome');
       payload.clubes = linhasDeTabelaNova('clubes fetch', clubesResult).map(mp.clube);
-      const vinculosResult = await supabase.from('clube_conteudos').select('*').eq('user_id', uid).order('ordem');
       payload.clubeConteudos = linhasDeTabelaNova('clube_conteudos fetch', vinculosResult).map(mp.clubeConteudo);
-      const pastasResult = await supabase.from('clube_pastas').select('*').eq('user_id', uid).order('ordem');
       payload.clubePastas = linhasDeTabelaNova('clube_pastas fetch', pastasResult).map(mp.clubePasta);
-      const seriesDoClubeResult = await supabase.from('clube_series').select('*').eq('user_id', uid).order('ordem');
       payload.clubeSeries = linhasDeTabelaNova('clube_series fetch', seriesDoClubeResult).map(mp.clubeSerie);
     })());
   }
 
   if (requested.has('library') || requested.has('library-generos')) {
     tasks.push((async () => {
-      const generosResult = await supabase.from('biblioteca_generos').select('*').eq('user_id', uid).order('nome');
+      const generosPromise = supabase.from('biblioteca_generos').select('*').eq('user_id', uid).order('nome');
+      if (!requested.has('library')) {
+        const generosResult = await generosPromise;
+        payload.bibliotecaGeneros = (assertQuerySuccess('biblioteca_generos fetch', generosResult) || []).map(mp.genero);
+        return;
+      }
+
+      const [generosResult, bibliotecaResult] = await Promise.all([
+        generosPromise,
+        supabase.from('biblioteca_items')
+          .select('*, item_generos(genero_id, biblioteca_generos(nome)), anotacoes(*)')
+          .eq('user_id', uid).is('deleted_at', null)
+          .order('created_at', { ascending: false }),
+      ]);
       payload.bibliotecaGeneros = (assertQuerySuccess('biblioteca_generos fetch', generosResult) || []).map(mp.genero);
-
-      if (!requested.has('library')) return;
-
-      const bibliotecaResult = await supabase.from('biblioteca_items')
-        .select('*, item_generos(genero_id, biblioteca_generos(nome)), anotacoes(*)')
-        .eq('user_id', uid).is('deleted_at', null)
-        .order('created_at', { ascending: false });
       const items = (assertQuerySuccess('biblioteca_items fetch', bibliotecaResult) || []).map(mp.bibliotecaItem);
       payload.bibliotecaItems = await anexarProgressoEventos(uid, items);
     })());

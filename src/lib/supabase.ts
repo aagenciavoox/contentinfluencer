@@ -20,6 +20,8 @@ export const isSupabaseConfigured =
 //  - 503/504/PGRST003 em leitura: até 2 novas tentativas com espera crescente e aleatória.
 const MAX_IN_FLIGHT = 4;
 const MAX_READ_RETRIES = 2;
+const READ_TIMEOUT_MS = 15_000;
+const WRITE_TIMEOUT_MS = 25_000;
 let inFlight = 0;
 const waiting: Array<() => void> = [];
 const sharedReads = new Map<string, Promise<Response>>();
@@ -66,19 +68,65 @@ async function isPoolExhausted(response: Response) {
   }
 }
 
+function createTimeoutFetchSignal(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number,
+): { signal: AbortSignal; cleanup: () => void; didTimeout: () => boolean } {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onCallerAbort = () => {
+    controller.abort(callerSignal?.reason);
+  };
+
+  if (callerSignal?.aborted) {
+    controller.abort(callerSignal.reason);
+  } else if (callerSignal) {
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
 async function throttledFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = requestUrl(input);
   const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const isRead = method === 'GET' || method === 'HEAD';
+  const timeoutMs = isRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
 
   for (let attempt = 0; ; attempt += 1) {
     await acquireSlot();
-    let response: Response;
+    const { signal, cleanup, didTimeout } = createTimeoutFetchSignal(init?.signal, timeoutMs);
+    let response: Response | null = null;
+    let shouldRetryTimeout = false;
     try {
-      response = await fetch(input, { ...init, cache: 'no-store' });
+      response = await fetch(input, { ...init, cache: 'no-store', signal });
+    } catch (error) {
+      if (isRead && didTimeout() && attempt < MAX_READ_RETRIES && !init?.signal?.aborted) {
+        shouldRetryTimeout = true;
+      } else {
+        throw error;
+      }
     } finally {
+      cleanup();
       releaseSlot();
     }
+    if (shouldRetryTimeout) {
+      await new Promise(resolve => setTimeout(resolve, backoffMs(attempt)));
+      continue;
+    }
+    if (!response) continue;
     if (!isRead || attempt >= MAX_READ_RETRIES || init?.signal?.aborted || !(await isPoolExhausted(response))) {
       return response;
     }

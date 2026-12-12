@@ -18,7 +18,7 @@ export function useStatusDaSerie() {
     void dispatch({
       type: 'UPDATE_SERIE',
       payload: { ...comStatus(serie, status), updatedAt: new Date().toISOString() },
-    });
+    }).catch(() => undefined);
   }, [dispatch]);
 
   const mudarStatus = useCallback((serieId: string, status: StatusSerie) => {

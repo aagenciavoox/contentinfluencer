@@ -1,3 +1,4 @@
+import {CheckCircle2} from 'lucide-react';
 import { Text } from '../ui/Text';
 import type {ReactNode} from 'react';
 import {cn} from '../../lib/utils';
@@ -9,6 +10,7 @@ interface CalendarEventPillProps {
   time?: string | null;
   secondary?: string | null;
   variant?: CalendarEventPillVariant;
+  completed?: boolean;
   className?: string;
   style?: React.CSSProperties;
   icon?: ReactNode;
@@ -24,6 +26,7 @@ export function CalendarEventPill({
   time,
   secondary,
   variant = 'compact',
+  completed = false,
   className,
   style,
   icon,
@@ -50,11 +53,25 @@ export function CalendarEventPill({
         )}
         style={style}
       >
-        {icon ? <span className="mb-1 flex items-center gap-1">{icon}</span> : null}
+        {completed || icon ? (
+          <span className="mb-1 flex items-center gap-1">
+            {completed ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--status-posted)]" aria-hidden /> : null}
+            {icon}
+          </span>
+        ) : null}
         {secondary ? (
           <Text variant="label" as="span" className="block uppercase tracking-wide opacity-80 text-inherit">{secondary}</Text>
         ) : null}
-        <Text variant="itemTitle" as="span" className="mt-0.5 block leading-snug text-[var(--text-primary)]">{label}</Text>
+        <Text
+          variant="itemTitle"
+          as="span"
+          className={cn(
+            'mt-0.5 block leading-snug text-[var(--text-primary)]',
+            completed && 'line-through text-[var(--text-secondary)]',
+          )}
+        >
+          {label}
+        </Text>
         {time ? <Text variant="meta" as="span" className="mt-1 block text-[var(--text-secondary)]">{time}</Text> : null}
       </button>
     );
@@ -75,9 +92,10 @@ export function CalendarEventPill({
       )}
       style={style}
     >
+      {completed ? <CheckCircle2 className="h-3 w-3 shrink-0 text-[var(--status-posted)]" aria-hidden /> : null}
       {icon ? <span className="inline-flex shrink-0 items-center">{icon}</span> : null}
       {time ? <span className="shrink-0 tabular-nums opacity-90">{time}</span> : null}
-      <span className="truncate">{label}</span>
+      <span className={cn('truncate', completed && 'line-through')}>{label}</span>
     </button>
   );
 }

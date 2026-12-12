@@ -401,7 +401,7 @@ export function SeriesScriptsPage() {
       ...(novo.formatoVisual ? { formatoVisual: novo.formatoVisual } : {}),
       ...(novo.writingMode ? { writingMode: novo.writingMode } : {}),
     });
-    void dispatch({ type: 'ADD_CONTENT', payload: content });
+    void dispatch({ type: 'ADD_CONTENT', payload: content }).catch(() => undefined);
     setNovoEm(null);
     // "Criar": fica na série; lista e contagens vêm do estado.
     if (!novo.abrir) return;
@@ -511,7 +511,7 @@ export function SeriesScriptsPage() {
       <PageLayout>
         <QueryViewState
           status={status}
-          onRetry={() => void ensureDataDomains(DOMINIOS_DA_SERIE, { force: true })}
+          onRetry={() => void ensureDataDomains(DOMINIOS_DA_SERIE, { force: true }).catch(() => undefined)}
           skeletonCount={5}
           skeletonVariant="row"
           emptyIcon={<Layers className="h-8 w-8" />}
@@ -617,7 +617,7 @@ export function SeriesScriptsPage() {
           {!pronto || comErro ? (
             <QueryViewState
               status={comErro && pronto ? 'error' : 'loading'}
-              onRetry={() => void ensureDataDomains(DOMINIOS_DA_SERIE, { force: true })}
+              onRetry={() => void ensureDataDomains(DOMINIOS_DA_SERIE, { force: true }).catch(() => undefined)}
               skeletonCount={5}
               skeletonVariant="row"
               emptyTitle=""
@@ -788,13 +788,13 @@ export function SeriesScriptsPage() {
             void dispatch({
               type: 'ADD_TEMPORADA',
               payload: { id: generateUUID(), userId: user?.id || '', serieId: alvo.id, nome, descricao, focoRedes, status, createdAt: agora },
-            });
+            }).catch(() => undefined);
             // A primeira temporada liga o uso de temporadas na série.
             if (!alvo.usaTemporadas) {
-              void dispatch({ type: 'UPDATE_SERIE', payload: { ...alvo, usaTemporadas: true, updatedAt: agora } });
+              void dispatch({ type: 'UPDATE_SERIE', payload: { ...alvo, usaTemporadas: true, updatedAt: agora } }).catch(() => undefined);
             }
           }}
-          onRenomear={(item, nome, descricao, focoRedes, status) => void dispatch({ type: 'UPDATE_TEMPORADA', payload: { ...item, nome, descricao, focoRedes, status } })}
+          onRenomear={(item, nome, descricao, focoRedes, status) => void dispatch({ type: 'UPDATE_TEMPORADA', payload: { ...item, nome, descricao, focoRedes, status } }).catch(() => undefined)}
           onExcluir={() => undefined}
         />
       ) : null}

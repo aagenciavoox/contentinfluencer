@@ -179,7 +179,7 @@ export function CommentCard({
                 type="button"
                 onClick={sendReply}
                 disabled={!reply.trim()}
-                className="h-9 rounded-[var(--radius-pill)] bg-[var(--accent-blue)] px-4 t-label text-[var(--bg-secondary)] transition disabled:bg-[var(--bg-hover)] disabled:text-[var(--text-tertiary)]"
+                className="h-9 rounded-[var(--radius-pill)] bg-[var(--accent-blue)] px-4 t-label text-[var(--text-on-accent-color)] transition disabled:bg-[var(--bg-hover)] disabled:text-[var(--text-tertiary)]"
               >
                 Responder
               </button>

@@ -19,7 +19,6 @@ import { MobileSearchBar } from '../../../mobile/components/MobileSearchBar';
 import type { LibraryFormatFilter } from '../../library-analytics/lib/libraryPeriodAnalysis';
 import { CARD_CLASS, FormatIcon, FormatTag, IconTile, LibraryFormatChips } from '../../library-analytics/components/LibraryAnalysisSections';
 import { ANNOTATION_TYPES } from '../lib/annotationDraft';
-import { LibrarySectionTabs } from '../components/LibrarySectionTabs';
 
 type TipoFiltro = 'todas' | 'destaques' | (typeof ANNOTATION_TYPES)[number];
 
@@ -93,7 +92,6 @@ export function LibraryAnnotationsPage() {
           backTo="/biblioteca"
         />
       )}
-      navigation={<LibrarySectionTabs />}
       toolbar={(
         <PageToolbar
           search={(
@@ -131,7 +129,6 @@ export function LibraryAnnotationsPage() {
       )}
       mobileHeader={(
         <div className="stack-sm">
-          <LibrarySectionTabs />
           <MobileSearchBar
             value={busca}
             onChange={valor => {

@@ -85,8 +85,11 @@ const statusTokens = [
   '--status-idea', '--status-writing', '--status-production', '--status-ready', '--status-recorded',
   '--status-editing', '--status-edited', '--status-scheduled', '--status-posted', '--status-archived',
 ];
-// Calendar pills fall back to these per entry type (calendarPillStyles.ts).
-const accentTokens = ['--accent-orange', '--accent-purple', '--accent-blue', '--accent-green'];
+// Calendar pills and library format badges fall back to these.
+const accentTokens = [
+  '--accent-orange', '--accent-purple', '--accent-blue', '--accent-green',
+  '--format-livro', '--format-manga', '--format-quadrinho', '--format-filme', '--format-serie', '--format-anime',
+];
 // Tints used behind tinted text: status pill (12%), calendar pill (22%).
 const tintShares = [0.12, 0.22];
 
@@ -131,6 +134,15 @@ for (const [theme, tokens] of [['light (:root)', lightTokens], ["dark ([data-the
       assert.ok(
         ratio >= MIN_TEXT_CONTRAST,
         `--brand-on-accent ${foregroundHex} on --brand-accent-strong ${backgroundHex} is ${ratio.toFixed(2)}:1`,
+      );
+    });
+    it(`--brand-on-accent on --brand-surface-dark >= ${MIN_TEXT_CONTRAST}:1`, () => {
+      const foregroundHex = resolveHex(tokens, '--brand-on-accent');
+      const backgroundHex = resolveHex(tokens, '--brand-surface-dark');
+      const ratio = contrastRatio(foregroundHex, backgroundHex);
+      assert.ok(
+        ratio >= MIN_TEXT_CONTRAST,
+        `--brand-on-accent ${foregroundHex} on --brand-surface-dark ${backgroundHex} is ${ratio.toFixed(2)}:1`,
       );
     });
   });

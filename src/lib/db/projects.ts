@@ -184,13 +184,21 @@ export async function saveAgendaItem(item: Omit<AgendaItem, 'createdAt'>): Promi
       leitura_pagina_inicial: periodo ? item.planoLeitura?.paginaInicial ?? null : null,
     } : {}),
   };
-  let { error } = await supabase.from('agenda_items').upsert({
+  let payload: Record<string, unknown> = {
     ...row,
     biblioteca_item_id: periodo ? (item.bibliotecaItemId || null) : null,
-  });
+    completed_at: item.completedAt ?? null,
+  };
+  let { error } = await supabase.from('agenda_items').upsert(payload);
+  if (error && isMissingNamedColumn(error.message ?? '', 'completed_at')) {
+    const { completed_at: _omit, ...withoutCompleted } = payload;
+    payload = withoutCompleted;
+    ({ error } = await supabase.from('agenda_items').upsert(payload));
+  }
   if (error && isMissingNamedColumn(error.message ?? '', 'biblioteca_item_id')) {
     // Banco sem a migration 20261025160000: grava o evento sem o vínculo com a Biblioteca.
-    ({ error } = await supabase.from('agenda_items').upsert(row));
+    const { biblioteca_item_id: _omit, ...withoutBib } = payload;
+    ({ error } = await supabase.from('agenda_items').upsert(withoutBib));
   }
   if (error) throw new Error(`agenda_items: ${error.message}`);
 }

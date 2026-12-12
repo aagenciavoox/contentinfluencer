@@ -63,19 +63,25 @@
   letter-spacing: 0.04em;
 }
 
+/* A cor padrão de .t-meta e .t-secondary fica na camada components para que
+   utilidades Tailwind (text-white, text-inherit, text-[var(--...)]) possam sobrescrevê-la. */
+@layer components {
+  .t-meta,
+  .t-secondary {
+    color: var(--text-secondary);
+  }
+}
+
 .t-meta {
   font-size: var(--text-meta);
   font-weight: 400;
   line-height: 1.45;
-  color: var(--text-secondary);
 }
 
-/* A cor do .t-meta ganha da utilidade do Tailwind; o aviso de erro precisa desta classe. */
 .t-meta.texto-erro {
   color: var(--danger);
 }
 
-/* A cor do .t-meta também ganha de `text-inherit`. No selo colorido, o texto segue o ícone. */
 .t-meta.texto-herda {
   color: inherit;
 }
@@ -96,7 +102,6 @@
   font-size: var(--font-size-secondary-mobile);
   font-weight: 400;
   line-height: 1.45;
-  color: var(--text-secondary);
 }
 
 .t-button {

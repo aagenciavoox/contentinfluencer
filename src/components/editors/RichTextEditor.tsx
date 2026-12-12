@@ -6,7 +6,6 @@ import { Extension, type Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import { TextStyle } from '@tiptap/extension-text-style';
-import { Color } from '@tiptap/extension-color';
 import TextAlign from '@tiptap/extension-text-align';
 import Typography from '@tiptap/extension-typography';
 import { Placeholder } from '@tiptap/extensions';
@@ -37,7 +36,7 @@ import {
   writeDraftSplitRatio,
 } from '../../features/contents/lib/writingDraftLayout';
 import { DraftSplitDivider } from '../../features/contents/components/detail/DraftSplitDivider';
-import { EditorShortcuts, ReadableHighlight, SelectionClicks } from './editorExtensions';
+import { EditorShortcuts, ReadableColor, ReadableHighlight, SelectionClicks } from './editorExtensions';
 import { SectionHeading } from './sectionHeading';
 import { OnScreenNote } from './onScreenNote';
 import { EditorColorMenu } from './EditorColorMenu';
@@ -450,7 +449,7 @@ function CommentComposer({ draft, value, onChange, onSubmit, onCancel, authorNam
         <button type="button" disabled={pending} onClick={onCancel}
           className="min-h-10 rounded-[var(--radius-input)] px-3 t-secondary text-[var(--text-secondary)] disabled:opacity-40">Cancelar</button>
         <button type="submit" disabled={pending || !value.trim() || !draft.valid}
-          className="min-h-10 rounded-[var(--radius-input)] bg-[var(--accent-blue)] px-4 t-body-strong text-white disabled:opacity-40">
+          className="min-h-10 rounded-[var(--radius-input)] bg-[var(--accent-blue)] px-4 t-body-strong text-[var(--text-on-accent-color)] disabled:opacity-40">
           {pending ? 'Enviando…' : 'Comentar'}
         </button>
       </div>
@@ -490,7 +489,7 @@ function LinkEditor({ initialURL, onApply, onClose }: {
         <Text variant="meta" as="p" className="mt-2 text-[var(--text-secondary)]">Deixe vazio para remover o link.</Text>
         <div className="mt-4 flex justify-end gap-3">
           <button type="button" onClick={onClose} className="min-h-10 px-3 t-body">Cancelar</button>
-          <button type="submit" className="min-h-10 rounded-[var(--radius-input)] bg-[var(--accent-blue)] px-4 t-body-strong text-white">Aplicar</button>
+          <button type="submit" className="min-h-10 rounded-[var(--radius-input)] bg-[var(--accent-blue)] px-4 t-body-strong text-[var(--text-on-accent-color)]">Aplicar</button>
         </div>
       </form>
     </EditorDialog>
@@ -720,7 +719,7 @@ function RichTextEditorInstance({
       orderedList: { keepMarks: true, keepAttributes: false },
     }),
     SectionHeading.configure({ levels: [1, 2, 3] }),
-    Underline, ReadableHighlight, TextStyle, Color,
+    Underline, ReadableHighlight, TextStyle, ReadableColor,
     TextAlign.configure({ types: ['heading', 'paragraph'] }), Typography, SelectionClicks,
     EditorShortcuts.configure({
       onComment: () => commentShortcutRef.current(), onFind: openFind,

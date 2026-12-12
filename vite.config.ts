@@ -71,12 +71,12 @@ export default defineConfig(() => {
             },
             {
               name: 'Roteiros',
-              url: '/conteudos',
+              url: '/criacao?tipo=roteiro',
               icons: [{src: 'pwa-192x192.png', sizes: '192x192'}],
             },
             {
               name: 'Ideias',
-              url: '/ideias',
+              url: '/criacao?tipo=ideia',
               icons: [{src: 'pwa-192x192.png', sizes: '192x192'}],
             },
             {
@@ -142,6 +142,16 @@ export default defineConfig(() => {
             if (id.includes('lucide-react')) return 'icons';
             // Só a tela de Transcrição usa; fica fora do vendor que toda tela carrega.
             if (id.includes('mediabunny')) return 'media';
+            // Exportação DOCX é carregada sob demanda; fica fora do vendor inicial.
+            if (
+              id.includes('node_modules/docx/')
+              || id.includes('node_modules\\docx\\')
+              || id.includes('jszip')
+              || id.includes('xml-js')
+              || id.includes('pako')
+            ) {
+              return 'docx';
+            }
 
             return 'vendor';
           },

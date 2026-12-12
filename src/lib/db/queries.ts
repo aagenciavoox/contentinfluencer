@@ -59,6 +59,10 @@ export type BibliotecaListQuery = {
   genero?: string;
   /** Todos | sem | com */
   capa?: string;
+  /** Quando true, traz apenas obras sem data de conclusão (`data_fim IS NULL`). */
+  semData?: boolean;
+  /** Quando true, traz apenas obras sem avaliação (`avaliacao IS NULL`). */
+  semAvaliacao?: boolean;
   search?: string;
   sortValue?: string;
 };
@@ -351,6 +355,14 @@ export async function fetchBibliotecaPage(
     request = request.is('capa_url', null);
   } else if (query.capa === 'com') {
     request = request.not('capa_url', 'is', null);
+  }
+
+  if (query.semData) {
+    request = request.is('data_fim', null);
+  }
+
+  if (query.semAvaliacao) {
+    request = request.is('avaliacao', null);
   }
 
   const normalizedSearch = query.search?.trim();

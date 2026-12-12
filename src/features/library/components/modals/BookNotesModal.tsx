@@ -6,9 +6,7 @@ import { AnnotationNoteCard } from '../AnnotationNoteCard';
 import { useAppContext } from '../../../../context/AppContext';
 import { BibliotecaItem, Anotacao } from '../../../../lib/database';
 import { generateUUID } from '../../../../utils/uuid';
-import { buildIdeaFields, parseLegacyIdeaText } from '../../../ideas/lib/ideaText';
-import { createIdeaContent } from '../../../contents/lib/creationContent';
-import { pilarEscolhidoDaBiblioteca } from '../../lib/pilarDeItemDaBiblioteca';
+import { buildIdeaFromAnnotation } from '../../lib/transformAnnotationToIdea';
 import { cn } from '../../../../lib/utils';
 import { Dialog } from '../../../../components/overlays/Dialog';
 import { Badge } from '../../../../components/ui/Badge';
@@ -61,26 +59,14 @@ export function BookNotesModal({ book, onClose }: BookNotesModalProps) {
   };
 
   const handleTransformarEmIdeia = (anotacao: Anotacao) => {
-    const parsed = parseLegacyIdeaText(anotacao.texto);
-    const fields = buildIdeaFields({
-      title: parsed.title || anotacao.texto.slice(0, 60),
-      notes: parsed.notes,
+    const result = buildIdeaFromAnnotation({
+      itemId: book.id,
+      anotacao,
+      pilares: state.pilares,
     });
-
-    dispatch({
-      type: 'ADD_CONTENT',
-      payload: createIdeaContent({
-        title: fields.title || 'Ideia sem título',
-        notes: fields.notes || null,
-        ...(pilarEscolhidoDaBiblioteca(state.pilares) ?? { pilarId: null }),
-        bibliotecaItemId: book.id,
-      }),
-    });
-
-    dispatch({
-      type: 'UPDATE_ANOTACAO',
-      payload: { itemId: book.id, anotacao: { ...anotacao, contentPotential: true } },
-    });
+    if (!result) return;
+    dispatch({ type: 'ADD_CONTENT', payload: result.idea });
+    dispatch({ type: 'DISTILL_ANNOTATION', payload: result.distillPayload });
   };
 
   const handleDeleteAnotacao = (anotacaoId: string) => {
@@ -206,7 +192,7 @@ export function BookNotesModal({ book, onClose }: BookNotesModalProps) {
                   showHighlight={false}
                   showTransformContent={false}
                   onTransformIdea={
-                    anotacao.contentPotential ? undefined : () => handleTransformarEmIdeia(anotacao)
+                    anotacao.destilada ? undefined : () => handleTransformarEmIdeia(anotacao)
                   }
                   onDelete={() => handleDeleteAnotacao(anotacao.id)}
                   footer={

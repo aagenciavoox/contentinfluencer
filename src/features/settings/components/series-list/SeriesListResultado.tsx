@@ -29,7 +29,7 @@ export function ResultadoDaLista({ modelo, celular = false }: { modelo: SeriesLi
     if (!serie || tipoDaSerie(serie.id, state.series) !== 'serie') return;
     if ((serie.parentId ?? null) === familiaId) return;
     if (erroDoVinculo('serie', familiaId, serie.id, state.series)) return;
-    void dispatch({ type: 'UPDATE_SERIE', payload: { ...serie, parentId: familiaId } });
+    void dispatch({ type: 'UPDATE_SERIE', payload: { ...serie, parentId: familiaId } }).catch(() => undefined);
   };
 
   const card = (item: ItemLista, mostrarOnde: boolean) => (

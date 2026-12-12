@@ -1,4 +1,5 @@
 import type { BibliotecaItem, BibliotecaItemMeta } from '../../../lib/databaseTypes';
+import { normalizarPais } from './paises.ts';
 
 /**
  * Quem escreveu a obra: gênero, país e raça da autoria, digitados livremente na ficha.
@@ -71,6 +72,9 @@ const SUGESTOES_PADRAO: Record<CampoAutoria, readonly string[]> = {
 
 /** Rótulo do grupo: o sinônimo conhecido ou o texto com a primeira letra maiúscula. Vazio vira `null`. */
 export function rotuloAutoria(campo: CampoAutoria, valor: string | null | undefined): string | null {
+  if (campo === 'paisAutor') {
+    return normalizarPais(valor)?.label ?? null;
+  }
   const texto = (valor ?? '').replace(/\s+/g, ' ').trim();
   if (!texto) return null;
   const conhecido = SINONIMOS[campo].get(dobrar(texto));

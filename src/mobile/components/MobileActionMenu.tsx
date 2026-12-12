@@ -45,7 +45,7 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
   useBodyScrollLock(open);
 
   useEffect(() => {
-    void ensureDataDomains(['library']);
+    void ensureDataDomains(['library']).catch(() => undefined);
   }, [ensureDataDomains]);
 
   useEffect(() => {
@@ -101,7 +101,7 @@ export function MobileActionMenu({ open, onClose }: MobileActionMenuProps) {
   const handleCreateScript = (plataformas: ContentPlataforma[]) => {
     setIsScriptComposerOpen(false);
     const content = createScriptWithPublications(plataformas, { title: 'Novo roteiro' });
-    void dispatch({ type: 'ADD_CONTENT', payload: content });
+    void dispatch({ type: 'ADD_CONTENT', payload: content }).catch(() => undefined);
     navigate(
       `${buildContentDetailRoute(content.id)}&focus=script`,
       buildDetailBackState('/criacao?tab=roteiros'),

@@ -6,7 +6,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { Text } from '../../../components/ui/Text';
 import type { PlanejamentoPostIt } from '../lib/postIt';
 import type { Content, Pilar, Serie } from '../../../lib/databaseTypes';
-import { cn } from '../../../lib/utils';
+import { cn, tintedTextColor } from '../../../lib/utils';
 import { TEXTO_RESERVA_PENDENTE } from '../../editorial/lib/reservaPendente';
 
 export interface PlanejamentoReservaCardProps {
@@ -297,7 +297,7 @@ export function PlanejamentoReservaCard({
           ) : (
             <Pencil
               className="h-3 w-3 shrink-0"
-              style={{ color: cor || 'var(--brand-accent-strong)' }}
+              style={{ color: cor ? tintedTextColor(cor) : 'var(--brand-accent-text)' }}
               aria-hidden
             />
           )}

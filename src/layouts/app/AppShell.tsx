@@ -131,7 +131,7 @@ export function AppShell() {
 
     const warmIdle = () => {
       prefetchPrimaryRoutes();
-      void ensureDataDomains(NAV_IDLE_DATA_DOMAINS);
+      void ensureDataDomains(NAV_IDLE_DATA_DOMAINS).catch(() => undefined);
     };
     const idleId = window.requestIdleCallback?.(warmIdle);
     const timer = idleId === undefined ? window.setTimeout(warmIdle, 250) : undefined;

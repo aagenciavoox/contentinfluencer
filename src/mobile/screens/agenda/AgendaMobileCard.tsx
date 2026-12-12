@@ -16,12 +16,15 @@ import type { PublishCalendarConta } from '../../../features/editorial-calendar/
 import { AgendaTipoIcon } from '../../../features/projects/components/AgendaTipoIcon';
 import { cn, getEntityTagStyle, tintedTextColor } from '../../../lib/utils';
 
-export type AgendaMobileCardKind = 'agenda' | 'recording' | 'publish' | 'project';
+export type AgendaMobileCardKind = 'agenda' | 'reading' | 'recording' | 'publish' | 'project';
 
 export interface AgendaMobileCardProps {
   kind: AgendaMobileCardKind;
   title: string;
   date: string;
+  dateRangeLabel?: string | null;
+  spanProgressLabel?: string | null;
+  progressPercent?: number | null;
   time?: string | null;
   secondary?: string | null;
   color?: string | null;
@@ -32,11 +35,13 @@ export interface AgendaMobileCardProps {
   posted?: boolean;
   scheduled?: boolean;
   editado?: boolean;
+  completed?: boolean;
   onClick: () => void;
 }
 
 const KIND_LABELS: Record<AgendaMobileCardKind, string> = {
   agenda: 'Agenda',
+  reading: 'Leitura',
   recording: 'Gravação',
   publish: 'Publicação',
   project: 'Projeto',
@@ -44,6 +49,7 @@ const KIND_LABELS: Record<AgendaMobileCardKind, string> = {
 
 const KIND_ACCENTS: Record<AgendaMobileCardKind, string> = {
   agenda: 'var(--accent-green)',
+  reading: 'var(--accent-blue)',
   recording: 'var(--accent-orange)',
   publish: 'var(--status-ready)',
   project: 'var(--accent-purple)',
@@ -126,14 +132,22 @@ function resolveVisual(props: AgendaMobileCardProps) {
     };
   }
 
-  const tipoLabel = agendaTipo || KIND_LABELS.agenda;
-  const agendaSubtitle = secondary && secondary !== tipoLabel ? secondary : null;
+  const tipoLabel = agendaTipo || KIND_LABELS[kind];
+  const baseSubtitle = secondary && secondary !== tipoLabel ? secondary : null;
+  const parts = [
+    props.spanProgressLabel,
+    typeof props.progressPercent === 'number' ? `${props.progressPercent}%` : null,
+    baseSubtitle,
+  ].filter(Boolean);
+  const agendaSubtitle = parts.length > 0 ? parts.join(' · ') : null;
 
   return {
-    accentColor: color || KIND_ACCENTS.agenda,
+    accentColor: props.completed ? 'var(--status-posted)' : (color || KIND_ACCENTS[kind]),
     kindLabel: tipoLabel,
-    statusBadge: null,
-    icon: <AgendaTipoIcon tipo={agendaTipo || 'Outro'} className="h-4 w-4 shrink-0" />,
+    statusBadge: props.completed ? ({ label: 'Concluído', kind: 'posted' } as const) : null,
+    icon: props.completed
+      ? <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+      : <AgendaTipoIcon tipo={agendaTipo || 'Outro'} className="h-4 w-4 shrink-0" />,
     subtitle: agendaSubtitle,
     subtitleTone: 'default' as const,
   };
@@ -145,9 +159,9 @@ function resolveVisual(props: AgendaMobileCardProps) {
  * e título em até 2 linhas para máxima densidade e escaneabilidade na lista mobile.
  */
 export function AgendaMobileCard(props: AgendaMobileCardProps) {
-  const { title, date, time, onClick } = props;
+  const { title, date, dateRangeLabel, time, completed, progressPercent, onClick } = props;
   const { accentColor, kindLabel, statusBadge, icon, subtitle, subtitleTone } = resolveVisual(props);
-  const dateLabel = format(parseISO(date), 'dd/MM');
+  const dateLabel = dateRangeLabel || format(parseISO(date), 'dd/MM');
   const headerPrimary = time ? `${kindLabel} · ${time}` : kindLabel;
   const ariaLabel = [headerPrimary, dateLabel, statusBadge?.label, title].filter(Boolean).join(' · ');
 
@@ -186,7 +200,15 @@ export function AgendaMobileCard(props: AgendaMobileCardProps) {
 
         <span className="flex shrink-0 items-center gap-1.5">
           {statusBadge ? (
-            statusBadge.kind === 'edited' ? (
+            statusBadge.kind === 'posted' ? (
+              <Badge
+                variant="success"
+                className="gap-0.5 rounded-[var(--radius-input)] px-1.5 py-0.5"
+              >
+                <Check className="h-3 w-3 shrink-0" aria-hidden />
+                {statusBadge.label}
+              </Badge>
+            ) : statusBadge.kind === 'edited' ? (
               <Badge
                 variant="neutral"
                 className="gap-0.5 rounded-[var(--radius-input)] px-1.5 py-0.5"
@@ -213,7 +235,10 @@ export function AgendaMobileCard(props: AgendaMobileCardProps) {
       <Text
         variant="itemTitle"
         as="span"
-        className="block line-clamp-2 leading-snug text-[var(--text-primary)]"
+        className={cn(
+          'block line-clamp-2 leading-snug text-[var(--text-primary)]',
+          completed && 'line-through text-[var(--text-secondary)]',
+        )}
       >
         {title}
       </Text>
@@ -230,6 +255,21 @@ export function AgendaMobileCard(props: AgendaMobileCardProps) {
         >
           {subtitle}
         </Text>
+      ) : null}
+
+      {typeof progressPercent === 'number' && !completed ? (
+        <span
+          aria-hidden
+          className="mt-2 block h-1 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]"
+        >
+          <span
+            className="block h-full rounded-full transition-all"
+            style={{
+              width: `${Math.min(100, Math.max(0, progressPercent))}%`,
+              backgroundColor: accentColor,
+            }}
+          />
+        </span>
       ) : null}
     </Surface>
   );

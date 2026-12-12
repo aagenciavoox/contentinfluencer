@@ -27,6 +27,8 @@ const loadProjects = () => importPage(() => import('../../features/projects/page
 const loadProjectDetail = () => importPage(() => import('../../features/projects/pages/ProjectDetailPage'));
 const loadRecording = () => importPage(() => import('../../features/recording/pages/RecordingPage'));
 const loadRecordingBlock = () => importPage(() => import('../../features/recording/pages/RecordingBlockPage'));
+const loadCampanhaPublica = () => importPage(() => import('../../features/projects/pages/CampanhaPublicaPage'));
+const loadMenuMobile = () => importPage(() => import('../../mobile/screens/menu/MenuMobileScreen'));
 
 /** Same import functions React.lazy uses, so a prefetch fills the module cache. */
 export const routeLoaders = {
@@ -54,6 +56,8 @@ export const routeLoaders = {
   projectDetail: loadProjectDetail,
   recording: loadRecording,
   recordingBlock: loadRecordingBlock,
+  campanhaPublica: loadCampanhaPublica,
+  menuMobile: loadMenuMobile,
 } as const;
 
 const started = new Set<RouteLoader>();
@@ -90,7 +94,9 @@ const PRIMARY_LOADERS: RouteLoader[] = [
 export function loaderForPath(pathname: string): RouteLoader | null {
   const path = pathname.split('#')[0].split('?')[0];
 
-  if (path === '/hoje' || path === '/dashboard') return loadDashboard;
+  if (path === '/hoje') return loadDashboard;
+  if (path === '/dashboard') return loadCreation;
+  if (path === '/menu') return loadMenuMobile;
   if (path === '/criacao/legendas') return loadCaptions;
   if (path === '/criacao/transcricao') return loadTranscription;
   if (path.startsWith('/criacao') || path === '/conteudos') return loadCreation;
@@ -112,6 +118,7 @@ export function loaderForPath(pathname: string): RouteLoader | null {
   if (path === '/configuracoes/perfil') return loadProfile;
   if (path === '/configuracoes/guia-de-marca') return loadEditorial;
   if (path === '/configuracoes/pilares') return loadEditorial;
+  if (path === '/configuracoes/regras') return loadEditorial;
   if (path.startsWith('/configuracoes/pilares/')) return loadPillarEdit;
   if (path === '/configuracoes/series') return loadSeries;
   if (path.startsWith('/configuracoes/series/')) {
@@ -144,7 +151,7 @@ export function warmRoute(
   if (!ensureDataDomains) return;
   const domains = getRouteDataDomains(href);
   if (domains.length === 0) return;
-  void ensureDataDomains(domains);
+  void Promise.resolve(ensureDataDomains(domains)).catch(() => undefined);
 }
 
 /** Warm the sidebar destinations after the shell is on screen. */

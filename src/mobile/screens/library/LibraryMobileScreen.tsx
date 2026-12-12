@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pin, Plus, SearchCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BookOpen, ChevronLeft, ChevronRight, ImagePlus, Loader2, NotebookPen, Pin, Plus, SearchCheck } from 'lucide-react';
 import { unidadeProgressoDoItem, type BibliotecaItem, type BibliotecaItemMeta } from '../../../lib/database';
 import { formatarProgressoUnidade, rotuloContinuar } from '../../../features/library/lib/libraryStatus';
 import { cn } from '../../../lib/utils';
@@ -357,6 +358,16 @@ export function LibraryMobileScreen({
           filterIndicator="dot"
           rounded="tight"
         />
+
+        <div className="flex justify-end">
+          <Link
+            to="/biblioteca/anotacoes"
+            className="inline-flex min-h-11 items-center gap-1.5 t-body-strong text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+          >
+            <NotebookPen className="h-4 w-4" aria-hidden />
+            Buscar anotações
+          </Link>
+        </div>
       </div>
 
       {/* Destaque da obra ativa no topo do Acervo */}

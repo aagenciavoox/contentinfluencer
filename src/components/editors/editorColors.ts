@@ -31,3 +31,75 @@ export const HIGHLIGHT_INK = '#111111';
 
 /** Fundos de referência dos temas (--bg-elevated claro e escuro). */
 export const THEME_SURFACES = { light: '#FFFFFF', dark: '#1B1B19' } as const;
+
+const UNSAFE_TEXT_COLOR_KEYWORDS = new Set([
+  'black',
+  'white',
+  'windowtext',
+  'canvastext',
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+  'currentcolor',
+  'transparent',
+]);
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  const raw = hex.trim().replace('#', '');
+  const full = raw.length === 3 ? [...raw].map(d => d + d).join('') : raw;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function parseColorToRgb(raw: string): [number, number, number] | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.startsWith('#')) return hexToRgb(trimmed);
+  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(trimmed);
+  if (!rgbMatch) return null;
+  if (rgbMatch[4] !== undefined) {
+    const alpha = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+    if (Number.isNaN(alpha) || alpha <= 0.1) return null;
+  }
+  const channels = [rgbMatch[1], rgbMatch[2], rgbMatch[3]].map(n => Math.round(Number(n)));
+  if (channels.some(c => Number.isNaN(c) || c < 0 || c > 255)) return null;
+  return channels as [number, number, number];
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const [lr, lg, lb] = [r, g, b].map(v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+function contrastBetween(a: [number, number, number], b: [number, number, number]): number {
+  const [la, lb] = [relativeLuminance(a), relativeLuminance(b)];
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+const LIGHT_SURFACE_RGB = hexToRgb(THEME_SURFACES.light)!;
+const DARK_SURFACE_RGB = hexToRgb(THEME_SURFACES.dark)!;
+
+/**
+ * Filtra cores de texto coladas ou salvas no editor que somem no tema claro ou escuro
+ * (ex.: preto `#000` / `rgb(0,0,0)` / `#111111` colado do Google Docs, Word ou do próprio
+ * app no modo claro, ou branco colado do modo escuro). Retorna `null` para cair na cor padrão
+ * do tema (`var(--text-primary)`).
+ */
+export function sanitizeEditorTextColor(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/['"]+/g, '').trim();
+  if (!cleaned) return null;
+  if (UNSAFE_TEXT_COLOR_KEYWORDS.has(cleaned.toLowerCase())) return null;
+  const rgb = parseColorToRgb(cleaned);
+  if (!rgb) return null;
+  if (contrastBetween(rgb, DARK_SURFACE_RGB) < 2.5) return null;
+  if (contrastBetween(rgb, LIGHT_SURFACE_RGB) < 2.0) return null;
+  return cleaned;
+}

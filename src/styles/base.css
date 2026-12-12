@@ -255,6 +255,18 @@ textarea, select, .input, .input-inline, .ds-input {
   outline: none;
 }
 
+/* Autofill do navegador (Chrome/Edge/Safari): evita texto preto e fundo branco no modo escuro. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+  box-shadow: 0 0 0 1000px var(--bg-elevated) inset;
+  transition: background-color 9999s ease-out 0s;
+}
+
 input:not([type]):not(.filter-bar-search-input):not(.input-plain),
 input[type="text"]:not(.filter-bar-search-input):not(.input-plain),
 input[type="number"], input[type="password"], input[type="email"], input[type="date"], input[type="time"], input[type="url"], input[type="tel"],

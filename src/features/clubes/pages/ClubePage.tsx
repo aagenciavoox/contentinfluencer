@@ -184,7 +184,7 @@ export function ClubePage() {
     const proximos = [...ids];
     const [item] = proximos.splice(indice, 1);
     proximos.splice(destino, 0, item);
-    void dispatch({ type: 'REORDENAR_CLUBE', payload: { clubeId: clube.id, contentIds: proximos, pastaId } });
+    void dispatch({ type: 'REORDENAR_CLUBE', payload: { clubeId: clube.id, contentIds: proximos, pastaId } }).catch(() => undefined);
   };
 
   const moverSelecionados = (pastaId: string | null) => {
@@ -192,7 +192,7 @@ export function ClubePage() {
     void dispatch({
       type: 'MOVER_CONTEUDOS_CLUBE',
       payload: { clubeId: clube.id, contentIds: [...selecionados], pastaId },
-    });
+    }).catch(() => undefined);
     setSelecionados(new Set());
     setSelecaoAtiva(false);
     setMoverAberto(false);
@@ -212,7 +212,7 @@ export function ClubePage() {
     if (!texto.startsWith('conteudo:')) return;
     const contentId = texto.slice('conteudo:'.length);
     const ids = selecionados.has(contentId) ? [...selecionados] : [contentId];
-    void dispatch({ type: 'MOVER_CONTEUDOS_CLUBE', payload: { clubeId: clube.id, contentIds: ids, pastaId } });
+    void dispatch({ type: 'MOVER_CONTEUDOS_CLUBE', payload: { clubeId: clube.id, contentIds: ids, pastaId } }).catch(() => undefined);
     setSelecionados(new Set());
     setSelecaoAtiva(false);
   };
@@ -223,11 +223,11 @@ export function ClubePage() {
       setConfirmar({
         message: 'Apagar esta peça? Ela só existe neste clube.',
         confirmLabel: 'Apagar peça',
-        onConfirm: () => { void dispatch({ type: 'DELETE_CONTENT', payload: contentId }); },
+        onConfirm: () => { void dispatch({ type: 'DELETE_CONTENT', payload: contentId }).catch(() => undefined); },
       });
       return;
     }
-    void dispatch({ type: 'DESVINCULAR_CLUBE', payload: { clubeId: clube.id, contentId } });
+    void dispatch({ type: 'DESVINCULAR_CLUBE', payload: { clubeId: clube.id, contentId } }).catch(() => undefined);
   };
 
   const apagarClube = () => {
@@ -236,7 +236,7 @@ export function ClubePage() {
       message: 'Apagar o clube tira as pastas e os vínculos. As séries continuam na lista. As peças exclusivas são apagadas.',
       confirmLabel: 'Apagar clube',
       onConfirm: () => {
-        void dispatch({ type: 'DELETE_CLUBE', payload: clube.id });
+        void dispatch({ type: 'DELETE_CLUBE', payload: clube.id }).catch(() => undefined);
         navigate('/series');
       },
     });
@@ -261,7 +261,7 @@ export function ClubePage() {
         createdAt: agora,
         updatedAt: agora,
       };
-    void dispatch({ type: pastaDialogo ? 'UPDATE_CLUBE_PASTA' : 'ADD_CLUBE_PASTA', payload: pasta });
+    void dispatch({ type: pastaDialogo ? 'UPDATE_CLUBE_PASTA' : 'ADD_CLUBE_PASTA', payload: pasta }).catch(() => undefined);
     setPastaDialogo(undefined);
     setNomePasta('');
   };
@@ -270,7 +270,7 @@ export function ClubePage() {
     setConfirmar({
       message: 'Apagar a pasta tira o agrupamento. As séries continuam neste clube e na lista de séries.',
       confirmLabel: 'Apagar pasta',
-      onConfirm: () => { void dispatch({ type: 'DELETE_CLUBE_PASTA', payload: pasta.id }); },
+      onConfirm: () => { void dispatch({ type: 'DELETE_CLUBE_PASTA', payload: pasta.id }).catch(() => undefined); },
     });
   };
 
@@ -332,12 +332,12 @@ export function ClubePage() {
   };
 
   const moverSerie = (vinculo: ClubeSerie, pastaId: string | null) => {
-    void dispatch({ type: 'ATUALIZAR_SERIE_CLUBE', payload: { ...vinculo, pastaId } });
+    void dispatch({ type: 'ATUALIZAR_SERIE_CLUBE', payload: { ...vinculo, pastaId } }).catch(() => undefined);
   };
 
   const tirarSerie = (serieId: string) => {
     if (!clube) return;
-    void dispatch({ type: 'DESVINCULAR_SERIE_CLUBE', payload: { clubeId: clube.id, serieId } });
+    void dispatch({ type: 'DESVINCULAR_SERIE_CLUBE', payload: { clubeId: clube.id, serieId } }).catch(() => undefined);
   };
 
   const abrirSerieDialogo = (pastaId: string | null) => {
@@ -407,7 +407,7 @@ export function ClubePage() {
       url: rascunho.url.trim() || null,
       updatedAt: new Date().toISOString(),
     };
-    void dispatch({ type: 'UPDATE_CLUBE', payload: atualizado });
+    void dispatch({ type: 'UPDATE_CLUBE', payload: atualizado }).catch(() => undefined);
     setEditarAberto(false);
   };
 

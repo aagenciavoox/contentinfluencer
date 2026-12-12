@@ -1,10 +1,36 @@
 import { Extension, type Editor } from '@tiptap/react';
+import Color from '@tiptap/extension-color';
 import Highlight from '@tiptap/extension-highlight';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { readableInkOn } from '../../lib/utils';
-import { HIGHLIGHT_INK } from './editorColors';
+import { HIGHLIGHT_INK, sanitizeEditorTextColor } from './editorColors';
 import { findSentenceRange } from './sentenceSelection';
+
+/**
+ * Cor de texto que descarta tons pretos/muito escuros ou brancos vindos de colagem
+ * (Google Docs, Word, Notion, modo claro) para nunca ficar ilegível ao trocar o tema.
+ */
+export const ReadableColor = Color.extend({
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          color: {
+            default: null,
+            parseHTML: (element: HTMLElement) => sanitizeEditorTextColor(element.style.color),
+            renderHTML: (attributes: { color?: string | null }) => {
+              const safe = sanitizeEditorTextColor(attributes.color);
+              if (!safe) return {};
+              return { style: `color: ${safe}` };
+            },
+          },
+        },
+      },
+    ];
+  },
+});
 
 /** Destaque com várias cores; a tinta do texto acompanha o fundo para ficar legível no tema escuro. */
 export const ReadableHighlight = Highlight.extend({

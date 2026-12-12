@@ -9,7 +9,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
+import { resolveDomainStatus } from '../../../context/domainLoading';
 import { useAuth } from '../../../context/AuthContext';
+import { useDomainsReady } from '../../../hooks/useDomainsReady';
 import {
   normalizeProjetoTipo,
   type AgendaItem,
@@ -28,6 +30,7 @@ import { AppButton } from '../../../components/ui/AppButton';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Badge } from '../../../components/ui/Badge';
 import { MoreMenu } from '../../../components/ui/MoreMenu';
+import { Skeleton } from '../../../components/ui/Skeleton';
 import { Surface } from '../../../components/ui/Surface';
 import { TagSelect } from '../../../components/ui/TagSelect';
 import { Text } from '../../../components/ui/Text';
@@ -132,12 +135,14 @@ function SectionCard({
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { state, dispatch } = useAppContext();
+  const { state, dispatch, domainStatus, ensureDataDomains } = useAppContext();
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const detailBackState = buildDetailBackState(`${location.pathname}${location.search}`);
   const isMobile = useIsMobile();
+  const projectsReady = useDomainsReady(['projects']);
+  const projectsError = !projectsReady && resolveDomainStatus(domainStatus, 'projects') === 'error';
   const postingTimes = getPostingTimesForPlatform(state.postingTimeEntries, null);
 
   const projeto = state.projetos.find(p => p.id === id);
@@ -154,6 +159,43 @@ export function ProjectDetailPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [eventoDialog, setEventoDialog] = useState<EventoDialogState>(null);
+
+  if (!projeto && !projectsReady) {
+    return (
+      <PageLayout
+        header={
+          <DesktopPageHeader
+            section={PAGE_SECTION.agenda}
+            title={projectsError ? 'Não foi possível carregar o projeto' : 'Carregando projeto…'}
+            backLabel="Projetos"
+            backTo="/projetos"
+          />
+        }
+      >
+        {projectsError ? (
+          <Surface variant="info" padding="lg" className="stack-md">
+            <Text variant="secondary">Não foi possível carregar os dados deste projeto agora.</Text>
+            <div className="flex flex-wrap gap-2">
+              <AppButton
+                variant="primary"
+                onClick={() => { void ensureDataDomains(['projects'], { force: true }).catch(() => undefined); }}
+              >
+                Tentar novamente
+              </AppButton>
+              <AppButton variant="secondary" onClick={() => returnTo(navigate, '/projetos')}>
+                Voltar aos projetos
+              </AppButton>
+            </div>
+          </Surface>
+        ) : (
+          <div role="status" aria-live="polite" aria-busy="true" className="stack-md">
+            <Skeleton className="h-24 w-full rounded-[var(--radius-card)]" />
+            <Skeleton className="h-40 w-full rounded-[var(--radius-card)]" />
+          </div>
+        )}
+      </PageLayout>
+    );
+  }
 
   if (!projeto) {
     return (

@@ -2,6 +2,8 @@ import {useEffect, useMemo, useState} from 'react';
 import {useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {Video} from 'lucide-react';
 import {useAppContext} from '../../../context/AppContext';
+import {resolveDomainStatus} from '../../../context/domainLoading';
+import {useDomainsReady} from '../../../hooks/useDomainsReady';
 import {useHydrateContentBodies} from '../../../hooks/useHydrateContentBodies';
 import {useIsMobile} from '../../../hooks/useIsMobile';
 import {BurstModeExperience} from '../../contents/components/burst-mode/BurstModeExperience';
@@ -15,6 +17,7 @@ import {
   normalizeRecordingTags,
 } from '../lib/recordingWorkflow';
 import {AppButton} from '../../../components/ui/AppButton';
+import {Skeleton} from '../../../components/ui/Skeleton';
 import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
 import {BurstModeMobileScreen} from '../../../mobile/screens/recording/BurstModeMobileScreen';
@@ -26,9 +29,11 @@ import {PAGE_SECTION} from '../../../layouts/navigation/navConfig';
 export function RecordingBlockPage() {
   const {id} = useParams<{id: string}>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const {state, dispatch} = useAppContext();
+  const {state, dispatch, domainStatus, ensureDataDomains} = useAppContext();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  const recordingReady = useDomainsReady(['recording']);
+  const recordingError = !recordingReady && resolveDomainStatus(domainStatus, 'recording') === 'error';
 
   const block = state.recordingBlocks.find(candidate => candidate.id === id);
   const [isBurstOpen, setIsBurstOpen] = useState(false);
@@ -134,7 +139,7 @@ export function RecordingBlockPage() {
   };
 
   const handleUpdateBlock = (nextBlock: NonNullable<typeof block>) => {
-    void dispatch({type: 'UPDATE_RECORDING_BLOCK', payload: nextBlock});
+    void dispatch({type: 'UPDATE_RECORDING_BLOCK', payload: nextBlock}).catch(() => undefined);
   };
 
   const handleUpdateContents = (contents: NonNullable<typeof block>['contents']) => {
@@ -142,8 +147,80 @@ export function RecordingBlockPage() {
     void dispatch({
       type: 'UPDATE_BLOCK_CONTENTS',
       payload: {blockId: block.id, contents},
-    });
+    }).catch(() => undefined);
   };
+
+  if (!block && !recordingReady) {
+    if (recordingError) {
+      if (isMobile) {
+        return (
+          <MobileBlockStatus
+            title="Não foi possível carregar o bloco"
+            message="Tente novamente para abrir este bloco de gravação."
+            primaryLabel="Tentar novamente"
+            onPrimary={() => { void ensureDataDomains(['recording'], {force: true}).catch(() => undefined); }}
+            secondaryLabel="Voltar à Gravação"
+            onSecondary={() => navigate('/gravacao?tab=blocks')}
+          />
+        );
+      }
+
+      return (
+        <PageLayout
+          header={(
+            <DesktopPageHeader
+              section={PAGE_SECTION.producao}
+              title="Não foi possível carregar o bloco"
+              backLabel="Gravação"
+              backTo="/gravacao?tab=blocks"
+            />
+          )}
+        >
+          <Surface variant="info" padding="lg" className="stack-md">
+            <Text variant="secondary">Tente novamente para abrir este bloco de gravação.</Text>
+            <div className="flex flex-wrap gap-2">
+              <AppButton
+                variant="primary"
+                onClick={() => { void ensureDataDomains(['recording'], {force: true}).catch(() => undefined); }}
+              >
+                Tentar novamente
+              </AppButton>
+              <AppButton variant="secondary" onClick={() => navigate('/gravacao?tab=blocks')}>
+                Voltar à Gravação
+              </AppButton>
+            </div>
+          </Surface>
+        </PageLayout>
+      );
+    }
+
+    if (isMobile) {
+      return (
+        <div role="status" aria-live="polite" aria-busy="true" className="stack-md py-6">
+          <Skeleton className="h-24 w-full rounded-[var(--radius-card)]" />
+          <Skeleton className="h-32 w-full rounded-[var(--radius-card)]" />
+        </div>
+      );
+    }
+
+    return (
+      <PageLayout
+        header={(
+          <DesktopPageHeader
+            section={PAGE_SECTION.producao}
+            title="Carregando bloco…"
+            backLabel="Gravação"
+            backTo="/gravacao?tab=blocks"
+          />
+        )}
+      >
+        <div role="status" aria-live="polite" aria-busy="true" className="stack-md">
+          <Skeleton className="h-24 w-full rounded-[var(--radius-card)]" />
+          <Skeleton className="h-40 w-full rounded-[var(--radius-card)]" />
+        </div>
+      </PageLayout>
+    );
+  }
 
   if (!block) {
     if (isMobile) {

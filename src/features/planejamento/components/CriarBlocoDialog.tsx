@@ -73,7 +73,7 @@ export function CriarBlocoDialog({
     }
     let cancelado = false;
     setBlocosCarregando(true);
-    void ensureDataDomains(['recording']).finally(() => {
+    void ensureDataDomains(['recording']).catch(() => undefined).finally(() => {
       if (!cancelado) setBlocosCarregando(false);
     });
     return () => {

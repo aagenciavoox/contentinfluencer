@@ -70,6 +70,9 @@ export type ScriptDraft = {
   /** Proposta do vídeo (modo YouTube). Ausente sem a migração ou antes do corpo carregar. */
   proposta?: string | null;
   status: Content['status'];
+  recordedAt?: string | null;
+  edicaoConcluidaEm?: string | null;
+  edicaoDispensada?: boolean;
   recordingDate: string | null;
   recordingTime?: string | null;
   publishDate: string | null;
@@ -598,6 +601,7 @@ export function RoteiroSection({
               disabled={isPosted}
               series={series}
               pilares={pilares}
+              authorName={authorName}
               onChange={onChange}
               onAddToBlock={onAddToBlock}
             />
@@ -816,7 +820,7 @@ export function WritingModeSelect({
 }
 
 /** Mostrar/ocultar um painel da escrita; o ponto rosa indica painel aberto. */
-function PaneToggleButton({
+export function PaneToggleButton({
   label,
   open,
   onToggle,

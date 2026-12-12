@@ -547,7 +547,7 @@ function YoutubeReferenciaCard({
           title={item.trecho.trim() || `Referência ${index + 1}`}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[var(--radius-sm)] py-0.5 text-left hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
         >
-          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--brand-accent)] px-1.5 text-[var(--text-primary)] tabular-nums">
+          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--brand-accent-strong)] px-1.5 text-[var(--brand-on-accent)] tabular-nums">
             <Text variant="label" as="span" className="text-inherit">
               {index + 1}
             </Text>

@@ -24,7 +24,10 @@ function testNavigationSequencePrefetchDomains() {
     'content',
     'bootstrap',
     'schedule',
+    'voice',
   ]);
+  assert.deepEqual(getRouteDataDomains('/projetos'), ['projects', 'content-schedule', 'library']);
+  assert.deepEqual(getRouteDataDomains('/dashboard'), ['production', 'content']);
 }
 
 function testContentDetailLoadsLibraryAndScriptTemplates() {

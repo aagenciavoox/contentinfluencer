@@ -822,6 +822,7 @@ export interface AgendaItem {
   /** Livro da Biblioteca do período de leitura. Funciona com ou sem projeto. */
   bibliotecaItemId?: string | null;
   planoLeitura?: PlanoLeituraEvento | null;
+  completedAt?: string | null;
   createdAt: string;
 }
 

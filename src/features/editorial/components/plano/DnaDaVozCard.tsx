@@ -122,7 +122,7 @@ export function DnaDaVozCard() {
       || linhas(dnaProximo.naoFaco) !== linhas(dna.naoFaco)
       || linhas(dnaProximo.alertas) !== linhas(dna.alertas);
     if (dnaMudou || publico !== dna.publico) {
-      void dispatch({ type: 'UPDATE_DNA_VOZ', payload: dnaProximo });
+      void dispatch({ type: 'UPDATE_DNA_VOZ', payload: dnaProximo }).catch(() => undefined);
     }
     if (perfilMudou) {
       gravar(atualizarPerfilEditorial(settings, {

@@ -336,23 +336,26 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       return;
 
     case 'ADD_SERIE':
-    case 'UPDATE_SERIE':
-      // Uma etapa depois da outra. Metas e acompanhamentos gravam o novo antes de apagar o antigo,
-      // então uma falha no meio não deixa a série sem o que já estava salvo.
+    case 'UPDATE_SERIE': {
+      // A série precisa existir antes das tabelas filhas (chaves estrangeiras).
+      // Depois, cada tabela filha grava em paralelo; metas e acompanhamentos gravam o novo antes de apagar o antigo.
       await persistenceApi.saveSerie({ ...action.payload, userId });
+      const serieJobs: Promise<void>[] = [];
       if (action.payload.pilarIds) {
-        await persistenceApi.saveSeriePilares(action.payload.id, action.payload.pilarIds);
+        serieJobs.push(persistenceApi.saveSeriePilares(action.payload.id, action.payload.pilarIds));
       }
       if (action.payload.plataformas) {
-        await persistenceApi.saveSeriePlataformas(action.payload.id, action.payload.plataformas);
+        serieJobs.push(persistenceApi.saveSeriePlataformas(action.payload.id, action.payload.plataformas));
       }
       if (action.payload.acompanhamentos) {
-        await persistenceApi.saveSerieAcompanhamentos(action.payload.id, userId, action.payload.acompanhamentos);
+        serieJobs.push(persistenceApi.saveSerieAcompanhamentos(action.payload.id, userId, action.payload.acompanhamentos));
       }
       if (action.payload.metasPorEscopo) {
-        await persistenceApi.saveSerieMetas(action.payload.id, userId, action.payload.metasPorEscopo);
+        serieJobs.push(persistenceApi.saveSerieMetas(action.payload.id, userId, action.payload.metasPorEscopo));
       }
+      await Promise.all(serieJobs);
       return;
+    }
 
     case 'DELETE_SERIE':
       await persistenceApi.deleteSerie(action.payload);
@@ -378,10 +381,10 @@ export async function persistAction({ action, userId, state, api }: PersistActio
 
     case 'DELETE_CLUBE': {
       const exclusivas = state.contents.filter(content => exclusivaDoClube(action.payload, content));
-      for (const content of exclusivas) {
+      await Promise.all(exclusivas.map(async content => {
         await persistenceApi.deleteClubeConteudosDoConteudo(content.id);
         await persistenceApi.deleteContent(content.id);
-      }
+      }));
       await persistenceApi.deleteClube(action.payload);
       return;
     }

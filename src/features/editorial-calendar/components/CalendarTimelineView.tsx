@@ -16,7 +16,9 @@ import {PublishCalendarCard, estadoDoCard} from './PublishCalendarCard';
 import {Text} from '../../../components/ui/Text';
 import {keyboardActivation} from '../../../lib/a11y/keyboardActivation';
 import {cn} from '../../../lib/utils';
-import type {CalendarEntry} from './MonthlyCalendarView';
+import {extractMultiDaySpans, type CalendarEntry} from './MonthlyCalendarView';
+import {buildSpanSegments} from '../lib/calendarMultiDay';
+import {CalendarSpanningBar} from './CalendarSpanningBar';
 
 export type TimelineLaneId = 'recording' | 'publish' | 'project' | 'agenda';
 
@@ -64,6 +66,14 @@ export function CalendarTimelineView({
       end: endOfMonth(anchorDate),
     });
   }, [anchorDate, period, weekStartsOn]);
+
+  const spanLayout = useMemo(
+    () => buildSpanSegments(days, extractMultiDaySpans(entriesByDate)),
+    [days, entriesByDate],
+  );
+
+  const isMultiDay = (entry: CalendarEntry) =>
+    Boolean(entry.agendaId && entry.dateStart && entry.dateEnd && entry.dateEnd > entry.dateStart);
 
   return (
     <section className="overflow-hidden rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--bg-elevated)] shadow-[var(--shadow-soft)]">
@@ -122,6 +132,45 @@ export function CalendarTimelineView({
             })}
           </div>
 
+          {spanLayout.maxLanes > 0 ? (
+            <div
+              className="grid border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--surface-subtle),transparent_35%)]"
+              style={{gridTemplateColumns: `7rem repeat(${days.length}, minmax(${DAY_COLUMN_MIN_PX}px, 1fr))`}}
+            >
+              <div className="sticky left-0 z-[1] flex items-start border-r border-[var(--border-color)] bg-[var(--bg-elevated)] px-3 py-2.5">
+                <Text variant="label" className="text-[var(--text-secondary)]">
+                  Períodos
+                </Text>
+              </div>
+              <div
+                className="stack-xs py-2"
+                style={{gridColumn: `2 / span ${days.length}`}}
+              >
+                {spanLayout.lanes.map((laneSegments, laneIndex) => (
+                  <div
+                    key={`tl-span-${laneIndex}`}
+                    className="grid"
+                    style={{gridTemplateColumns: `repeat(${days.length}, minmax(${DAY_COLUMN_MIN_PX}px, 1fr))`}}
+                  >
+                    {laneSegments.map(segment => (
+                      <CalendarSpanningBar
+                        key={`${segment.item.id}-${laneIndex}`}
+                        segment={segment}
+                        onSelect={seg => {
+                          const anchorDay = days[seg.startCol];
+                          const dateKey = format(anchorDay, 'yyyy-MM-dd');
+                          const match = (entriesByDate.get(dateKey) || []).find(e => e.agendaId === seg.item.agendaId);
+                          onSelectDate?.(anchorDay);
+                          if (match) onSelectEntry?.(match);
+                        }}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {TIMELINE_LANES.map(lane => (
             <div
               key={lane.id}
@@ -135,7 +184,9 @@ export function CalendarTimelineView({
               </div>
               {days.map(day => {
                 const dateKey = format(day, 'yyyy-MM-dd');
-                const entries = (entriesByDate.get(dateKey) || []).filter(entry => entry.type === lane.id);
+                const entries = (entriesByDate.get(dateKey) || []).filter(
+                  entry => entry.type === lane.id && !(lane.id === 'agenda' && isMultiDay(entry)),
+                );
                 const isToday = isSameDay(day, today);
                 return (
                   <div
@@ -165,14 +216,15 @@ export function CalendarTimelineView({
                             }}
                           />
                         ) : (
-                          <CalendarEventPill
-                            key={entry.id}
-                            label={entry.label}
-                            time={entry.time}
-                            icon={calendarEntryIcon(entry)}
-                            secondary={entry.secondary}
-                            variant="compact"
-                            style={calendarEntryPillStyle(entry)}
+                            <CalendarEventPill
+                              key={entry.id}
+                              label={entry.label}
+                              time={entry.time}
+                              completed={entry.completed}
+                              icon={calendarEntryIcon(entry)}
+                              secondary={entry.secondary}
+                              variant="compact"
+                              style={calendarEntryPillStyle(entry)}
                             onClick={event => {
                               event.stopPropagation();
                               onSelectDate?.(day);

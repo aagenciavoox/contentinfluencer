@@ -22,7 +22,7 @@ export function RouteDataBoundary() {
 
   useEffect(() => {
     if (routeDataDomains.length === 0) return;
-    void ensureDataDomains(routeDataDomains);
+    void ensureDataDomains(routeDataDomains).catch(() => undefined);
   }, [ensureDataDomains, routeDataDomains]);
 
   // The address bar updates before React commits the next screen. A Suspense

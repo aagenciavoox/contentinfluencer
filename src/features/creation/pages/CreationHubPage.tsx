@@ -29,6 +29,7 @@ import { PageLayout } from '../../../layouts/page/PageLayout';
 import { MobileFilterSelect, MobileFilterSheet } from '../../../mobile/components/MobileFilterSheet';
 import { MobileSearchBar } from '../../../mobile/components/MobileSearchBar';
 import { MobileSegmentTabs } from '../../../mobile/components/MobileSegmentTabs';
+import { dataCache } from '../../../lib/dataCache';
 import {
   emptyContentTrash,
   fetchArchivedContents,
@@ -292,7 +293,9 @@ export function CreationHubPage() {
 
   // As redes anotadas nos post-its complementam a ficha quando um recorte está ativo.
   useEffect(() => {
-    if (temFiltroFormato || temFiltroRede) void ensureDataDomains(['planejamento']);
+    if (temFiltroFormato || temFiltroRede) {
+      void ensureDataDomains(['planejamento']).catch(() => undefined);
+    }
   }, [ensureDataDomains, temFiltroFormato, temFiltroRede]);
 
   const conteudosDoFormato = useMemo(
@@ -659,7 +662,7 @@ export function CreationHubPage() {
   const createScript = useCallback((plataformas: ContentPlataforma[]) => {
     setScriptComposerOpen(false);
     const content = createScriptWithPublications(plataformas, { title: 'Novo roteiro' });
-    void dispatch({ type: 'ADD_CONTENT', payload: content });
+    void dispatch({ type: 'ADD_CONTENT', payload: content }).catch(() => undefined);
     navigate(
       `${buildContentDetailRoute(content.id)}&focus=script`,
       buildDetailBackState('/criacao?tab=roteiros'),
@@ -711,7 +714,7 @@ export function CreationHubPage() {
     });
     // Só as plataformas: abre a ideia para preencher título e texto lá.
     if (abrirDetalhe) {
-      void dispatch({ type: 'ADD_CONTENT', payload: content });
+      void dispatch({ type: 'ADD_CONTENT', payload: content }).catch(() => undefined);
       navigate(buildContentDetailRoute(content.id), buildDetailBackState('/criacao?tab=ideias'));
       return;
     }
@@ -730,34 +733,61 @@ export function CreationHubPage() {
     await dispatch({ type: 'ADD_CONTENT', payload: content });
   }, [dispatch, mutateSearchParams, navigate, state.pilares, state.series]);
 
+  const isInactiveTab = activeTab === 'Arquivados' || activeTab === 'Lixeira';
+
   useEffect(() => {
-    if (!user?.id) {
+    const userId = user?.id;
+    if (!userId) {
       setArchivedContents([]);
       setDeletedContents([]);
       return undefined;
     }
 
+    const cacheKey = `creation:inactive:${userId}`;
+    const cached = dataCache.getValue<{ archived: Content[]; deleted: Content[] }>(cacheKey);
+    if (cached) {
+      setArchivedContents(cached.archived);
+      setDeletedContents(cached.deleted);
+      if (dataCache.isValueFresh(cacheKey)) return undefined;
+    }
+
     let active = true;
-    void Promise.all([
-      fetchArchivedContents(user.id),
-      fetchDeletedContents(user.id),
-    ])
-      .then(([archived, deleted]) => {
-        if (!active) return;
-        setArchivedContents(archived);
-        setDeletedContents(deleted);
-      })
-      .catch(error => {
-        console.error('[CreationHubPage] inactive contents fetch failed:', error);
-        if (!active) return;
-        setArchivedContents([]);
-        setDeletedContents([]);
-      });
+    const loadInactive = () => {
+      void Promise.all([
+        fetchArchivedContents(userId),
+        fetchDeletedContents(userId),
+      ])
+        .then(([archived, deleted]) => {
+          dataCache.setValue(cacheKey, { archived, deleted });
+          if (!active) return;
+          setArchivedContents(archived);
+          setDeletedContents(deleted);
+        })
+        .catch(error => {
+          console.error('[CreationHubPage] inactive contents fetch failed:', error);
+          if (!active || cached) return;
+          setArchivedContents([]);
+          setDeletedContents([]);
+        });
+    };
+
+    if (isInactiveTab) {
+      loadInactive();
+      return () => {
+        active = false;
+      };
+    }
+
+    // Nas abas principais, aguarda o navegador ficar ocioso para não disputar o pool inicial.
+    const idleId = window.requestIdleCallback?.(loadInactive);
+    const timer = idleId === undefined ? window.setTimeout(loadInactive, 400) : undefined;
 
     return () => {
       active = false;
+      if (idleId !== undefined) window.cancelIdleCallback?.(idleId);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [user?.id]);
+  }, [isInactiveTab, user?.id]);
 
   const handleArchive = useCallback(async (content: Content) => {
     const archived = archiveCreation(content);
@@ -767,10 +797,11 @@ export function CreationHubPage() {
     ]);
     try {
       await updateContent(archived);
+      if (user?.id) dataCache.invalidateValue(`creation:inactive:${user.id}`);
     } catch {
       setArchivedContents(previous => previous.filter(item => item.id !== content.id));
     }
-  }, [updateContent]);
+  }, [updateContent, user?.id]);
 
   const handleRestore = useCallback(async (content: Content) => {
     const restored = restoreCreation(content);
@@ -781,13 +812,14 @@ export function CreationHubPage() {
       } else {
         await dispatch({ type: 'ADD_CONTENT', payload: restored });
       }
+      if (user?.id) dataCache.invalidateValue(`creation:inactive:${user.id}`);
     } catch {
       setArchivedContents(previous => [
         content,
         ...previous.filter(item => item.id !== content.id),
       ]);
     }
-  }, [dispatch, state.contents, updateContent]);
+  }, [dispatch, state.contents, updateContent, user?.id]);
 
   const handleRestoreDeleted = useCallback(async (content: Content) => {
     if (!user?.id) return;
@@ -795,6 +827,7 @@ export function CreationHubPage() {
     try {
       await restoreContent(content.id, user.id);
       setDeletedContents(previous => previous.filter(item => item.id !== content.id));
+      dataCache.invalidateValue(`creation:inactive:${user.id}`);
       await updateContent(restored, { silent: true });
       notifySaveFeedback({ status: 'success', message: 'Roteiro restaurado' });
     } catch (error) {
@@ -814,6 +847,7 @@ export function CreationHubPage() {
       setDeletedContents(previous =>
         previous.filter(item => item.id !== permanentDeleteTarget.id)
       );
+      dataCache.invalidateValue(`creation:inactive:${user.id}`);
       setPermanentDeleteTarget(null);
       notifySaveFeedback({ status: 'success', message: 'Roteiro excluído definitivamente' });
     } catch (error) {
@@ -833,6 +867,7 @@ export function CreationHubPage() {
     try {
       const deletedCount = await emptyContentTrash(user.id);
       setDeletedContents(removeDeletedCreations);
+      dataCache.invalidateValue(`creation:inactive:${user.id}`);
       setTrashClearConfirmOpen(false);
       notifySaveFeedback({
         status: 'success',

@@ -27,8 +27,13 @@ import {
   Radio,
   SearchCheck,
 } from 'lucide-react';
-import type {AgendaItem, Content, Platform, Projeto, Serie} from '../../../lib/database';
+import type {AgendaItem, BibliotecaItem, Content, Platform, Projeto, Serie} from '../../../lib/database';
 import type {CalendarEntry} from '../../../features/editorial-calendar/components/MonthlyCalendarView';
+import {
+  describeSpanProgress,
+  formatShortDateRange,
+} from '../../../features/editorial-calendar/lib/calendarMultiDay';
+import {normalizarProgressoLivro} from '../../../features/library/lib/readingGoal';
 import {readStoredJson, writeStoredJson} from '../../../lib/browserStorage';
 import {cn} from '../../../lib/utils';
 import {AppButton} from '../../../components/ui/AppButton';
@@ -49,12 +54,12 @@ import {
 } from '../../../features/editorial-calendar/lib/calendarContentFilters';
 import {buildPublishCalendarItems, isScheduledItem, publishItemStatus, todayKey, type PublishCalendarConta} from '../../../features/editorial-calendar/lib/publishCalendarItems';
 import {UNDATED_PILE_STORAGE_KEY} from '../../../features/editorial-calendar/components/UndatedRoteiroPile';
-import {diasCobertos} from '../../../features/projects/lib/agendaEventos';
+import {diaChave, diasCobertos, isPeriodoLeitura, papelNoIntervalo} from '../../../features/projects/lib/agendaEventos';
 import {rotuloDaRef} from '../../../features/contas/lib/contas';
 import {estaEditado, rotuloDaEtapaNaTela} from '../../../features/contents/lib/esteiraDisplay';
 import {AgendaMobileCard} from './AgendaMobileCard';
 
-type AgendaTimelineKind = 'agenda' | 'recording' | 'publish' | 'project';
+type AgendaTimelineKind = 'agenda' | 'reading' | 'recording' | 'publish' | 'project';
 
 interface AgendaMobileScreenProps {
   contents: Content[];
@@ -64,6 +69,7 @@ interface AgendaMobileScreenProps {
   platformFilter?: string;
   agendaItems: AgendaItem[];
   projetos: Projeto[];
+  bibliotecaItems?: BibliotecaItem[];
   listMode?: 'agenda' | 'timeline';
   onListModeChange?: (mode: 'agenda' | 'timeline') => void;
   periodStart?: Date;
@@ -71,6 +77,7 @@ interface AgendaMobileScreenProps {
   onAddAgenda: () => void;
   onAddPostedVideo: () => void;
   onSelectEntry?: (entry: CalendarEntry) => void;
+  onToggleAgendaComplete?: (item: AgendaItem, completed: boolean) => void;
   undatedRoteiros?: Content[];
   onPlaceUndatedRoteiro?: (contentId: string, dateKey: string) => void;
 }
@@ -80,6 +87,9 @@ interface AgendaTimelineEntry {
   kind: AgendaTimelineKind;
   title: string;
   date: string;
+  dateStart?: string;
+  dateEnd?: string;
+  span?: 'single' | 'start' | 'middle' | 'end';
   time?: string | null;
   secondary?: string | null;
   color?: string | null;
@@ -95,6 +105,8 @@ interface AgendaTimelineEntry {
   scheduled?: boolean;
   /** Roteiro com a edição (ou o design) pronta, ainda sem programar nem postar. */
   editado?: boolean;
+  completed?: boolean;
+  progressPercent?: number | null;
 }
 
 const DIAS_SEMANA_BASE = [
@@ -114,6 +126,7 @@ const DIAS_SEMANA = [
 
 const KIND_LABELS: Record<AgendaTimelineKind, string> = {
   agenda: 'Agenda',
+  reading: 'Leituras',
   recording: 'Gravação',
   publish: 'Publicação',
   project: 'Projeto',
@@ -121,16 +134,28 @@ const KIND_LABELS: Record<AgendaTimelineKind, string> = {
 
 const KIND_ACCENTS: Record<AgendaTimelineKind, string> = {
   agenda: 'var(--accent-green)',
+  reading: 'var(--accent-blue)',
   recording: 'var(--accent-orange)',
-  publish: 'var(--accent-blue)',
-  project: 'var(--accent-purple)',
+  publish: 'var(--accent-purple)',
+  project: 'var(--accent-blue)',
 };
 
 const MOBILE_STORAGE_KEY = 'content-os:calendar-mobile-kinds';
-const ALL_KINDS: AgendaTimelineKind[] = ['agenda', 'recording', 'publish', 'project'];
+const MOBILE_KINDS_MIGRATED_KEY = 'content-os:calendar-mobile-kinds-reading-v1';
+const ALL_KINDS: AgendaTimelineKind[] = ['agenda', 'reading', 'recording', 'publish', 'project'];
 
 function loadMobileKinds(): AgendaTimelineKind[] {
-  return readStoredJson(MOBILE_STORAGE_KEY, ALL_KINDS);
+  const stored = readStoredJson<AgendaTimelineKind[]>(MOBILE_STORAGE_KEY, ALL_KINDS);
+  const migrated = readStoredJson<boolean>(MOBILE_KINDS_MIGRATED_KEY, false);
+  if (!migrated) {
+    writeStoredJson(MOBILE_KINDS_MIGRATED_KEY, true);
+    if (stored.includes('agenda') && !stored.includes('reading')) {
+      const next: AgendaTimelineKind[] = [...stored, 'reading'];
+      writeStoredJson(MOBILE_STORAGE_KEY, next);
+      return next;
+    }
+  }
+  return stored;
 }
 
 function toggleKind(current: AgendaTimelineKind[], kind: AgendaTimelineKind): AgendaTimelineKind[] {
@@ -177,25 +202,57 @@ function MobileLayerChips({
   );
 }
 
-function buildTimelineEntries(contents: Content[], platforms: Platform[], agendaItems: AgendaItem[], projetos: Projeto[], series: Serie[], redeReferenciaId: string | null, platformFilter: string) {
+function buildTimelineEntries(
+  contents: Content[],
+  platforms: Platform[],
+  agendaItems: AgendaItem[],
+  projetos: Projeto[],
+  bibliotecaItems: BibliotecaItem[],
+  series: Serie[],
+  redeReferenciaId: string | null,
+  platformFilter: string,
+) {
   const projectById = new Map(projetos.map(p => [p.id, p]));
+  const bibliotecaById = new Map(bibliotecaItems.filter(b => !b.deletedAt).map(b => [b.id, b]));
   const entries: AgendaTimelineEntry[] = [];
   const hoje = todayKey();
 
   agendaItems.forEach(item => {
     const linkedProjeto = item.projetoId ? projectById.get(item.projetoId) : null;
+    const periodo = isPeriodoLeitura(item.tipo);
+    const projetoLivro = linkedProjeto && item.projetoLivroId
+      ? linkedProjeto.livros.find(l => l.id === item.projetoLivroId) ?? null
+      : null;
+    const bibId = item.bibliotecaItemId || projetoLivro?.bibliotecaItemId || null;
+    const livro = bibId ? bibliotecaById.get(bibId) ?? null : null;
+    const progressPercent = livro
+      ? normalizarProgressoLivro({
+          status: livro.status,
+          paginasLidas: livro.paginasLidas,
+          totalPaginas: livro.totalPaginas ?? item.planoLeitura?.totalPaginas ?? null,
+          percentualLido: livro.percentualLido,
+        }).percentual
+      : null;
+
+    const inicio = diaChave(item.date);
+    const fim = diaChave(item.dateEnd) || inicio;
     diasCobertos(item).forEach(dia => {
       entries.push({
-        id: dia === item.date.slice(0, 10) ? item.id : `${item.id}:${dia}`,
-        kind: 'agenda',
+        id: dia === inicio ? item.id : `${item.id}:${dia}`,
+        kind: periodo ? 'reading' : 'agenda',
         title: item.title,
         date: dia,
-        time: dia === item.date.slice(0, 10) ? item.time : null,
+        dateStart: inicio,
+        dateEnd: fim,
+        span: papelNoIntervalo(dia, inicio, fim),
+        time: dia === inicio ? item.time : null,
         agendaId: item.id,
         agendaTipo: item.tipo,
-        projetoId: item.projetoId,
+        projetoId: item.projetoId ?? undefined,
         secondary: linkedProjeto ? linkedProjeto.nome : item.tipo,
         color: linkedProjeto?.color,
+        completed: Boolean(item.completedAt),
+        progressPercent,
       });
     });
   });
@@ -304,6 +361,7 @@ export function AgendaMobileScreen({
   platformFilter: platformFilterProp = ALL_PLATFORMS,
   agendaItems,
   projetos,
+  bibliotecaItems = [],
   listMode = 'agenda',
   onListModeChange,
   periodStart,
@@ -348,8 +406,8 @@ export function AgendaMobileScreen({
   const isTimeline = listMode === 'timeline';
 
   const timeline = useMemo(
-    () => buildTimelineEntries(contents, platforms, agendaItems, projetos, series, redeReferenciaId, platformFilter),
-    [agendaItems, contents, platformFilter, platforms, projetos, redeReferenciaId, series]
+    () => buildTimelineEntries(contents, platforms, agendaItems, projetos, bibliotecaItems, series, redeReferenciaId, platformFilter),
+    [agendaItems, bibliotecaItems, contents, platformFilter, platforms, projetos, redeReferenciaId, series]
   );
 
   const platformNames = useMemo(
@@ -361,7 +419,7 @@ export function AgendaMobileScreen({
   );
 
   const passesContentFilter = useCallback((entry: AgendaTimelineEntry) => {
-    if (entry.kind === 'agenda' || entry.kind === 'project') {
+    if (entry.kind === 'agenda' || entry.kind === 'reading' || entry.kind === 'project') {
       return platformFilter === ALL_PLATFORMS && statusFilter === ALL_STATUSES;
     }
     return matchesContentFilters({
@@ -373,21 +431,34 @@ export function AgendaMobileScreen({
     });
   }, [platformFilter, statusFilter]);
 
-  // dots per date for calendar grid
-  const kindsByDate = useMemo(() => {
-    const map = new Map<string, Set<AgendaTimelineKind>>();
+  const isMultiDayEntry = (entry: AgendaTimelineEntry) =>
+    Boolean(entry.agendaId && entry.dateStart && entry.dateEnd && entry.dateEnd > entry.dateStart);
+
+  // dots per date for calendar grid + span bar indicator for multi-day items
+  const {kindsByDate, spanByDate} = useMemo(() => {
+    const kindsMap = new Map<string, Set<AgendaTimelineKind>>();
+    const spanMap = new Map<string, {role: 'start' | 'middle' | 'end'; color: string}>();
     timeline.forEach(entry => {
       if (!activeKinds.includes(entry.kind) || !passesContentFilter(entry)) return;
       const key = entry.date.slice(0, 10);
-      if (!map.has(key)) map.set(key, new Set());
-      map.get(key)!.add(entry.kind);
+      if (isMultiDayEntry(entry) && entry.span && entry.span !== 'single') {
+        if (!spanMap.has(key)) {
+          spanMap.set(key, {
+            role: entry.span,
+            color: entry.completed ? 'var(--status-posted)' : (entry.color || KIND_ACCENTS[entry.kind]),
+          });
+        }
+        return;
+      }
+      if (!kindsMap.has(key)) kindsMap.set(key, new Set());
+      kindsMap.get(key)!.add(entry.kind);
     });
-    return map;
+    return {kindsByDate: kindsMap, spanByDate: spanMap};
   }, [activeKinds, passesContentFilter, timeline]);
 
-  const filteredEntries = useMemo(() => {
+  const {multiDaySummary, filteredEntries} = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return timeline
+    const matched = timeline
       .filter(passesContentFilter)
       .filter(entry => {
         const d = parseISO(entry.date);
@@ -401,7 +472,29 @@ export function AgendaMobileScreen({
         return [entry.title, entry.secondary || '', KIND_LABELS[entry.kind]]
           .join(' ').toLowerCase().includes(q);
       });
+
+    // Quando um dia específico está selecionado, mostra todos os itens daquele dia (incluindo leituras com "Dia X de Y").
+    if (selectedDate) {
+      return {multiDaySummary: [] as AgendaTimelineEntry[], filteredEntries: matched};
+    }
+
+    // Sem dia selecionado: deduplica eventos multi-dia numa seção "Em andamento no período" no topo.
+    const seenMulti = new Map<string, AgendaTimelineEntry>();
+    const dailyOnly: AgendaTimelineEntry[] = [];
+    matched.forEach(entry => {
+      if (isMultiDayEntry(entry) && entry.agendaId) {
+        if (!seenMulti.has(entry.agendaId)) seenMulti.set(entry.agendaId, entry);
+      } else {
+        dailyOnly.push(entry);
+      }
+    });
+    return {
+      multiDaySummary: Array.from(seenMulti.values()),
+      filteredEntries: dailyOnly,
+    };
   }, [activeKinds, isTimeline, passesContentFilter, rangeEnd, rangeStart, search, selectedDate, timeline, today, upcomingEnd]);
+
+  const totalVisibleCount = multiDaySummary.length + filteredEntries.length;
 
   const groupedEntries = useMemo(() => {
     return filteredEntries.reduce<Array<{label: string; items: AgendaTimelineEntry[]}>>((acc, entry) => {
@@ -500,6 +593,7 @@ export function AgendaMobileScreen({
             const dateKey = format(day, 'yyyy-MM-dd');
             const kinds = kindsByDate.get(dateKey);
             const kindsArray = kinds ? [...kinds] : [];
+            const daySpan = spanByDate.get(dateKey);
             const isCurrentMonth = isSameMonth(day, calendarMonth);
             const isToday = isSameDay(day, today);
             const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
@@ -510,10 +604,10 @@ export function AgendaMobileScreen({
                 key={dateKey}
                 type="button"
                 onClick={() => handleSelectDate(day)}
-                aria-label={`${format(day, "d 'de' MMMM", {locale: ptBR})}${isToday ? ', hoje' : ''}${kindsArray.length > 0 ? `, ${kindsArray.map(kind => KIND_LABELS[kind]).join(', ')}` : ''}`}
+                aria-label={`${format(day, "d 'de' MMMM", {locale: ptBR})}${isToday ? ', hoje' : ''}${daySpan ? ', período em andamento' : ''}${kindsArray.length > 0 ? `, ${kindsArray.map(kind => KIND_LABELS[kind]).join(', ')}` : ''}`}
                 aria-pressed={isSelected}
                 className={cn(
-                  'flex flex-col items-center gap-1 border-b border-r border-[var(--border-color)] py-2 transition-all',
+                  'relative flex flex-col items-center gap-1 border-b border-r border-[var(--border-color)] py-2 transition-all',
                   'cursor-pointer active:scale-95 select-none focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                   isLastCol && 'border-r-0',
                   isSelected && 'bg-[var(--bg-hover)]'
@@ -530,6 +624,19 @@ export function AgendaMobileScreen({
                 >
                   {format(day, 'd')}
                 </div>
+
+                {daySpan ? (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'block h-[3px] w-full',
+                      daySpan.role === 'start' && 'ml-2 w-[calc(100%-0.5rem)] rounded-l-full',
+                      daySpan.role === 'end' && 'mr-2 w-[calc(100%-0.5rem)] rounded-r-full',
+                      !isCurrentMonth && 'opacity-50',
+                    )}
+                    style={{backgroundColor: daySpan.color}}
+                  />
+                ) : null}
 
                 <div className={cn('flex gap-0.5 min-h-[5px]', !isCurrentMonth && 'opacity-50')} aria-hidden>
                   {kindsArray.slice(0, 3).map(kind => (
@@ -590,7 +697,7 @@ export function AgendaMobileScreen({
               <Text variant="label" as="p" className="text-[var(--text-primary)]">
                 {format(selectedDate, "EEEE, dd 'de' MMMM", {locale: ptBR})}
                 <Text variant="bodyStrong" as="span" className="ml-2 text-[var(--text-tertiary)]">
-                  · {filteredEntries.length}
+                  · {totalVisibleCount}
                 </Text>
               </Text>
               <AppButton variant="secondary" size="xs" onClick={() => setSelectedDate(null)}>
@@ -602,12 +709,12 @@ export function AgendaMobileScreen({
               {isTimeline
                 ? `${format(rangeStart, 'd MMM', {locale: ptBR})} – ${format(rangeEnd, 'd MMM', {locale: ptBR})}`
                 : 'Próximos 60 dias'}
-              <span className="ml-2 text-[var(--text-primary)]">· {filteredEntries.length}</span>
+              <span className="ml-2 text-[var(--text-primary)]">· {totalVisibleCount}</span>
             </Text>
           )}
         </div>
 
-        {groupedEntries.length === 0 ? (
+        {totalVisibleCount === 0 ? (
           <EmptyState compact
             title="Nada por aqui"
             description={
@@ -634,6 +741,53 @@ export function AgendaMobileScreen({
           />
         ) : (
           <div className="stack-lg">
+            {multiDaySummary.length > 0 ? (
+              <div className="stack-sm">
+                <Text variant="label" as="p" className="px-1 text-[var(--text-tertiary)]">
+                  Em andamento no período
+                </Text>
+                <div className="stack-sm">
+                  {multiDaySummary.map(entry => {
+                    const rangeLabel = entry.dateStart && entry.dateEnd
+                      ? formatShortDateRange(entry.dateStart, entry.dateEnd)
+                      : null;
+                    return (
+                      <AgendaMobileCard
+                        key={`multi-${entry.agendaId || entry.id}`}
+                        kind={entry.kind}
+                        title={entry.title}
+                        date={entry.dateStart || entry.date}
+                        dateRangeLabel={rangeLabel}
+                        progressPercent={entry.progressPercent}
+                        secondary={entry.secondary}
+                        color={entry.color}
+                        agendaTipo={entry.agendaTipo}
+                        completed={entry.completed}
+                        onClick={() =>
+                          onSelectEntry?.({
+                            id: entry.id,
+                            type: 'agenda',
+                            label: entry.title,
+                            date: entry.dateStart || entry.date,
+                            dateStart: entry.dateStart,
+                            dateEnd: entry.dateEnd,
+                            time: entry.time,
+                            secondary: entry.secondary || undefined,
+                            color: entry.color,
+                            agendaId: entry.agendaId,
+                            agendaTipo: entry.agendaTipo,
+                            projetoId: entry.projetoId,
+                            completed: entry.completed,
+                            progressPercent: entry.progressPercent,
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             {groupedEntries.map(group => (
               <div key={group.label} className="stack-sm">
                 <Text variant="label" as="p" className="px-1 text-[var(--text-tertiary)]">{group.label}</Text>
@@ -645,15 +799,21 @@ export function AgendaMobileScreen({
                         ? 'recording'
                         : entry.kind === 'publish'
                           ? 'publish'
-                          : entry.kind === 'agenda'
+                          : entry.kind === 'agenda' || entry.kind === 'reading'
                             ? 'agenda'
                             : 'project';
+                    const spanInfo = isMultiDayEntry(entry) && entry.dateStart && entry.dateEnd
+                      ? describeSpanProgress(entry.date, entry.dateStart, entry.dateEnd)
+                      : null;
                     return (
                       <AgendaMobileCard
                         key={entry.id}
                         kind={entry.kind}
                         title={entry.title}
                         date={entry.date}
+                        dateRangeLabel={spanInfo?.rangeLabel}
+                        spanProgressLabel={spanInfo?.label}
+                        progressPercent={entry.progressPercent}
                         time={entry.time}
                         secondary={entry.secondary}
                         color={entry.color}
@@ -664,12 +824,15 @@ export function AgendaMobileScreen({
                         posted={entry.posted}
                         scheduled={entry.scheduled}
                         editado={entry.editado}
+                        completed={entry.completed}
                         onClick={() =>
                           onSelectEntry?.({
                             id: entry.id,
                             type: calendarType,
                             label: entry.title,
                             date: entry.date,
+                            dateStart: entry.dateStart,
+                            dateEnd: entry.dateEnd,
                             time: entry.time,
                             secondary: entry.secondary || undefined,
                             color: entry.color,
@@ -682,6 +845,8 @@ export function AgendaMobileScreen({
                             agendaId: entry.agendaId,
                             agendaTipo: entry.agendaTipo,
                             projetoId: entry.projetoId,
+                            completed: entry.completed,
+                            progressPercent: entry.progressPercent,
                           })
                         }
                       />

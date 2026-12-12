@@ -167,6 +167,8 @@ export function registerAgenda(server: McpServer) {
           compromisso_id: row.id,
           titulo: row.title,
           projeto_id: row.projeto_id ?? null,
+          date_end: row.date_end ?? null,
+          concluido_em: row.completed_at ?? null,
         });
       }
       for (const row of (projetos.data ?? []) as Row[]) {
@@ -408,6 +410,26 @@ export function registerAgenda(server: McpServer) {
         projeto_id: args.projeto_id ?? null,
       }).select().single());
       return json(row);
+    }),
+  );
+
+  server.registerTool(
+    'concluir_compromisso',
+    {
+      title: 'Concluir ou reabrir compromisso',
+      description: 'Marca um compromisso da agenda como concluído (ou reabre passando concluido=false).',
+      inputSchema: {
+        id: z.string().min(1),
+        concluido: z.boolean().default(true),
+      },
+    },
+    tool(async (args, session) => {
+      const completedAt = args.concluido ? nowIso() : null;
+      const updated = check('concluir compromisso', await session.client.from('agenda_items')
+        .update({completed_at: completedAt})
+        .eq('id', args.id).eq('user_id', session.userId)
+        .select('id, title, completed_at').single());
+      return json(updated);
     }),
   );
 

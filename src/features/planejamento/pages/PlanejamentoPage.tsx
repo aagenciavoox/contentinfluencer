@@ -344,7 +344,7 @@ export function PlanejamentoPage() {
   const tirarDoCalendario = (contentId: string | null) => {
     const content = contentById(contents, contentId);
     const tirado = content ? tirarRoteiroDoCalendario(content) : null;
-    if (tirado) void dispatch({type: 'UPDATE_CONTENT', payload: tirado});
+    if (tirado) void dispatch({type: 'UPDATE_CONTENT', payload: tirado}).catch(() => undefined);
   };
 
   /** Celular: post-it em largura toda com ⋯ (mover, tirar do mês, apagar) no lugar de arrastar. */

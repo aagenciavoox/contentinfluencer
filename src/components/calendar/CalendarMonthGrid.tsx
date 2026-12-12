@@ -47,6 +47,8 @@ interface CalendarMonthGridProps {
   onDayDrop?: (props: CalendarMonthGridDayProps, event: React.DragEvent) => void;
   weekAsideLabel?: string;
   renderWeekAside?: (weekStart: Date) => ReactNode;
+  /** Faixa opcional de eventos multi-dia que atravessam colunas da semana (abaixo dos números do dia). */
+  renderWeekSpans?: (weekDays: Date[]) => ReactNode;
 }
 
 const WEEKDAYS_SHORT_PT = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'] as const;
@@ -87,6 +89,7 @@ export function CalendarMonthGrid({
   onDayDrop,
   weekAsideLabel,
   renderWeekAside,
+  renderWeekSpans,
 }: CalendarMonthGridProps) {
   const today = new Date();
   const monthStart = startOfMonth(anchorDate);
@@ -163,7 +166,164 @@ export function CalendarMonthGrid({
         })}
       </div>
 
-      {weeks.map(week => (
+      {weeks.map(week => {
+        const weekSpans = renderWeekSpans ? renderWeekSpans(week) : null;
+
+        if (weekSpans && !renderWeekAside) {
+          return (
+            <div key={week[0].toISOString()} role="row" className="border-b border-[var(--border-color)] last:border-b-0">
+              {/* Linha dos números do dia */}
+              <div className={columnClass}>
+                {week.map(day => {
+                  const dateKey = format(day, 'yyyy-MM-dd');
+                  const inMonth = isSameMonth(day, anchorDate);
+                  const isToday = isSameDay(day, today);
+                  const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
+                  const dayProps: CalendarMonthGridDayProps = {day, dateKey, inMonth, isToday, isSelected};
+                  const paused = !pausedDateKeys
+                    ? false
+                    : pausedDateKeys instanceof Set
+                      ? pausedDateKeys.has(dateKey)
+                      : (pausedDateKeys as readonly string[]).includes(dateKey);
+                  const extraClass = cn(
+                    getDayClassName?.(dayProps),
+                    paused && 'planejamento-dia-pausado',
+                  );
+                  const interactive = Boolean(onSelectDate || onDayClick);
+                  return (
+                    <div
+                      key={`${dateKey}-head`}
+                      data-date={dateKey}
+                      onClick={interactive ? event => {
+                        onSelectDate?.(day);
+                        onDayClick?.(dayProps, event);
+                      } : undefined}
+                      onDragOver={event => onDayDragOver?.(dayProps, event)}
+                      onDragLeave={() => onDayDragLeave?.(dayProps)}
+                      onDrop={event => onDayDrop?.(dayProps, event)}
+                      className={cn(
+                        'flex min-w-0 border-r border-[var(--border-color)] px-1.5 pt-1.5 pb-1 transition-colors last:border-r-0 sm:px-2 sm:pt-2',
+                        dayNumberAlign === 'start' ? 'justify-start' : 'justify-end',
+                        interactive && 'cursor-pointer',
+                        !inMonth && 'bg-[var(--bg-primary)]',
+                        isToday && 'bg-[var(--bg-hover)]',
+                        isSelected && !isToday && 'bg-[color-mix(in_srgb,var(--accent),transparent_95%)]',
+                        extraClass,
+                      )}
+                    >
+                      <Text
+                        variant="bodyStrong"
+                        as="span"
+                        className={cn(
+                          'flex h-6 w-6 items-center justify-center rounded-full',
+                          isToday
+                            ? 'bg-[var(--text-primary)] text-[var(--bg-primary)]'
+                            : isSelected
+                              ? 'bg-[color-mix(in_srgb,var(--accent),transparent_88%)] text-[var(--text-primary)]'
+                              : inMonth
+                                ? 'text-[var(--text-primary)]'
+                                : 'text-[var(--text-tertiary)]',
+                        )}
+                      >
+                        {format(day, 'd')}
+                      </Text>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Faixa de barras contínuas multi-dia */}
+              <div className="relative">
+                <div className={cn(columnClass, 'pointer-events-none absolute inset-0')} aria-hidden>
+                  {week.map(day => {
+                    const dateKey = format(day, 'yyyy-MM-dd');
+                    const inMonth = isSameMonth(day, anchorDate);
+                    const isToday = isSameDay(day, today);
+                    const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
+                    return (
+                      <div
+                        key={`${dateKey}-spanbg`}
+                        className={cn(
+                          'border-r border-[var(--border-color)] last:border-r-0',
+                          !inMonth && 'bg-[var(--bg-primary)]',
+                          isToday && 'bg-[var(--bg-hover)]',
+                          isSelected && !isToday && 'bg-[color-mix(in_srgb,var(--accent),transparent_95%)]',
+                        )}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="relative z-[1] py-0.5">{weekSpans}</div>
+              </div>
+
+              {/* Linha dos eventos pontuais do dia */}
+              <div className={columnClass}>
+                {week.map(day => {
+                  const dateKey = format(day, 'yyyy-MM-dd');
+                  const inMonth = isSameMonth(day, anchorDate);
+                  const isToday = isSameDay(day, today);
+                  const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
+                  const dayProps: CalendarMonthGridDayProps = {day, dateKey, inMonth, isToday, isSelected};
+                  const paused = !pausedDateKeys
+                    ? false
+                    : pausedDateKeys instanceof Set
+                      ? pausedDateKeys.has(dateKey)
+                      : (pausedDateKeys as readonly string[]).includes(dateKey);
+                  const extraClass = cn(
+                    getDayClassName?.(dayProps),
+                    paused && 'planejamento-dia-pausado',
+                  );
+                  const interactive = Boolean(onSelectDate || onDayClick);
+                  return (
+                    <div
+                      key={dateKey}
+                      role="gridcell"
+                      data-date={dateKey}
+                      tabIndex={interactive ? 0 : undefined}
+                      aria-selected={interactive ? isSelected : undefined}
+                      style={{minHeight: Math.max(72, minCellHeight - 40)}}
+                      onClick={interactive ? event => {
+                        onSelectDate?.(day);
+                        onDayClick?.(dayProps, event);
+                      } : undefined}
+                      onKeyDown={interactive ? event => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        onSelectDate?.(day);
+                        onDayClick?.(dayProps, event);
+                      } : undefined}
+                      onDragOver={event => onDayDragOver?.(dayProps, event)}
+                      onDragLeave={() => onDayDragLeave?.(dayProps)}
+                      onDrop={event => onDayDrop?.(dayProps, event)}
+                      className={cn(
+                        'flex min-w-0 flex-col border-r border-[var(--border-color)] px-1.5 pb-1.5 pt-1 transition-colors last:border-r-0 sm:px-2 sm:pb-2',
+                        interactive && 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--surface-subtle),transparent_30%)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-blue)]',
+                        expandContent && 'h-auto',
+                        !inMonth && 'bg-[var(--bg-primary)]',
+                        isToday && 'bg-[var(--bg-hover)]',
+                        isSelected && !isToday && 'bg-[color-mix(in_srgb,var(--accent),transparent_95%)]',
+                        extraClass,
+                      )}
+                    >
+                      <div
+                        className={
+                          expandContent
+                            ? 'stack-xs overflow-visible'
+                            : 'min-h-0 flex-1 stack-xs overflow-y-auto'
+                        }
+                      >
+                        {renderDayContent(dayProps)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }
+
+        return (
         <div key={week[0].toISOString()} role="row" className={columnClass}>
           {renderWeekAside ? (
             <div
@@ -258,7 +418,8 @@ export function CalendarMonthGrid({
             );
           })}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

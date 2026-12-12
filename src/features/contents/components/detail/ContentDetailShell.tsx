@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {ArrowLeft, FileText, Link2} from 'lucide-react';
 import {getSaveFeedbackState, subscribeSaveFeedback, type SaveFeedbackState} from '../../../../lib/saveFeedback';
 import {useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {useNavigationBlocker} from '../../../../lib/navigation/NavigationBlockerContext';
@@ -8,6 +9,8 @@ import {returnTo} from '../../../../lib/navigation/goBack';
 import {SendToRecordingSheet} from '../../../../mobile/components/SendToRecordingSheet';
 import {ConfirmModal} from '../../../../components/feedback/modals/ConfirmModal';
 import {AppButton} from '../../../../components/ui/AppButton';
+import {Badge} from '../../../../components/ui/Badge';
+import {Text} from '../../../../components/ui/Text';
 import {useAppContext} from '../../../../context/AppContext';
 import {useAuth} from '../../../../context/AuthContext';
 import {isCarouselStorageAvailable, isYoutubeStorageAvailable, type Content, type WritingMode} from '../../../../lib/database';
@@ -37,9 +40,23 @@ import {
   type ContentPrimaryActionId,
 } from '../../lib/contentPipeline';
 import {isReviewStageEnabled} from '../../../settings/lib/reviewStage';
-import {designProntoPatch} from '../../lib/esteiraDisplay';
+import {designProntoPatch, statusNaTela} from '../../lib/esteiraDisplay';
+import {getCurrentPostProductionStep, getDefaultPostProductionTab, isPostProductionMode} from '../../lib/postProductionFlow';
+import {caminhoDaSerie} from '../../../editorial/lib/serieArvore';
 import {ContentDetailHeader} from './ContentDetailHeader';
 import {ContentPipelineStepper} from './ContentPipelineStepper';
+import {DraftSplitDivider} from './DraftSplitDivider';
+import {PostProductionProgressCard} from './PostProductionProgressCard';
+import {PostProductionQueueBar} from './PostProductionQueueBar';
+import {PostProductionScriptPane} from './PostProductionScriptPane';
+import {PostProductionWorkspace} from './PostProductionWorkspace';
+import {ScriptReferencesPanel} from './YoutubeReferenciasColumn';
+import {
+  isScriptReferenceNote,
+  mergeScriptNotesWithReferences,
+  splitScriptCommentsAndReferences,
+  type YoutubeReferencia,
+} from '../../lib/youtubeReferencias';
 import {PublishingSection} from './sections/PublishingSection';
 import {MarkPostedSheet} from '../MarkPostedSheet';
 import {RecordingSection} from './sections/RecordingSection';
@@ -108,6 +125,9 @@ function draftFromContent(content: Content): ContentDraft {
     youtubeDescricao: content.youtubeDescricao,
     youtubeBlocos: content.youtubeBlocos,
     status: content.status,
+    recordedAt: content.recordedAt ?? null,
+    edicaoConcluidaEm: content.edicaoConcluidaEm ?? null,
+    edicaoDispensada: content.edicaoDispensada ?? false,
     publishDate: content.publishDate,
     publishTime: content.publishTime,
     recordingDate: content.recordingDate,
@@ -172,6 +192,11 @@ export function ContentDetailShell({
   const [derivarOpen, setDerivarOpen] = useState(false);
   const [markPostedOpen, setMarkPostedOpen] = useState(false);
   const [mobileDraftOpen, setMobileDraftOpen] = useState(false);
+  const [postProductionPane, setPostProductionPane] = useState<'none' | 'script' | 'references'>('none');
+  const [postProductionFullEditor, setPostProductionFullEditor] = useState(false);
+  const [skipEditConfirmOpen, setSkipEditConfirmOpen] = useState(false);
+  const [scriptSplitPercent, setScriptSplitPercent] = useState(50);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
   const [unpublishConfirm, setUnpublishConfirm] = useState<{
     status: string;
     effects: string[];
@@ -203,7 +228,12 @@ export function ContentDetailShell({
     updates?: Partial<Content>,
     options?: PersistDraftOptions
   ) => Promise<boolean>>(async () => false);
-  const activeTab = getInitialTabForContext(searchParams.get('tab'));
+  const rawTabParam = searchParams.get('tab');
+  const activeTab: ContentDetailTab = rawTabParam
+    ? getInitialTabForContext(rawTabParam)
+    : (!ehPecaDeTexto(content) && isPostProductionMode(content) && getDefaultPostProductionTab(content) === 'publicacao')
+      ? 'publicacao'
+      : 'roteiro';
 
   useEffect(() => {
     if (activeTab !== 'roteiro') setMobileDraftOpen(false);
@@ -229,9 +259,11 @@ export function ContentDetailShell({
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.resolve(ensureDataDomains(['templates'])).then(() => {
-      if (!cancelled) setTemplatesReady(true);
-    });
+    void Promise.resolve(ensureDataDomains(['templates']))
+      .then(() => {
+        if (!cancelled) setTemplatesReady(true);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -241,6 +273,8 @@ export function ContentDetailShell({
     appliedSeriesTemplateRef.current = null;
     pendingSeriesTemplateRef.current = null;
     saveFailedRef.current = false;
+    setPostProductionPane('none');
+    setPostProductionFullEditor(false);
   }, [content.id]);
 
   useEffect(() => {
@@ -251,7 +285,7 @@ export function ContentDetailShell({
 
     let cancelled = false;
     setRecordingBlocksLoading(true);
-    void ensureDataDomains(['recording']).finally(() => {
+    void ensureDataDomains(['recording']).catch(() => undefined).finally(() => {
       if (!cancelled) setRecordingBlocksLoading(false);
     });
 
@@ -328,6 +362,9 @@ export function ContentDetailShell({
     liveContent.title,
     liveContent.script,
     liveContent.status,
+    liveContent.recordedAt,
+    liveContent.edicaoConcluidaEm,
+    liveContent.edicaoDispensada,
     liveContent.seriesId,
     liveContent.temaIds?.join('\0'),
     liveContent.tags?.join('\0'),
@@ -759,6 +796,7 @@ export function ContentDetailShell({
         return;
       case 'finish_edit':
         await persist(edicaoPatch('concluir'));
+        setTab('publicacao');
         return;
       case 'finish_design':
         await persist(designProntoPatch());
@@ -766,9 +804,11 @@ export function ContentDetailShell({
         return;
       case 'skip_edit':
         await persist(edicaoPatch('dispensar'));
+        setTab('publicacao');
         return;
       case 'reopen_edit':
         await persist(edicaoPatch('reabrir'));
+        setTab('roteiro');
         return;
       case 'promote_to_script': {
         const promoted = promoteContentToScript(mergedContent);
@@ -822,11 +862,48 @@ export function ContentDetailShell({
   const blocoSelo = seloDoBloco(mergedContent.id, state.recordingBlocks);
 
   const isIdea = normalizeContentStatus(mergedContent.status) === CONTENT_STATUS.IDEIA;
-  const writingWorkspace = mode === 'desktop' && isWritingWorkspaceEnabled(state.preferences);
-  // Roteiro no computador com Escrita/Gestão: título e "Avançar" descem para a área de escrita;
-  // o cabeçalho fica só com "‹ Criação", "Salvo" e "⋯". Ideia, Gravação e Publicação não mudam.
-  const documentHeader = activeTab === 'roteiro' && !isIdea && writingWorkspace;
   const pecaDeTexto = ehPecaDeTexto(mergedContent);
+  const postProductionMode = !isIdea && !pecaDeTexto && isPostProductionMode(mergedContent);
+  const postProductionDesktop = mode === 'desktop' && postProductionMode && !postProductionFullEditor;
+  const currentPostStep = postProductionMode ? getCurrentPostProductionStep(mergedContent) : null;
+  const serieBreadcrumb = useMemo(() => {
+    if (!draft.seriesId) return [];
+    return caminhoDaSerie(draft.seriesId, state.series).map(node => node.name);
+  }, [draft.seriesId, state.series]);
+  const authorName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Usuario';
+  const {references: postProductionReferences, legacyBlockNotes: postProductionLegacyNotes} = useMemo(
+    () => splitScriptCommentsAndReferences(draft.scriptNotes, draft.youtubeBlocos),
+    [draft.scriptNotes, draft.youtubeBlocos],
+  );
+  const postProductionNotasGerais = draft.referencias ?? (postProductionLegacyNotes || '');
+  const handlePostProductionUpdateReference = (refId: string, patch: {links: string[]; nota?: string}) => {
+    const nextRefs: YoutubeReferencia[] = postProductionReferences.map(item =>
+      item.id === refId ? {...item, links: patch.links, nota: patch.nota} : item,
+    );
+    handleDraftChange({
+      scriptNotes: mergeScriptNotesWithReferences(draft.scriptNotes, nextRefs, authorName),
+      ...(!draft.referencias && postProductionLegacyNotes ? {referencias: postProductionLegacyNotes} : {}),
+    });
+  };
+  const handlePostProductionRemoveReference = (refId: string) => {
+    const nextRefs = postProductionReferences.filter(item => item.id !== refId);
+    handleDraftChange({
+      scriptNotes: mergeScriptNotesWithReferences(draft.scriptNotes, nextRefs, authorName),
+      ...(!draft.referencias && postProductionLegacyNotes ? {referencias: postProductionLegacyNotes} : {}),
+    });
+  };
+  const handlePostProductionNotasChange = (value: string) => {
+    handleDraftChange({
+      referencias: value,
+      ...(postProductionReferences.length > 0 && !(draft.scriptNotes ?? []).some(isScriptReferenceNote)
+        ? {scriptNotes: mergeScriptNotesWithReferences(draft.scriptNotes, postProductionReferences, authorName)}
+        : {}),
+    });
+  };
+  const writingWorkspace = mode === 'desktop' && isWritingWorkspaceEnabled(state.preferences);
+  // Roteiro no computador com Escrita/Gestão (antes da pós-produção): título e ações descem para a área de escrita;
+  // na pós-produção, usa o cabeçalho padrão DesktopPageHeader (como Biblioteca e Séries).
+  const documentHeader = !postProductionDesktop && activeTab === 'roteiro' && !isIdea && writingWorkspace;
   const writingMode = normalizeWritingMode(draft.writingMode);
   const carouselAvailable = isCarouselStorageAvailable();
   const youtubeAvailable = isYoutubeStorageAvailable();
@@ -962,6 +1039,9 @@ export function ContentDetailShell({
         plataformas: draft.plataformas,
       }}
       serie={serie}
+      pilar={pillar}
+      platforms={state.platforms}
+      postingTimeEntries={state.postingTimeEntries}
       redeReferenciaId={state.editorial.redeReferenciaId}
       platformName={platformId => (
         rotuloDaRef(platformId, state.platforms)
@@ -1107,7 +1187,29 @@ export function ContentDetailShell({
           }
           blockName={blocoSelo}
           blockOrder={null}
-          section={detailSection}
+          section={
+            postProductionMode && activeTab === 'publicacao' ? (
+              <div className="stack-md">
+                <PostProductionQueueBar
+                  content={mergedContent}
+                  onFinishEdit={() => void runAction('finish_edit')}
+                  onSkipEdit={() => setSkipEditConfirmOpen(true)}
+                  onReopenEdit={() => void runAction('reopen_edit')}
+                  onMarkPosted={() => setMarkPostedOpen(true)}
+                  busy={isDeleting}
+                />
+                <PostProductionWorkspace
+                  contentId={mergedContent.id}
+                  draft={draft}
+                  pilar={pillar}
+                  serie={serie}
+                  alerts={postingAlerts}
+                  onChange={handleDraftChange}
+                  onMarkPosted={() => setMarkPostedOpen(true)}
+                />
+              </div>
+            ) : detailSection
+          }
           onRetrySave={() => void persist()}
           // Enquanto o texto carrega não há o que dizer sobre salvar; antes aparecia "Salvo" sobre o esqueleto.
           saveHint={bodyLoading ? undefined : saveHint}
@@ -1149,10 +1251,78 @@ export function ContentDetailShell({
           onConfirm={() => void handleDelete()}
           onCancel={() => setDeleteConfirmOpen(false)}
         />
+        <ConfirmModal
+          open={skipEditConfirmOpen}
+          message="Dispensar edição? O conteúdo passará diretamente para a etapa Editado e exibirá as ações de publicação."
+          confirmLabel="Dispensar edição"
+          cancelLabel="Voltar"
+          onConfirm={() => {
+            setSkipEditConfirmOpen(false);
+            void runAction('skip_edit');
+          }}
+          onCancel={() => setSkipEditConfirmOpen(false)}
+        />
         {derivarDialog}
       </>
     );
   }
+
+  const postProductionHeaderActions = postProductionDesktop ? (
+    <>
+      {!isCarouselContent(mergedContent) ? (
+        <AppButton
+          size="sm"
+          variant="secondary"
+          leftIcon={<Link2 className="h-4 w-4" />}
+          aria-pressed={postProductionPane === 'references'}
+          onClick={() =>
+            setPostProductionPane(previous => (previous === 'references' ? 'none' : 'references'))
+          }
+          className={cn(
+            'rounded-[var(--radius-pill)]',
+            (postProductionPane === 'references' || currentPostStep === 'em_edicao')
+              && 'border-[var(--brand-accent)]/35 bg-[var(--brand-accent-soft,var(--bg-hover))] text-[var(--brand-accent-strong)]',
+          )}
+        >
+          {postProductionReferences.length > 0
+            ? `Referências · ${postProductionReferences.length}`
+            : 'Referências'}
+        </AppButton>
+      ) : null}
+      <AppButton
+        size="sm"
+        variant="secondary"
+        leftIcon={<FileText className="h-4 w-4" />}
+        aria-pressed={postProductionPane === 'script'}
+        onClick={() =>
+          setPostProductionPane(previous => (previous === 'script' ? 'none' : 'script'))
+        }
+        className={cn(
+          postProductionPane === 'script'
+            && 'border-[var(--border-strong)] bg-[var(--bg-hover)] text-[var(--text-primary)]',
+        )}
+      >
+        {postProductionPane === 'script' ? 'Fechar roteiro' : 'Abrir roteiro'}
+      </AppButton>
+    </>
+  ) : undefined;
+
+  const postProductionHeaderBadges = postProductionDesktop ? (() => {
+    const selo = statusNaTela(mergedContent, state.platforms);
+    return (
+      <>
+        <Badge variant="status" status={selo.status}>
+          {selo.rotulo}
+        </Badge>
+        {pillar ? <Badge variant="neutral">{pillar.nome}</Badge> : null}
+        {serieBreadcrumb.length > 0 ? (
+          <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">
+            · {serieBreadcrumb.join(' / ')}
+          </Text>
+        ) : null}
+      </>
+    );
+  })() : undefined;
 
   return (
     <>
@@ -1175,16 +1345,18 @@ export function ContentDetailShell({
             saveHint={saveHint}
             pilar={pillar}
             authorName={user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Usuario'}
-            compact={activeTab === 'roteiro'}
+            compact={postProductionDesktop || activeTab === 'roteiro'}
             breadcrumbMode={activeTab === 'roteiro' ? 'pipeline' : 'content'}
             saveState={editorSaveState}
             contentKind={isIdea ? 'idea' : 'script'}
             variant={documentHeader ? 'document' : 'default'}
             writingModes={writingModesMenu}
+            customActions={postProductionHeaderActions}
+            headerBadges={postProductionHeaderBadges}
           />
         )}
         navigation={
-          !isIdea && !documentHeader ? (
+          !isIdea && !documentHeader && !postProductionDesktop ? (
             <ContentPipelineStepper
               content={mergedContent}
               activeTab={activeTab}
@@ -1195,25 +1367,141 @@ export function ContentDetailShell({
           ) : undefined
         }
       >
-        <div className={cn('flex flex-col', activeTab === 'roteiro' ? 'gap-4' : 'gap-6')}>
-          {activeTab === 'roteiro' ? (
-            detailSection
-          ) : (
-            <div className="grid-editor">
-              <div className="min-w-0">{detailSection}</div>
-              <aside className="min-w-0 stack-lg xl:border-l xl:border-[var(--border-color)] xl:pl-6">
-                <ContentOperationalPanel
-                  draft={draft}
-                  series={state.series}
-                  pilares={state.pilares}
-                  authorName={user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Usuario'}
-                  onChange={handleDraftChange}
-                  density="compact"
-                  showTitle={false}
-                  hidePublishSchedule={activeTab === 'publicacao'}
-                />
-              </aside>
+        <div className={cn('flex flex-col', activeTab === 'roteiro' || postProductionDesktop ? 'gap-4' : 'gap-6')}>
+          {postProductionDesktop ? (
+            <div className="stack-md">
+              <PostProductionQueueBar
+                content={mergedContent}
+                onFinishEdit={() => void runAction('finish_edit')}
+                onSkipEdit={() => setSkipEditConfirmOpen(true)}
+                onReopenEdit={() => void runAction('reopen_edit')}
+                onMarkPosted={() => setMarkPostedOpen(true)}
+                busy={isDeleting}
+              />
+
+              {postProductionPane === 'none' ? (
+                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_356px]">
+                  <div className="min-w-0">
+                    <PostProductionWorkspace
+                      contentId={mergedContent.id}
+                      draft={draft}
+                      pilar={pillar}
+                      serie={serie}
+                      alerts={postingAlerts}
+                      onChange={handleDraftChange}
+                      onMarkPosted={() => setMarkPostedOpen(true)}
+                    />
+                  </div>
+                  <div className="min-w-0 stack-md lg:sticky lg:top-4 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto custom-scrollbar">
+                    <PostProductionProgressCard
+                      content={mergedContent}
+                      platforms={state.platforms}
+                    />
+                    <ContentOperationalPanel
+                      variant="inspector"
+                      draft={draft}
+                      series={state.series}
+                      pilares={state.pilares}
+                      authorName={authorName}
+                      onChange={handleDraftChange}
+                      density="compact"
+                      showTitle={false}
+                      hidePublishSchedule
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div ref={splitContainerRef} className="flex min-w-0 items-start gap-0">
+                  <div className="min-w-0 flex-1 pr-2">
+                    <PostProductionWorkspace
+                      contentId={mergedContent.id}
+                      draft={draft}
+                      pilar={pillar}
+                      serie={serie}
+                      alerts={postingAlerts}
+                      onChange={handleDraftChange}
+                      onMarkPosted={() => setMarkPostedOpen(true)}
+                    />
+                  </div>
+                  <DraftSplitDivider
+                    className="self-stretch"
+                    onDrag={clientX => {
+                      const rect = splitContainerRef.current?.getBoundingClientRect();
+                      if (!rect || rect.width <= 0) return;
+                      const next = Math.round(((rect.right - clientX) / rect.width) * 100);
+                      setScriptSplitPercent(Math.max(30, Math.min(70, next)));
+                    }}
+                  />
+                  <div style={{width: `calc(${scriptSplitPercent}% - 0.75rem)`}} className="min-w-0 shrink-0 pl-2">
+                    {postProductionPane === 'script' ? (
+                      <PostProductionScriptPane
+                        title={draft.title}
+                        script={draft.script ?? ''}
+                        writingMode={draft.writingMode}
+                        carouselSlides={draft.carouselSlides}
+                        onClose={() => setPostProductionPane('none')}
+                        onOpenFullEditor={() => {
+                          setPostProductionPane('none');
+                          setPostProductionFullEditor(true);
+                          setTab('roteiro');
+                        }}
+                        className="sticky top-4 max-h-[calc(100vh-3rem)] rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-elevated)]"
+                      />
+                    ) : (
+                      <ScriptReferencesPanel
+                        referenciasItens={postProductionReferences}
+                        roteiroHtml={draft.script ?? ''}
+                        notasGerais={postProductionNotasGerais}
+                        pendingSelection={null}
+                        activeRefId={null}
+                        onSaveNew={() => undefined}
+                        onCancelNew={() => undefined}
+                        onUpdateItem={handlePostProductionUpdateReference}
+                        onRemoveItem={handlePostProductionRemoveReference}
+                        onSelectItem={() => setPostProductionPane('script')}
+                        onNotasChange={handlePostProductionNotasChange}
+                        onClose={() => setPostProductionPane('none')}
+                        className="sticky top-4 max-h-[calc(100vh-3rem)] rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-elevated)]"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              {postProductionMode && postProductionFullEditor ? (
+                <div className="flex items-center justify-between gap-2">
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<ArrowLeft className="h-4 w-4" />}
+                    onClick={() => setPostProductionFullEditor(false)}
+                  >
+                    Voltar para pós-produção
+                  </AppButton>
+                </div>
+              ) : null}
+              {activeTab === 'roteiro' ? (
+                detailSection
+              ) : (
+                <div className="grid-editor">
+                  <div className="min-w-0">{detailSection}</div>
+                  <ContentOperationalPanel
+                    variant="inspector"
+                    draft={draft}
+                    series={state.series}
+                    pilares={state.pilares}
+                    authorName={authorName}
+                    onChange={handleDraftChange}
+                    density="compact"
+                    showTitle={false}
+                    hidePublishSchedule={activeTab === 'publicacao'}
+                    className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto custom-scrollbar"
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
       </PageLayout>
@@ -1245,6 +1533,17 @@ export function ContentDetailShell({
         confirmDisabled={isDeleting}
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteConfirmOpen(false)}
+      />
+      <ConfirmModal
+        open={skipEditConfirmOpen}
+        message="Dispensar edição? O conteúdo passará diretamente para a etapa Editado e exibirá as ações de publicação."
+        confirmLabel="Dispensar edição"
+        cancelLabel="Voltar"
+        onConfirm={() => {
+          setSkipEditConfirmOpen(false);
+          void runAction('skip_edit');
+        }}
+        onCancel={() => setSkipEditConfirmOpen(false)}
       />
       {derivarDialog}
     </>

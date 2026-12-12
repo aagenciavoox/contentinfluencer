@@ -305,9 +305,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const failedContentSaves = useRef(new Set<string>());
+  const persistBeforeUnloadAttached = useRef(false);
+
+  const handlePersistBeforeUnload = useCallback((event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = '';
+  }, []);
+
+  const syncPersistBeforeUnload = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const hasPending = pendingPersistCount.current > 0;
+    if (hasPending === persistBeforeUnloadAttached.current) return;
+    persistBeforeUnloadAttached.current = hasPending;
+    if (hasPending) {
+      window.addEventListener('beforeunload', handlePersistBeforeUnload);
+    } else {
+      window.removeEventListener('beforeunload', handlePersistBeforeUnload);
+    }
+  }, [handlePersistBeforeUnload]);
+
+  useEffect(() => () => {
+    if (persistBeforeUnloadAttached.current && typeof window !== 'undefined') {
+      window.removeEventListener('beforeunload', handlePersistBeforeUnload);
+      persistBeforeUnloadAttached.current = false;
+    }
+  }, [handlePersistBeforeUnload]);
 
   const runPersist = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     pendingPersistCount.current += 1;
+    syncPersistBeforeUnload();
     touchLocalMutation();
     // Gravações seguem em fila para não se atropelarem, sem prender quem já seguiu na tela.
     const job = persistTail.current.then(fn, fn);
@@ -316,9 +342,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return await job;
     } finally {
       pendingPersistCount.current = Math.max(0, pendingPersistCount.current - 1);
+      syncPersistBeforeUnload();
       touchLocalMutation();
     }
-  }, [touchLocalMutation]);
+  }, [syncPersistBeforeUnload, touchLocalMutation]);
 
   const invalidateListCaches = useCallback((namespaces?: string[]) => {
     if (!namespaces) {
@@ -589,11 +616,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const reporSeARecargaNaoConfirmou = useCallback(async (snapshot: AppState | null) => {
     try {
       const resultado = await refreshFromServer({ silent: true, quiet: true, force: true });
-      // Outra gravação seguia em fila e a recarga nem saiu. O que não foi salvo volta para a tela.
-      if (resultado === 'wait' && snapshot) dispatch({ type: 'SET_DATA', payload: snapshot });
+      if (resultado !== 'wait') return;
+      // Outra gravação mais nova segue na fila: não sobrescreve com o snapshot antigo;
+      // aguarda a fila esvaziar para sincronizar com o servidor.
+      if (pendingPersistCount.current > 0) {
+        await persistTail.current;
+        if (pendingPersistCount.current === 0) {
+          await refreshFromServer({ silent: true, quiet: true, force: true });
+        }
+        return;
+      }
+      if (snapshot) dispatch({ type: 'SET_DATA', payload: snapshot });
     } catch (refreshErr) {
       console.error('[Sync] Server refresh also failed, restoring from snapshot:', refreshErr);
-      if (snapshot) dispatch({ type: 'SET_DATA', payload: snapshot });
+      if (pendingPersistCount.current === 0 && snapshot) {
+        dispatch({ type: 'SET_DATA', payload: snapshot });
+      }
     }
   }, [refreshFromServer]);
 

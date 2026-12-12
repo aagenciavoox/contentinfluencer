@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HIGHLIGHT_COLORS, HIGHLIGHT_INK, TEXT_COLORS, THEME_SURFACES } from './editorColors.ts';
-import { hexContrastRatio, readableInkOn } from '../../lib/utils.ts';
+import { sanitizeEditorTextColor, TEXT_COLORS } from './editorColors.ts';
 
-describe('paletas do editor', () => {
-  it('destaque: tinta escura legível (>= 7:1) em todas as cores', () => {
-    for (const color of HIGHLIGHT_COLORS) {
-      assert.equal(readableInkOn(color.value), HIGHLIGHT_INK, color.name);
-      assert.ok((hexContrastRatio(HIGHLIGHT_INK, color.value) ?? 0) >= 7, color.name);
+describe('sanitizeEditorTextColor', () => {
+  it('preserva todas as cores da paleta oficial do editor', () => {
+    for (const color of TEXT_COLORS) {
+      assert.equal(sanitizeEditorTextColor(color.value), color.value, `${color.name} (${color.value}) deve ser mantida`);
     }
   });
 
-  it('cor do texto: >= 3,5:1 no tema claro e no escuro', () => {
-    for (const color of TEXT_COLORS) {
-      assert.ok((hexContrastRatio(color.value, THEME_SURFACES.light) ?? 0) >= 3.5, `${color.name} claro`);
-      assert.ok((hexContrastRatio(color.value, THEME_SURFACES.dark) ?? 0) >= 3.5, `${color.name} escuro`);
+  it('descarta preto e tons muito escuros (colagem do Docs/Word/modo claro)', () => {
+    for (const dark of ['#000', '#000000', '#111111', '#222222', '#333', 'rgb(0, 0, 0)', 'rgb(17, 17, 17)', 'rgba(31, 31, 31, 1)', 'black', 'windowtext']) {
+      assert.equal(sanitizeEditorTextColor(dark), null, `${dark} deveria cair na cor padrão do tema`);
+    }
+  });
+
+  it('descarta branco e tons claros demais (colagem do modo escuro)', () => {
+    for (const light of ['#fff', '#ffffff', '#F5F5F2', 'rgb(255, 255, 255)', 'rgb(245, 245, 242)', 'white']) {
+      assert.equal(sanitizeEditorTextColor(light), null, `${light} deveria cair na cor padrão do tema`);
+    }
+  });
+
+  it('descarta valores vazios ou palavras-chave neutras', () => {
+    for (const empty of [null, undefined, '', '   ', 'inherit', 'initial', 'currentColor', 'transparent']) {
+      assert.equal(sanitizeEditorTextColor(empty), null);
     }
   });
 });

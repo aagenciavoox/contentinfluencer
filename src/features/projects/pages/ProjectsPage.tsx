@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, Handshake, DollarSign, CalendarDays, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAppContext } from '../../../context/AppContext';
+import { resolveDomainStatus } from '../../../context/domainLoading';
 import { useAuth } from '../../../context/AuthContext';
+import { useDomainsReady } from '../../../hooks/useDomainsReady';
 import { EMPTY } from '../../../lib/uiCopy';
 import { type Projeto } from '../../../lib/database';
 import { dia } from '../../../lib/dates';
@@ -14,6 +16,7 @@ import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Badge } from '../../../components/ui/Badge';
 import { EmptyState } from '../../../components/ui/EmptyState';
+import { QueryViewState } from '../../../components/ui/QueryViewState';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { FilterBar } from '../../../components/ui/FilterBar';
@@ -51,7 +54,9 @@ export const PROJECT_STATUS_LABEL: Record<string, string> = {
 };
 
 export function ProjectsPage() {
-  const { state, dispatch } = useAppContext();
+  const { state, dispatch, domainStatus, ensureDataDomains } = useAppContext();
+  const projectsReady = useDomainsReady(['projects']);
+  const projectsError = !projectsReady && resolveDomainStatus(domainStatus, 'projects') === 'error';
   const hojeKey = format(new Date(), 'yyyy-MM-dd');
   // Publi é compromisso externo: data que passou ganha destaque se a opção de prazos reais estiver ligada.
   const destacarPrazos = getGentleExperienceSettings(state.preferences).realDeadlineHighlights;
@@ -309,7 +314,19 @@ export function ProjectsPage() {
       )}
     >
       {/* Lista */}
-      {projetos.length === 0 && state.projetos.length > 0 ? (
+      {!projectsReady && state.projetos.length === 0 ? (
+        <QueryViewState
+          status={projectsError ? 'error' : 'loading'}
+          emptyTitle={EMPTY.projetos.title}
+          emptyDescription={EMPTY.projetos.description}
+          skeletonVariant="card"
+          skeletonCount={6}
+          errorMessage="Não foi possível carregar os projetos."
+          onRetry={() => { void ensureDataDomains(['projects'], { force: true }).catch(() => undefined); }}
+        >
+          {null}
+        </QueryViewState>
+      ) : projetos.length === 0 && state.projetos.length > 0 ? (
         // Há projetos, mas a busca ou o filtro esconderam todos: o caminho é limpar, não criar outro.
         <EmptyState
           icon={<Handshake className="h-10 w-10" />}

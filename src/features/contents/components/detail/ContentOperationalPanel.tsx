@@ -2,7 +2,7 @@ import { TextCount } from '../../../../components/ui/TextCount';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {getDay, parseISO} from 'date-fns';
-import {CalendarClock, ChevronDown, Clock, ExternalLink, ImageIcon, Layers, ListChecks, Palette, Sun, Target, Video, Zap} from 'lucide-react';
+import {CalendarClock, Check, ChevronDown, Clock, ExternalLink, ImageIcon, Layers, ListChecks, Palette, Plus, SlidersHorizontal, Sun, Target, Video, Zap} from 'lucide-react';
 import type {Content, EnergiaNivel, Pilar, Serie, Temporada} from '../../../../lib/databaseTypes';
 import {escopoTemporadas, temporadaNoEscopo, temporadasDoEscopo} from '../../../editorial/lib/temporadas';
 import {caminhoDaSerie, filhosDaSerie} from '../../../editorial/lib/serieArvore';
@@ -91,7 +91,7 @@ interface ContentOperationalPanelProps {
   onChange: (updates: Partial<OperationalDraft>) => void;
   density?: 'default' | 'compact';
   layout?: 'property' | 'form';
-  variant?: 'default' | 'cards';
+  variant?: 'default' | 'cards' | 'inspector';
   showTitle?: boolean;
   className?: string;
   authorName?: string;
@@ -110,6 +110,87 @@ interface ContentOperationalPanelProps {
   mobileDraftRow?: ReactNode;
   /** Controles de modo de escrita / tipografia no recolhível "Formatação do texto". */
   mobileTextFormatting?: ReactNode;
+}
+
+function InspectorGroup({
+  title,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details open={defaultOpen} className="group border-b border-[var(--border-color)] last:border-b-0">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3.5 select-none transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&::-webkit-details-marker]:hidden">
+        <Text variant="bodyStrong" as="span" className="text-[var(--text-primary)]">
+          {title}
+        </Text>
+        <ChevronDown
+          className="h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform duration-150 -rotate-90 group-open:rotate-0"
+          aria-hidden
+        />
+      </summary>
+      <div className="stack-sm px-4 pb-4 pt-1">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+function InspectorRow({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid min-h-9 grid-cols-[7.25rem_minmax(0,1fr)] items-center gap-2">
+      <span className="inline-flex min-w-0 items-center gap-2 t-meta text-[var(--text-secondary)]">
+        <span className="shrink-0 text-[var(--text-tertiary)] [&>svg]:h-3.5 [&>svg]:w-3.5" aria-hidden>
+          {icon}
+        </span>
+        <span className="truncate">{label}</span>
+      </span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function InspectorSelect({
+  value,
+  onChange,
+  ariaLabel,
+  children,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel: string;
+  children: ReactNode;
+}) {
+  const options = selectOptionsFromChildren(children);
+  const currentLabel = options.find(option => option.value === value)?.label ?? value;
+  return (
+    <div className="relative min-w-0">
+      <SelectMenu
+        value={value}
+        onChange={onChange}
+        options={options}
+        ariaLabel={ariaLabel}
+        triggerClassName="flex min-h-9 w-full items-center rounded-[var(--radius-input)] border border-transparent bg-[var(--bg-hover)] px-3 py-1.5 pr-8 text-left t-secondary text-[var(--text-primary)] transition-colors hover:border-[var(--border-color)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+      >
+        <span className="min-w-0 flex-1 truncate">{currentLabel}</span>
+      </SelectMenu>
+      <ChevronDown
+        className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]"
+        aria-hidden
+      />
+    </div>
+  );
 }
 
 function AsideAccordion({
@@ -512,7 +593,7 @@ export function ContentOperationalPanel({
   const {state, ensureDataDomains} = useAppContext();
   const navigate = useNavigate();
   useEffect(() => {
-    void ensureDataDomains(['library', 'production']);
+    void ensureDataDomains(['library', 'production']).catch(() => undefined);
   }, [ensureDataDomains]);
   const publishDateOnly = draft.publishDate ? draft.publishDate.slice(0, 10) : '';
   // Mesma data principal da aba Publicação: as contas previstas acompanham, como no Calendário.
@@ -1318,6 +1399,320 @@ export function ContentOperationalPanel({
             </Text>
           ) : null}
         </div>
+      </>
+    );
+  }
+
+  if (variant === 'inspector' && !mobileSummary) {
+    const funcaoAtual = resolveFuncao(draft, linkedSerie);
+    const contaNaGradeAtual = draft.contaNaGrade !== false;
+    return (
+      <>
+        {avisoTrocaSerie}
+        <Surface
+          as="aside"
+          variant="outlined"
+          padding="none"
+          aria-label="Propriedades do conteúdo"
+          className={cn('min-w-0 bg-[var(--bg-elevated)]', className)}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-color)] px-4 py-3.5">
+            <Text variant="sectionTitle" as="h2">Propriedades</Text>
+            <SlidersHorizontal className="h-4 w-4 text-[var(--text-tertiary)]" aria-hidden />
+          </div>
+
+          <InspectorGroup title="Identidade editorial" defaultOpen={false}>
+            <InspectorRow label="Série / Quadro" icon={<Layers />}>
+              <div className="flex items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <InspectorSelect
+                    ariaLabel="Série / Quadro"
+                    value={seriePrincipal?.id ?? ''}
+                    onChange={val => pedirTrocaSerie(val || null)}
+                  >
+                    <option value="">Sem série</option>
+                    {seriesPrincipais.map(serie => (
+                      <option key={serie.id} value={serie.id}>
+                        {serie.name}
+                      </option>
+                    ))}
+                  </InspectorSelect>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/series?nova=serie')}
+                  aria-label="Criar nova série"
+                  title="Criar nova série"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+            </InspectorRow>
+
+            {seriePrincipal && quadrosDaSerie.length > 0 ? (
+              <InspectorRow label="Quadro" icon={<Layers />}>
+                <InspectorSelect
+                  ariaLabel="Quadro"
+                  value={tipoLinked === 'quadro' && linkedSerie ? linkedSerie.id : ''}
+                  onChange={val => aplicarSerie(val || seriePrincipal.id)}
+                >
+                  <option value="">Sem quadro</option>
+                  {quadrosDaSerie.map(quadro => (
+                    <option key={quadro.id} value={quadro.id}>{quadro.name}</option>
+                  ))}
+                </InspectorSelect>
+              </InspectorRow>
+            ) : null}
+
+            {escopoTemp ? (
+              <InspectorRow label="Temporada" icon={<Layers />}>
+                <InspectorSelect
+                  ariaLabel="Temporada"
+                  value={draft.temporadaId ?? ''}
+                  onChange={val => onChange({ temporadaId: val || null })}
+                >
+                  <option value="">Sem temporada</option>
+                  {tempsDoEscopo.map(temp => (
+                    <option key={temp.id} value={temp.id}>{temp.nome}</option>
+                  ))}
+                  {temporadaFora && draft.temporadaId ? (
+                    <option value={draft.temporadaId}>
+                      {temporadas.find(t => t.id === draft.temporadaId)?.nome ?? 'Outro escopo'} (reorganizar)
+                    </option>
+                  ) : null}
+                </InspectorSelect>
+              </InspectorRow>
+            ) : null}
+
+            <div className="pt-1 stack-sm">
+              <div className="stack-xs">
+                <Text variant="meta" as="span" className="text-[var(--text-secondary)]">Temas</Text>
+                <TemaField
+                  temaIds={draft.temaIds ?? []}
+                  onChange={temaIds => onChange({temaIds})}
+                  selectProps={{
+                    hideLabel: true,
+                    placeholder: 'Adicionar tema...',
+                  }}
+                />
+              </div>
+              <div className="stack-xs">
+                <Text variant="meta" as="span" className="text-[var(--text-secondary)]">Mídias citadas</Text>
+                <LivroMultiSelect
+                  livroIds={draft.livroIds}
+                  bibliotecaItemId={draft.bibliotecaItemId}
+                  bibliotecaItems={state.bibliotecaItems}
+                  onChange={onChange}
+                  selectProps={{
+                    hideLabel: true,
+                    searchable: true,
+                    placeholder: 'Escolher na biblioteca...',
+                  }}
+                />
+              </div>
+            </div>
+          </InspectorGroup>
+
+          <InspectorGroup title="Estratégia de conteúdo" defaultOpen={false}>
+            <InspectorRow label="Pilar" icon={<Palette />}>
+              <InspectorSelect
+                ariaLabel="Pilar"
+                value={pilarEfetivoId ?? ''}
+                onChange={val => onChange(marcarEscolhaManual(draft, 'pilar', val || null))}
+              >
+                <option value="">{rotuloSemPilar}</option>
+                {opcoesDePilar.map(pilar => (
+                  <option key={pilar.id} value={pilar.id}>
+                    {pilar.ativo ? pilar.nome : `${pilar.nome} (inativo)`}
+                  </option>
+                ))}
+              </InspectorSelect>
+            </InspectorRow>
+
+            <InspectorRow label="Formato visual" icon={<ImageIcon />}>
+              <InspectorSelect
+                ariaLabel="Formato visual"
+                value={draft.formatoVisual ?? ''}
+                onChange={val => onChange({formatoVisual: val || null})}
+              >
+                <option value="">Sem formato</option>
+                {visualFormats.map(format => (
+                  <option key={format} value={format}>{getVisualFormatLabel(format)}</option>
+                ))}
+              </InspectorSelect>
+            </InspectorRow>
+
+            <InspectorRow label="Energia" icon={<Zap />}>
+              <InspectorSelect
+                ariaLabel="Energia"
+                value={draft.energiaNecessaria ?? ''}
+                onChange={val => onChange({energiaNecessaria: (val || null) as EnergiaNivel | null})}
+              >
+                <option value="">Não definida</option>
+                <option value="baixa">Baixa</option>
+                <option value="média">Média</option>
+                <option value="alta">Alta</option>
+              </InspectorSelect>
+            </InspectorRow>
+
+            <InspectorRow label="Objetivo" icon={<Target />}>
+              <InspectorSelect
+                ariaLabel="Objetivo"
+                value={funcaoAtual.funcao ?? ''}
+                onChange={val => {
+                  const chosen = isFuncaoEditorial(val) ? val : null;
+                  onChange({
+                    funcao: chosen,
+                    funcaoOrigem: chosen ? 'escolhida' : null,
+                  });
+                }}
+              >
+                <option value="">Não definido</option>
+                {FUNCOES.map(f => (
+                  <option key={f} value={f}>{FUNCAO_LABELS[f]}</option>
+                ))}
+              </InspectorSelect>
+            </InspectorRow>
+
+            <InspectorRow label="Metas" icon={<Check />}>
+              <label className="inline-flex cursor-pointer items-center gap-2 t-secondary text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={contaNaGradeAtual}
+                  onChange={event =>
+                    onChange({
+                      contaNaGrade: event.target.checked,
+                      contaNaGradeOrigem: 'manual',
+                    })
+                  }
+                  className="h-4 w-4 rounded-[var(--radius-sm)] accent-[var(--brand-accent-strong)]"
+                />
+                <span>Conta nas metas</span>
+              </label>
+            </InspectorRow>
+
+            <InspectorRow label="Janela" icon={<Clock />}>
+              <InspectorSelect
+                ariaLabel="Janela"
+                value={postingWindow?.id ?? ''}
+                onChange={val => {
+                  const windowId = val as PostingWindowId | '';
+                  const window = POSTING_WINDOWS.find(item => item.id === windowId);
+                  onChange({publishTime: window?.defaultTime ?? null});
+                }}
+              >
+                <option value="">Selecionar janela...</option>
+                {POSTING_WINDOWS.map(window => (
+                  <option key={window.id} value={window.id}>
+                    {window.label}
+                  </option>
+                ))}
+              </InspectorSelect>
+            </InspectorRow>
+          </InspectorGroup>
+
+          <InspectorGroup title="Herança da série" defaultOpen={false}>
+            {linhasDeHeranca.length > 0 ? (
+              <div className="stack-xs">
+                {linhasDeHeranca.map(linha => (
+                  <Text key={linha.campo} variant="meta" as="p" className="text-[var(--text-secondary)]">
+                    <span className="text-[var(--text-primary)]">{linha.rotulo}: {linha.valor}</span> · {linha.origem}
+                  </Text>
+                ))}
+              </div>
+            ) : (
+              <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+                Nenhuma herança ativa neste conteúdo.
+              </Text>
+            )}
+            {linkedSerie ? (
+              <PropertyRow
+                label="Central da série"
+                icon={<ExternalLink />}
+                onClick={() => navigate('/series/' + linkedSerie.id)}
+              >
+                <span className="min-w-0 truncate">{linkedSerie.name}</span>
+              </PropertyRow>
+            ) : null}
+          </InspectorGroup>
+
+          <InspectorGroup title="Agendamento e produção" defaultOpen={false}>
+            <InspectorRow label="Status" icon={<Check />}>
+              <SelectMenu
+                value={statusWithReviewStage(draft.status, isReviewStageEnabled(state.preferences))}
+                onChange={status => onChange({status})}
+                options={allowedStatuses.map(status => ({value: status, label: status}))}
+                ariaLabel="Status"
+                triggerClassName="inline-flex min-h-8 items-center rounded-[var(--radius-sm)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+              >
+                <Badge variant="status" status={getDisplayStatus({status: draft.status, publishDate: draft.publishDate, postedAt: draft.postedAt ?? null})}>
+                  {getDisplayStatus({status: draft.status, publishDate: draft.publishDate, postedAt: draft.postedAt ?? null})}
+                </Badge>
+              </SelectMenu>
+            </InspectorRow>
+
+            <InspectorRow label="Gravação" icon={<Video />}>
+              <PropertyDatePicker
+                variant="field"
+                ariaLabel="Data de gravação"
+                placeholder="Selecionar..."
+                className="min-h-9 border-transparent bg-[var(--bg-hover)] py-1.5"
+                value={draft.recordingDate ? draft.recordingDate.slice(0, 10) : null}
+                onChange={date => onChange({recordingDate: toIsoDate(date)})}
+              />
+            </InspectorRow>
+
+            {!hidePublishSchedule ? (
+              <InspectorRow label="Publicação" icon={<CalendarClock />}>
+                <PropertyDatePicker
+                  variant="field"
+                  ariaLabel="Data de publicação"
+                  placeholder="Selecionar..."
+                  className="min-h-9 border-transparent bg-[var(--bg-hover)] py-1.5"
+                  value={publishDateOnly || null}
+                  onChange={mudarPublicacao}
+                />
+              </InspectorRow>
+            ) : null}
+
+            {publishDateOnly && !hidePublishSchedule ? (
+              <>
+                <InspectorRow label="Hora" icon={<Clock />}>
+                  <PropertyInput
+                    type="time"
+                    value={draft.publishTime ?? ''}
+                    onChange={event => onChange({publishTime: event.target.value || null})}
+                    className={cn('min-h-9 rounded-[var(--radius-input)] bg-[var(--bg-hover)] px-3', !draft.publishTime && 'property-row-value--empty')}
+                  />
+                </InspectorRow>
+                <PostingTimeSuggestions
+                  date={publishDateOnly}
+                  selectedTime={draft.publishTime ?? ''}
+                  postingTimeEntries={state.postingTimeEntries}
+                  platforms={state.platforms}
+                  pilar={linkedPilar}
+                  onSelect={time => onChange({publishTime: time})}
+                />
+              </>
+            ) : null}
+
+            <div className="pt-1 stack-xs">
+              <Text variant="meta" as="label" className="text-[var(--text-secondary)]">
+                Observações
+              </Text>
+              <PropertyTextarea
+                value={draft.notes ?? ''}
+                onChange={event => onChange({notes: event.target.value.slice(0, NOTES_MAX)})}
+                className="w-full"
+                placeholder="Links, instruções de edição, capa, cortes..."
+              />
+              <div className="flex justify-end">
+                <TextCount value={draft.notes ?? ''} limit={NOTES_MAX} />
+              </div>
+            </div>
+          </InspectorGroup>
+        </Surface>
       </>
     );
   }

@@ -128,12 +128,39 @@ export function CampanhaPublicaPage() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!token) { setNotFound(true); setLoading(false); return; }
-    fetchCampanhaPublica(token).then(result => {
-      if (!result) setNotFound(true);
-      else setData(result);
+    if (!token) {
+      setData(null);
+      setNotFound(true);
       setLoading(false);
-    });
+      return;
+    }
+
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+
+    void fetchCampanhaPublica(token)
+      .then(result => {
+        if (!active) return;
+        if (!result) {
+          setData(null);
+          setNotFound(true);
+        } else {
+          setData(result);
+        }
+        setLoading(false);
+      })
+      .catch(error => {
+        console.error('[CampanhaPublicaPage] fetch failed:', error);
+        if (!active) return;
+        setData(null);
+        setNotFound(true);
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [token]);
 
   if (loading) {

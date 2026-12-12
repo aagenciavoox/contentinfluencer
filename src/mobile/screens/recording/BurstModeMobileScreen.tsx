@@ -346,7 +346,7 @@ export function BurstModeMobileScreen({
           pauseAtSectionEnd: nextSettings.pauseAtSectionEnd,
         },
       },
-    }, {silent: true});
+    }, {silent: true}).catch(() => undefined);
   }, [dispatch]);
 
   const closeSettings = useCallback(() => {

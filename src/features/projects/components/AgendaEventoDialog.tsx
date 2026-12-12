@@ -274,6 +274,7 @@ export function AgendaEventoDialog({
       projetoLivroId: periodo ? projetoLivroId : null,
       bibliotecaItemId: periodo ? bibliotecaItemId : null,
       planoLeitura,
+      completedAt: item?.completedAt ?? null,
       createdAt: item?.createdAt || agora,
     }, livroNovo, livroBibliotecaNovo);
   };

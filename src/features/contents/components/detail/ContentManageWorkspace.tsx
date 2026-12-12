@@ -1,4 +1,4 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {Clapperboard, Search} from 'lucide-react';
 import {PropertyDatePicker} from '../../../../components/ui/PropertyDatePicker';
@@ -7,10 +7,20 @@ import {SelectField} from '../../../../components/ui/SelectField';
 import {selectOptionsFromChildren} from '../../../../components/ui/SelectMenu';
 import {Surface} from '../../../../components/ui/Surface';
 import {Text} from '../../../../components/ui/Text';
+import {TimeField} from '../../../../components/ui/TimeField';
 import {useAppContext} from '../../../../context/AppContext';
 import type {Pilar, Serie} from '../../../../lib/databaseTypes';
+import {dia} from '../../../../lib/dates';
 import {cn} from '../../../../lib/utils';
 import {CONTENT_STATUS, getContentBlockSummary, getStatusOptions, statusWithReviewStage} from '../../lib/contentPipeline';
+import {mudarDataPrincipal, mudarHoraPrincipal} from '../../lib/dataPrincipal';
+import {isPostProductionMode} from '../../lib/postProductionFlow';
+import {
+  isScriptReferenceNote,
+  mergeScriptNotesWithReferences,
+  splitScriptCommentsAndReferences,
+  type YoutubeReferencia,
+} from '../../lib/youtubeReferencias';
 import {isReviewStageEnabled} from '../../../settings/lib/reviewStage';
 import {aplicarEscolhasDaSerie, marcarEscolhaManual} from '../../../editorial/lib/escolhasSerie';
 import {pilarDoConteudo} from '../../../editorial/lib/herancaSerie';
@@ -21,7 +31,9 @@ import {FuncaoEditorialFields} from './ContentOperationalPanel';
 import {AvisoTrocaSerieModal} from './DerivarConteudoDialog';
 import {LivroMultiSelect} from './LivroMultiSelect';
 import {PlatformCopyEditor} from './PlatformCopyEditor';
+import {PublishScheduleField} from './PublishScheduleField';
 import {TemaField} from './TemaField';
+import {YoutubeReferenciasColumn} from './YoutubeReferenciasColumn';
 import type {ScriptDraft} from './sections/RoteiroSection';
 
 interface ContentManageWorkspaceProps {
@@ -30,6 +42,7 @@ interface ContentManageWorkspaceProps {
   disabled?: boolean;
   series: Serie[];
   pilares: Pilar[];
+  authorName?: string;
   onChange: (updates: Partial<ScriptDraft>) => void;
   /** Abre a escolha de bloco. Usado ao entrar em Produção. */
   onAddToBlock?: () => void;
@@ -118,14 +131,12 @@ function ScheduleMoment({
           <label htmlFor={timeId} className="sr-only">
             {`Horário de ${label.toLowerCase()}`}
           </label>
-          <input
+          <TimeField
             id={timeId}
-            type="time"
+            ariaLabel={`Horário de ${label.toLowerCase()}`}
             disabled={disabled}
-            step={60}
             value={clockInputValue(time)}
-            onChange={event => onTime(event.target.value || null)}
-            className="input h-11 w-full disabled:opacity-60"
+            onChange={value => onTime(value || null)}
           />
         </div>
       </div>
@@ -139,6 +150,7 @@ export function ContentManageWorkspace({
   disabled = false,
   series,
   pilares,
+  authorName = 'Usuario',
   onChange,
   onAddToBlock,
 }: ContentManageWorkspaceProps) {
@@ -196,12 +208,57 @@ export function ContentManageWorkspace({
   };
 
   useEffect(() => {
-    void ensureDataDomains(['library', 'production', 'recording']);
+    void ensureDataDomains(['library', 'production', 'recording']).catch(() => undefined);
   }, [ensureDataDomains]);
 
   const bloco = contentId ? getContentBlockSummary(contentId, state.recordingBlocks) : null;
   const carrossel = draft.writingMode === 'carrossel';
   const emProducao = currentStatus === CONTENT_STATUS.PRODUCAO;
+  const postProduction = isPostProductionMode(draft);
+  const isPosted = currentStatus === CONTENT_STATUS.POSTADO || Boolean(draft.postedAt);
+  const {references: visualReferences, legacyBlockNotes} = useMemo(
+    () => splitScriptCommentsAndReferences(draft.scriptNotes, draft.youtubeBlocos),
+    [draft.scriptNotes, draft.youtubeBlocos],
+  );
+  const notasGerais = draft.referencias ?? (legacyBlockNotes || '');
+  const recordedLabel = draft.recordedAt && !Number.isNaN(new Date(draft.recordedAt).getTime())
+    ? dia(draft.recordedAt)
+    : null;
+  const postedLabel = useMemo(() => {
+    if (!draft.postedAt) return null;
+    const parsed = new Date(draft.postedAt);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const hh = String(parsed.getHours()).padStart(2, '0');
+    const mm = String(parsed.getMinutes()).padStart(2, '0');
+    return `${dia(draft.postedAt)} às ${hh}:${mm}`;
+  }, [draft.postedAt]);
+
+  const handleUpdateReference = (refId: string, patch: {links: string[]; nota?: string}) => {
+    const nextRefs: YoutubeReferencia[] = visualReferences.map(item => (
+      item.id === refId ? {...item, links: patch.links, nota: patch.nota} : item
+    ));
+    onChange({
+      scriptNotes: mergeScriptNotesWithReferences(draft.scriptNotes, nextRefs, authorName),
+      ...(!draft.referencias && legacyBlockNotes ? {referencias: legacyBlockNotes} : {}),
+    });
+  };
+
+  const handleRemoveReference = (refId: string) => {
+    const nextRefs = visualReferences.filter(item => item.id !== refId);
+    onChange({
+      scriptNotes: mergeScriptNotesWithReferences(draft.scriptNotes, nextRefs, authorName),
+      ...(!draft.referencias && legacyBlockNotes ? {referencias: legacyBlockNotes} : {}),
+    });
+  };
+
+  const handleNotasReferenciaChange = (value: string) => {
+    onChange({
+      referencias: value,
+      ...(visualReferences.length > 0 && !(draft.scriptNotes ?? []).some(isScriptReferenceNote)
+        ? {scriptNotes: mergeScriptNotesWithReferences(draft.scriptNotes, visualReferences, authorName)}
+        : {}),
+    });
+  };
 
   const mudarEtapa = (status: string) => {
     onChange({status});
@@ -389,7 +446,16 @@ export function ContentManageWorkspace({
         </Surface>
 
         <Surface variant="outlined" padding="lg" className="bg-[var(--bg-elevated)]">
-          <Text variant="sectionTitle" as="h3">Datas</Text>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <Text variant="sectionTitle" as="h3">
+              {postProduction ? (isPosted ? 'Publicação' : 'Previsão de publicação') : 'Datas'}
+            </Text>
+            {postProduction && recordedLabel ? (
+              <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">
+                Gravado em {recordedLabel}
+              </Text>
+            ) : null}
+          </div>
           {emProducao && !carrossel ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
               <div className="min-w-0">
@@ -413,27 +479,63 @@ export function ContentManageWorkspace({
               ) : null}
             </div>
           ) : null}
-          <div className="mt-3 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:gap-6">
-            <ScheduleMoment
-              idPrefix={`gravacao-${contentId || 'novo'}`}
-              label="Gravação"
-              date={draft.recordingDate ? draft.recordingDate.slice(0, 10) : null}
-              time={draft.recordingTime}
-              disabled={disabled}
-              onDate={date => onChange({recordingDate: toIsoDate(date)})}
-              onTime={recordingTime => onChange({recordingTime})}
-            />
-            <span className="hidden w-px bg-[var(--border-color)] xl:block" aria-hidden />
-            <ScheduleMoment
-              idPrefix={`publicacao-${contentId || 'novo'}`}
-              label="Publicação"
-              date={publishDateOnly || null}
-              time={draft.publishTime}
-              disabled={disabled}
-              onDate={date => onChange({publishDate: toIsoDate(date)})}
-              onTime={publishTime => onChange({publishTime})}
-            />
-          </div>
+          {postProduction ? (
+            <div className="mt-3">
+              {isPosted ? (
+                <Text variant="body" as="p" className="text-[var(--text-secondary)]">
+                  {postedLabel ? `Publicado em ${postedLabel}.` : 'Conteúdo publicado.'}
+                </Text>
+              ) : (
+                <PublishScheduleField
+                  idPrefix={`gestao-publicacao-${contentId || 'novo'}`}
+                  dateLabel="Data prevista"
+                  timeLabel="Horário"
+                  date={publishDateOnly || null}
+                  time={draft.publishTime}
+                  disabled={disabled}
+                  postingTimeEntries={state.postingTimeEntries}
+                  platforms={state.platforms}
+                  pilar={linkedPilar}
+                  onDateChange={date => {
+                    const mudanca = mudarDataPrincipal(draft, date, contentId);
+                    if (mudanca) onChange(mudanca);
+                  }}
+                  onTimeChange={time => onChange(mudarHoraPrincipal(draft, time, contentId))}
+                />
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:gap-6">
+              <ScheduleMoment
+                idPrefix={`gravacao-${contentId || 'novo'}`}
+                label="Gravação"
+                date={draft.recordingDate ? draft.recordingDate.slice(0, 10) : null}
+                time={draft.recordingTime}
+                disabled={disabled}
+                onDate={date => onChange({recordingDate: toIsoDate(date)})}
+                onTime={recordingTime => onChange({recordingTime})}
+              />
+              <span className="hidden w-px bg-[var(--border-color)] xl:block" aria-hidden />
+              <div className="min-w-0">
+                <PublishScheduleField
+                  idPrefix={`publicacao-${contentId || 'novo'}`}
+                  dateLabel="Publicação"
+                  timeLabel="Horário"
+                  date={publishDateOnly || null}
+                  time={draft.publishTime}
+                  disabled={disabled}
+                  postingTimeEntries={state.postingTimeEntries}
+                  platforms={state.platforms}
+                  pilar={linkedPilar}
+                  onDateChange={date => {
+                    const mudanca = mudarDataPrincipal(draft, date, contentId);
+                    if (mudanca) onChange(mudanca);
+                  }}
+                  onTimeChange={time => onChange(mudarHoraPrincipal(draft, time, contentId))}
+                />
+              </div>
+            </div>
+          )}
         </Surface>
 
         <Surface variant="outlined" padding="lg" className="bg-[var(--bg-elevated)]">
@@ -454,6 +556,34 @@ export function ContentManageWorkspace({
             />
           </div>
         </Surface>
+
+        {postProduction && !carrossel ? (
+          <Surface variant="outlined" padding="lg" className="bg-[var(--bg-elevated)] lg:col-span-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <Text variant="sectionTitle" as="h3">Referências para edição</Text>
+              {visualReferences.length > 0 ? (
+                <Text variant="meta" as="span" className="tabular-nums text-[var(--text-tertiary)]">
+                  {visualReferences.length} {visualReferences.length === 1 ? 'referência' : 'referências'}
+                </Text>
+              ) : null}
+            </div>
+            <div className="mt-3">
+              <YoutubeReferenciasColumn
+                referenciasItens={visualReferences}
+                roteiroHtml={draft.script ?? ''}
+                notasGerais={notasGerais}
+                pendingSelection={null}
+                activeRefId={null}
+                onSaveNew={() => undefined}
+                onCancelNew={() => undefined}
+                onUpdateItem={handleUpdateReference}
+                onRemoveItem={handleRemoveReference}
+                onSelectItem={() => undefined}
+                onNotasChange={handleNotasReferenciaChange}
+              />
+            </div>
+          </Surface>
+        ) : null}
       </div>
     </div>
   );

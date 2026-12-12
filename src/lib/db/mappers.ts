@@ -599,6 +599,7 @@ export const mp = {
       metaPaginasDia: r.leitura_meta_paginas_dia ?? null,
       paginaInicial: r.leitura_pagina_inicial ?? null,
     } : null,
+    completedAt: r.completed_at ?? null,
   }),
   postIt: (r: Row): PlanejamentoPostIt => ({
     id: r.id,

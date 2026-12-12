@@ -30,6 +30,7 @@ import { cn } from '../../../lib/utils';
 import { RedeChips } from '../../planejamento/components/RedeChips';
 import { normalizarRedesPostIt } from '../../planejamento/lib/redesPostIt';
 import { useUnsavedChangesRegistration } from '../../../hooks/useUnsavedChangesRegistration';
+import { useNavigationBlocker } from '../../../lib/navigation/NavigationBlockerContext';
 import { generateUUID } from '../../../utils/uuid';
 import { EntityColorPicker } from './EntityColorPicker';
 import { isSerieColorTaken } from '../lib/serieColors';
@@ -976,12 +977,17 @@ export function SerieEditForm({
       irParaCampoSerie('ritmo', errosEscopo[0]?.id ?? 'serie-ritmo');
       return;
     }
+    skipNavBlockRef.current = true;
     onSave(buildPayload());
   }, [buildPayload, colorTaken, erroRegraDeOuro, erroVinculo, errosEscopo, escopoInvalido, form.name, irParaCampoSerie, onSave, tipo]);
+
+  const skipNavBlockRef = useRef(false);
 
   useUnsavedChangesRegistration(!inModal && isDirty, () => {
     if (valido) handleSaveRef.current();
   });
+
+  const blocker = useNavigationBlocker(() => !inModal && isDirty && !skipNavBlockRef.current);
 
   const onChromeChangeRef = useRef(onChromeChange);
   const handleSaveRef = useRef(handleSave);
@@ -995,7 +1001,10 @@ export function SerieEditForm({
       isDirty,
       canSave: true,
       handleSave: () => handleSaveRef.current(),
-      handleCancel: () => onCancelRef.current(),
+      handleCancel: () => {
+        skipNavBlockRef.current = true;
+        onCancelRef.current();
+      },
     });
   }, [isDirty]);
 
@@ -2217,6 +2226,24 @@ export function SerieEditForm({
           setConfirmParent(null);
         }}
         onCancel={() => setConfirmParent(null)}
+      />
+      <ConfirmModal
+        open={blocker.state === 'blocked'}
+        message="Você tem alterações não salvas."
+        confirmLabel="Salvar e sair"
+        cancelLabel="Continuar editando"
+        altLabel="Sair sem salvar"
+        confirmDisabled={!valido}
+        onConfirm={() => {
+          skipNavBlockRef.current = true;
+          handleSaveRef.current();
+          blocker.proceed?.();
+        }}
+        onCancel={() => blocker.reset?.()}
+        onAlt={() => {
+          skipNavBlockRef.current = true;
+          blocker.proceed?.();
+        }}
       />
     </div>
   );

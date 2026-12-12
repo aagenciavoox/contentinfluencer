@@ -153,6 +153,7 @@
   --brand-accent-strong: #E0185A;
   --brand-accent-soft: #FFE4EF;
   --brand-on-accent: #FFFFFF;
+  --brand-surface-dark: #0C0C0C;
   --brand-fab: #0C0C0C;
   /* Rosa usado como TEXTO/icone (links, selecionado, asterisco). >= 4,5:1 sobre os fundos e sobre --brand-accent-soft. */
   --brand-accent-text: #D0104F;
@@ -176,6 +177,45 @@
   --accent-orange: #C58A2B;
   --accent-green: #4F8A5B;
   --accent-red: #B95C5C;
+
+  /* Identidade de cor por formato da Biblioteca (sempre acompanhada de ícone e rótulo). */
+  --format-livro: var(--accent-blue);
+  --format-manga: var(--accent-purple);
+  --format-quadrinho: var(--accent-orange);
+  --format-filme: var(--accent-red);
+  --format-serie: var(--accent-green);
+  --format-anime: var(--accent-pink);
+  --format-outro: var(--text-secondary);
+
+  /* Escala coroplética de 4 tons para o mapa da Biblioteca (modo claro: claro-médio → profundo). */
+  --map-todos-1: #F79EB9;
+  --map-todos-2: #EE5688;
+  --map-todos-3: #D81B5A;
+  --map-todos-4: #960D3C;
+  --map-livro-1: #93C5FD;
+  --map-livro-2: #3B82F6;
+  --map-livro-3: #1D4ED8;
+  --map-livro-4: #1E3A8A;
+  --map-manga-1: #C4B5FD;
+  --map-manga-2: #8B5CF6;
+  --map-manga-3: #6D28D9;
+  --map-manga-4: #4C1D95;
+  --map-quadrinho-1: #FCD34D;
+  --map-quadrinho-2: #F59E0B;
+  --map-quadrinho-3: #D97706;
+  --map-quadrinho-4: #92400E;
+  --map-filme-1: #FCA5A5;
+  --map-filme-2: #EF4444;
+  --map-filme-3: #B91C1C;
+  --map-filme-4: #7F1D1D;
+  --map-serie-1: #86EFAC;
+  --map-serie-2: #22C55E;
+  --map-serie-3: #15803D;
+  --map-serie-4: #14532D;
+  --map-anime-1: #F9A8D4;
+  --map-anime-2: #EC4899;
+  --map-anime-3: #BE185D;
+  --map-anime-4: #831843;
   /* Cor de marca das redes, só no ícone (com o nome ao lado). */
   --platform-instagram: #D62976;
   --platform-youtube: #FF0000;
@@ -268,6 +308,7 @@
   --brand-accent-strong: #E0185A;
   --brand-accent-soft: #3D1528;
   --brand-on-accent: #FFFFFF;
+  --brand-surface-dark: #161614;
   --brand-fab: #FAFAFA;
   --brand-accent-text: #FF5C8D;
   --text-on-accent-color: #0F0F0E;
@@ -329,4 +370,34 @@
   --idea-card-bg: color-mix(in srgb, var(--warning) 8%, var(--bg-elevated));
   --idea-card-bg-hover: color-mix(in srgb, var(--warning) 14%, var(--bg-elevated));
   --idea-card-border: color-mix(in srgb, var(--warning) 24%, var(--border-color));
+
+  /* Escala coroplética de 4 tons para o mapa da Biblioteca (modo escuro: saturado médio → vibrante luminoso). */
+  --map-todos-1: #8E1B47;
+  --map-todos-2: #C81E5C;
+  --map-todos-3: #FF2D6F;
+  --map-todos-4: #FF75A0;
+  --map-livro-1: #1E40AF;
+  --map-livro-2: #2563EB;
+  --map-livro-3: #3B82F6;
+  --map-livro-4: #60A5FA;
+  --map-manga-1: #5B21B6;
+  --map-manga-2: #7C3AED;
+  --map-manga-3: #8B5CF6;
+  --map-manga-4: #A78BFA;
+  --map-quadrinho-1: #92400E;
+  --map-quadrinho-2: #D97706;
+  --map-quadrinho-3: #F59E0B;
+  --map-quadrinho-4: #FBBF24;
+  --map-filme-1: #991B1B;
+  --map-filme-2: #DC2626;
+  --map-filme-3: #EF4444;
+  --map-filme-4: #F87171;
+  --map-serie-1: #166534;
+  --map-serie-2: #16A34A;
+  --map-serie-3: #22C55E;
+  --map-serie-4: #4ADE80;
+  --map-anime-1: #9D174D;
+  --map-anime-2: #DB2777;
+  --map-anime-3: #EC4899;
+  --map-anime-4: #F472B6;
 }

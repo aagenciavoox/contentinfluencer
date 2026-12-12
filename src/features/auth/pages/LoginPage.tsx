@@ -391,7 +391,7 @@ export function LoginPage() {
         initial={{ opacity: 0, x: -24 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.65, ease: 'easeOut' }}
-        className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[var(--brand-fab)] px-12 py-12 text-[var(--brand-on-accent)]"
+        className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[var(--brand-surface-dark)] px-12 py-12 text-[var(--brand-on-accent)]"
       >
         <div
           aria-hidden

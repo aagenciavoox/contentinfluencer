@@ -15,6 +15,7 @@ export const NAV_IDLE_DATA_DOMAINS = [
   'planejamento',
   'agenda',
   'projects',
+  'voice',
 ] as const satisfies readonly AppDataDomain[];
 
 /** Domains to prefetch for a given pathname (non-blocking). Query e hash são ignorados. */
@@ -23,10 +24,14 @@ export function getRouteDataDomains(href: string): AppDataDomain[] {
   if (pathname === '/biblioteca/analise') {
     return ['library'];
   }
-  if (pathname === '/hoje' || pathname === '/dashboard') {
+  if (pathname === '/hoje') {
     // Critical bootstrap already loads full content + production.
     // Blocos de gravação também: sem eles, roteiro que já está num bloco contava como pronto.
     return ['agenda', 'projects', 'library', 'recording'];
+  }
+  if (pathname === '/dashboard') {
+    // /dashboard redireciona para /criacao.
+    return ['production', 'content'];
   }
   if (pathname.startsWith('/biblioteca/') && pathname !== '/biblioteca/anotacoes') {
     return ['library', 'library-generos', 'content', 'agenda'];
@@ -42,11 +47,11 @@ export function getRouteDataDomains(href: string): AppDataDomain[] {
   if (pathname.startsWith('/planejamento') || pathname.startsWith('/programacao')) {
     return ['content', 'planejamento'];
   }
-  if (pathname.startsWith('/projetos')) return ['content-schedule', 'library'];
+  if (pathname.startsWith('/projetos')) return ['projects', 'content-schedule', 'library'];
   if (pathname.startsWith('/gravacao')) return ['content', 'production', 'recording'];
   if (pathname.startsWith('/editorial/pilares/')) return ['production', 'content', 'bootstrap'];
   if (pathname.startsWith('/editorial/series/')) return ['production', 'content', 'bootstrap', 'templates'];
-  if (pathname.startsWith('/editorial')) return ['production', 'content', 'bootstrap', 'schedule'];
+  if (pathname.startsWith('/editorial')) return ['production', 'content', 'bootstrap', 'schedule', 'voice'];
   if (pathname.startsWith('/configuracoes/pilares/')) return ['production', 'content', 'bootstrap'];
   if (pathname.startsWith('/configuracoes/pilares')) return ['production'];
   if (pathname.startsWith('/series/') || pathname.startsWith('/configuracoes/series/')) {

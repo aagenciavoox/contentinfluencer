@@ -329,7 +329,7 @@ export function BurstModeExperience({
           preferencesRef.current[BURST_SETTINGS_PREFERENCE_KEY],
         ),
       },
-    }, {silent: true});
+    }, {silent: true}).catch(() => undefined);
   }, [dispatch]);
 
   const closeSettings = useCallback(() => {

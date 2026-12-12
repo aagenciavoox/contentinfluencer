@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { Navigate, useLocation, useParams, type RouteObject } from 'react-router-dom';
 import { AppShell } from '../../layouts/app/AppShell';
@@ -8,8 +9,8 @@ import { LegacyCreationRedirect } from '../../features/creation/components/Legac
 import { ChunkLoadError } from './ChunkLoadError';
 import { routeLoaders } from './routePrefetch';
 
-const CampanhaPublicaPage = lazy(() => import('../../features/projects/pages/CampanhaPublicaPage').then(module => ({ default: module.CampanhaPublicaPage })));
-const MenuMobileScreen = lazy(() => import('../../mobile/screens/menu/MenuMobileScreen').then(module => ({ default: module.MenuMobileScreen })));
+const CampanhaPublicaPage = lazy(() => routeLoaders.campanhaPublica().then(module => ({ default: module.CampanhaPublicaPage })));
+const MenuMobileScreen = lazy(() => routeLoaders.menuMobile().then(module => ({ default: module.MenuMobileScreen })));
 const Creation = lazy(() => routeLoaders.creation().then(module => ({ default: module.CreationHubPage })));
 const Legendas = lazy(() => routeLoaders.captions().then(module => ({ default: module.CaptionsPage })));
 const Transcricao = lazy(() => routeLoaders.transcription().then(module => ({ default: module.TranscriptionPage })));
@@ -62,8 +63,15 @@ export function buildAppRoutes(): RouteObject[] {
   return [
     {
       path: '/share/:token',
+      errorElement: <ChunkLoadError />,
       element: (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={(
+            <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)]">
+              <Loader2 className="h-8 w-8 animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />
+            </div>
+          )}
+        >
           <CampanhaPublicaPage />
         </Suspense>
       ),
