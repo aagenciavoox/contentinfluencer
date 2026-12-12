@@ -2,7 +2,7 @@ import {useEffect} from 'react';
 import {EditorContent, useEditor} from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
-import {FileText, X} from 'lucide-react';
+import {Check, Copy, FileText, X} from 'lucide-react';
 import type {Content} from '../../../../lib/databaseTypes';
 import {cn, htmlToReadableText} from '../../../../lib/utils';
 import {AppButton} from '../../../../components/ui/AppButton';
@@ -17,6 +17,10 @@ export interface PostProductionScriptPaneProps {
   carouselSlides?: Content['carouselSlides'];
   onClose: () => void;
   onOpenFullEditor?: () => void;
+  onCopyScript?: () => void;
+  copied?: boolean;
+  copyDisabled?: boolean;
+  copyLabel?: string;
   className?: string;
 }
 
@@ -27,6 +31,10 @@ export function PostProductionScriptPane({
   carouselSlides,
   onClose,
   onOpenFullEditor,
+  onCopyScript,
+  copied = false,
+  copyDisabled = false,
+  copyLabel = 'Copiar roteiro',
   className,
 }: PostProductionScriptPaneProps) {
   const isCarousel = writingMode === 'carrossel' && Array.isArray(carouselSlides) && carouselSlides.length > 0;
@@ -73,6 +81,20 @@ export function PostProductionScriptPane({
           </Text>
         </span>
         <div className="flex shrink-0 items-center gap-1">
+          {onCopyScript ? (
+            <AppButton
+              type="button"
+              variant="ghost"
+              size="xs"
+              iconOnly
+              disabled={copyDisabled}
+              onClick={onCopyScript}
+              aria-label={copyLabel}
+              title={copyLabel}
+            >
+              {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+            </AppButton>
+          ) : null}
           {onOpenFullEditor ? (
             <AppButton
               type="button"

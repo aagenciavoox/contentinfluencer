@@ -68,6 +68,7 @@ import {RoteiroSection, WritingModeSelect, type ScriptDraft} from './sections/Ro
 import {WritingNotesPane} from './WritingNotesPane';
 import {RoteiroTypographyControls} from './RoteiroTypographyControls';
 import {useRoteiroTypography} from '../../lib/useRoteiroTypography';
+import {useCopyScript} from '../../../captions/lib/useCopyScript';
 import {isWritingWorkspaceEnabled} from '../../../settings/lib/writingWorkspace';
 import {IdeaDetailSection, IdeaOrganizationPanel} from './sections/IdeaDetailSection';
 import {applyStatusChange, promoteContentToScript} from '../../lib/creationContent';
@@ -866,6 +867,11 @@ export function ContentDetailShell({
   const postProductionMode = !isIdea && !pecaDeTexto && isPostProductionMode(mergedContent);
   const postProductionDesktop = mode === 'desktop' && postProductionMode && !postProductionFullEditor;
   const currentPostStep = postProductionMode ? getCurrentPostProductionStep(mergedContent) : null;
+  const copyScriptState = useCopyScript({
+    content: mergedContent,
+    hasHydrationError: Boolean(bodyError),
+    onRetryHydration: onRetryBody,
+  });
   const serieBreadcrumb = useMemo(() => {
     if (!draft.seriesId) return [];
     return caminhoDaSerie(draft.seriesId, state.series).map(node => node.name);
@@ -1440,6 +1446,10 @@ export function ContentDetailShell({
                         writingMode={draft.writingMode}
                         carouselSlides={draft.carouselSlides}
                         onClose={() => setPostProductionPane('none')}
+                        onCopyScript={() => void copyScriptState.copyScript()}
+                        copied={copyScriptState.copied}
+                        copyDisabled={copyScriptState.disabled}
+                        copyLabel={copyScriptState.ariaLabel}
                         onOpenFullEditor={() => {
                           setPostProductionPane('none');
                           setPostProductionFullEditor(true);
