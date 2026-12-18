@@ -10,6 +10,7 @@ import { ChunkLoadError } from './ChunkLoadError';
 import { routeLoaders } from './routePrefetch';
 
 const CampanhaPublicaPage = lazy(() => routeLoaders.campanhaPublica().then(module => ({ default: module.CampanhaPublicaPage })));
+const McpOAuthPage = lazy(() => routeLoaders.mcpOAuth().then(module => ({ default: module.McpOAuthPage })));
 const MenuMobileScreen = lazy(() => routeLoaders.menuMobile().then(module => ({ default: module.MenuMobileScreen })));
 const Creation = lazy(() => routeLoaders.creation().then(module => ({ default: module.CreationHubPage })));
 const Legendas = lazy(() => routeLoaders.captions().then(module => ({ default: module.CaptionsPage })));
@@ -73,6 +74,21 @@ export function buildAppRoutes(): RouteObject[] {
           )}
         >
           <CampanhaPublicaPage />
+        </Suspense>
+      ),
+    },
+    {
+      path: '/oauth/mcp',
+      errorElement: <ChunkLoadError />,
+      element: (
+        <Suspense
+          fallback={(
+            <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)]">
+              <Loader2 className="h-8 w-8 animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />
+            </div>
+          )}
+        >
+          <McpOAuthPage />
         </Suspense>
       ),
     },

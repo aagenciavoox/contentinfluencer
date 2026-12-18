@@ -58,7 +58,11 @@ export function tool<A>(handler: (args: A, session: Session) => Promise<CallTool
         return await handler(args, session);
       } finally {
         // Sem await: o aviso leva cerca de 0,7 s e não precisa segurar a resposta da ferramenta.
-        void avisarGravacoes(session.client, session.userId);
+        // Em Supabase Edge Functions, EdgeRuntime.waitUntil garante que o envio termine após a resposta.
+        const aviso = avisarGravacoes(session.client, session.userId);
+        const edgeRuntime = (globalThis as {EdgeRuntime?: {waitUntil?: (p: Promise<unknown>) => void}}).EdgeRuntime;
+        if (edgeRuntime?.waitUntil) edgeRuntime.waitUntil(aviso);
+        else void aviso;
       }
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));

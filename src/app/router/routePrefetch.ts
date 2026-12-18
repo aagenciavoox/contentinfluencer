@@ -28,6 +28,7 @@ const loadProjectDetail = () => importPage(() => import('../../features/projects
 const loadRecording = () => importPage(() => import('../../features/recording/pages/RecordingPage'));
 const loadRecordingBlock = () => importPage(() => import('../../features/recording/pages/RecordingBlockPage'));
 const loadCampanhaPublica = () => importPage(() => import('../../features/projects/pages/CampanhaPublicaPage'));
+const loadMcpOAuth = () => importPage(() => import('../../features/auth/pages/McpOAuthPage'));
 const loadMenuMobile = () => importPage(() => import('../../mobile/screens/menu/MenuMobileScreen'));
 
 /** Same import functions React.lazy uses, so a prefetch fills the module cache. */
@@ -57,6 +58,7 @@ export const routeLoaders = {
   recording: loadRecording,
   recordingBlock: loadRecordingBlock,
   campanhaPublica: loadCampanhaPublica,
+  mcpOAuth: loadMcpOAuth,
   menuMobile: loadMenuMobile,
 } as const;
 

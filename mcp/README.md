@@ -45,6 +45,39 @@ npm run smoke
 claude mcp add content-os -- node C:/Users/mente/Desktop/CODING/content-os/mcp/src/index.ts
 ```
 
+## Supabase Edge Function (24/7, sem ngrok nem PC ligado)
+
+O MCP também pode rodar direto em uma Supabase Edge Function (`supabase/functions/criaki-mcp`), com URL fixa e OAuth 2.1 stateless.
+
+1. Configure os 3 secrets no painel do Supabase (**Edge Functions → Secrets**):
+   - `CONTENT_OS_EMAIL` — e-mail de login do Criaki
+   - `CONTENT_OS_PASSWORD` — senha de login do Criaki
+   - `CONTENT_OS_MCP_TOKEN` — chave secreta que você escolhe (a mesma usada para autorizar o Grok/clientes)
+   (`SUPABASE_URL` e `SUPABASE_ANON_KEY` já existem automaticamente na Edge Function.)
+2. Faça login no CLI do Supabase (se necessário) e faça o build + deploy:
+
+```bash
+npx supabase login
+npm --prefix mcp run edge:deploy
+```
+
+A URL fixa ficará em:
+`https://aftffcaychrfffefkeoj.supabase.co/functions/v1/criaki-mcp/mcp`
+
+Para **Grok** (OAuth 2.1):
+- URL do conector: `https://aftffcaychrfffefkeoj.supabase.co/functions/v1/criaki-mcp/mcp`
+- Endpoint de Autorização: `https://aftffcaychrfffefkeoj.supabase.co/functions/v1/criaki-mcp/authorize`
+- Endpoint do Token: `https://aftffcaychrfffefkeoj.supabase.co/functions/v1/criaki-mcp/token`
+- Escopo: `content-os`, PKCE S256 sem segredo do cliente.
+
+Para **Claude Code** / clientes que aceitam Bearer header:
+```bash
+claude mcp add criaki -t http https://aftffcaychrfffefkeoj.supabase.co/functions/v1/criaki-mcp/mcp --header "Authorization: Bearer <CONTENT_OS_MCP_TOKEN>"
+```
+
+Para clientes que aceitam apenas URL:
+`https://aftffcaychrfffefkeoj.supabase.co/functions/v1/criaki-mcp/mcp/<CONTENT_OS_MCP_TOKEN>`
+
 ## Grok (grok.com, app e Grok Bot)
 
 O Grok roda nos servidores da xAI e não enxerga o seu computador, então precisa de um endereço HTTPS público. O servidor tem um modo HTTP protegido por uma chave, e um túnel gratuito da Cloudflare cria o endereço. Deixe dois terminais abertos enquanto usa:
