@@ -12,7 +12,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { Anotacao, BibliotecaItem, Projeto } from '../../../lib/database';
+import type { Anotacao, BibliotecaItem, BookProgress, Projeto } from '../../../lib/database';
 import { Dialog } from '../../../components/overlays/Dialog';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../components/overlays/OverlayFooter';
@@ -80,11 +80,7 @@ interface BookDetailMobileScreenProps {
   onSaveInfo: () => void;
   infoSalvo: boolean;
   projetos: Projeto[];
-  onUpdateProgress: (patch: {
-    paginasLidas: number | null;
-    totalPaginas: number | null;
-    percentualLido: number | null;
-  }) => void;
+  onProgressSaved: (patch: BookProgress) => void;
   onUpdateGoal: (goal: {
     metaDataInicio: string | null;
     metaDataFim: string | null;
@@ -128,7 +124,7 @@ export function BookDetailMobileScreen({
   onSaveInfo,
   infoSalvo,
   projetos,
-  onUpdateProgress,
+  onProgressSaved,
   onUpdateGoal,
   onOpenProject,
   onRequestDelete,
@@ -384,7 +380,7 @@ export function BookDetailMobileScreen({
             <MobileBookProgressCard
               livro={livro}
               projetos={projetos}
-              onUpdateProgress={onUpdateProgress}
+              onProgressSaved={onProgressSaved}
               onUpdateGoal={onUpdateGoal}
               onOpenProject={onOpenProject}
             />

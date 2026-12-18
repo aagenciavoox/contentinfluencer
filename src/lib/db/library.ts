@@ -7,6 +7,7 @@ import {
   unidadeProgressoDoItem,
   type Anotacao,
   type BibliotecaItem,
+  type BookProgress,
   type BibliotecaItemMeta,
   type BibliotecaProgressoEvento,
   type Cenario,
@@ -154,6 +155,28 @@ async function registrarProgressoEvento(
   } catch {
     // Histórico é opcional.
   }
+}
+
+/** A atualização rápida nunca regrava a ficha, as metas ou os gêneros. */
+export async function saveBookProgress(userId: string, item: BookProgress & { id: string }): Promise<void> {
+  if (!supabase) throw new Error('Biblioteca indisponível.');
+  const { data: before, error: readError } = await supabase.from('biblioteca_items')
+    .select('paginas_lidas, percentual_lido, unidade_progresso')
+    .eq('user_id', userId).eq('id', item.id).eq('tipo', 'livro').is('deleted_at', null).single();
+  if (readError || !before) throw new Error(readError?.message ?? 'Livro indisponível.');
+
+  const { data, error } = await supabase.from('biblioteca_items').update({
+    paginas_lidas: item.paginasLidas,
+    total_paginas: item.totalPaginas,
+    percentual_lido: item.percentualLido,
+  }).eq('user_id', userId).eq('id', item.id).eq('tipo', 'livro').is('deleted_at', null)
+    .select('id').single();
+  if (error || data?.id !== item.id) throw new Error(error?.message ?? 'Progresso não confirmado.');
+
+  await registrarProgressoEvento(
+    { ...item, userId, tipo: 'livro', unidadeProgresso: before.unidade_progresso },
+    before.paginas_lidas, before.percentual_lido,
+  );
 }
 
 export async function saveBibliotecaItem(

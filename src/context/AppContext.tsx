@@ -65,6 +65,7 @@ import {
 } from '../lib/database';
 
 const ACTION_SAVE_LABELS: Partial<Record<AppAction['type'], string>> = {
+  UPDATE_BOOK_PROGRESS: 'Progresso salvo',
   UPDATE_CONTENT: 'Roteiro salvo',
   ADD_CONTENT: 'Roteiro criado',
   UPDATE_IDEA: 'Ideia salva',
@@ -987,7 +988,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (!userId || !shouldPersist) return;
 
-    if (!persistOptions?.silent) {
+    // O painel de leitura exibe a gravação e os erros junto ao campo, sem cobrir o formulário.
+    const feedbackNoPainel = normalizedAction.type === 'UPDATE_BOOK_PROGRESS';
+    if (!feedbackNoPainel && !persistOptions?.silent) {
       notifySaveFeedback({ status: 'saving', message: LOADING.salvandoAlteracoes });
     }
 
@@ -1003,7 +1006,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (snapshot) patchChangedSlicesInDomainCaches(userId, snapshot, stateRef.current);
     } catch (err) {
       console.error('[Sync] Error persisting action:', normalizedAction.type, err);
-      notifySaveFeedback({
+      if (!feedbackNoPainel) notifySaveFeedback({
         status: 'error',
         // Nomeia a ação (criar, excluir, mover…) e só culpa a conexão quando é rede.
         message: mensagemDeErro(acaoDoTipo(normalizedAction.type), err),

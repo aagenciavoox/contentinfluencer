@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
-import { Anotacao, BibliotecaItem, Content, type ContentPlataforma, fetchBibliotecaItemById, Projeto, unidadeProgressoDoItem } from '../../../lib/database';
+import { Anotacao, BibliotecaItem, type BookProgress, Content, type ContentPlataforma, fetchBibliotecaItemById, Projeto, unidadeProgressoDoItem } from '../../../lib/database';
 import { generateUUID as _uuid } from '../../../utils/uuid';
 import { collectBibliotecaTags, mergeBibliotecaGeneros } from '../lib/libraryGenres';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
@@ -659,6 +659,17 @@ export function BookDetailPage() {
     };
     setInfoLocal(proximo);
     handleSalvarInfo(proximo);
+  };
+
+  // O painel móvel já persistiu só a leitura. Mantém as demais edições da ficha pendentes.
+  const handleProgressoSalvo = (patch: BookProgress) => {
+    const campos = {
+      paginasLidas: patch.paginasLidas ?? ('' as const),
+      totalPaginas: patch.totalPaginas ?? ('' as const),
+      percentualLido: patch.percentualLido,
+    };
+    infoSavedSnapshotRef.current = JSON.stringify({ ...JSON.parse(infoSavedSnapshotRef.current), ...campos });
+    setInfoLocal(prev => ({ ...prev, ...campos }));
   };
 
   const handleAtualizarProgresso = (patch: {
@@ -1384,7 +1395,7 @@ export function BookDetailPage() {
             onSaveInfo={() => handleSalvarInfo()}
             infoSalvo={infoSalvo}
             projetos={state.projetos}
-            onUpdateProgress={handleAtualizarProgresso}
+            onProgressSaved={handleProgressoSalvo}
             onUpdateGoal={handleAtualizarMeta}
             onOpenProject={(projetoId) => navigate(`/projetos/${projetoId}`)}
             onRequestDelete={pedirExclusao}

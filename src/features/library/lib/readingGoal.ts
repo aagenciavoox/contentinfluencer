@@ -1,4 +1,4 @@
-import type { BibliotecaItem, BibliotecaProgressoEvento, Projeto } from '../../../lib/databaseTypes';
+import type { BookProgress, BibliotecaItem, BibliotecaProgressoEvento, Projeto } from '../../../lib/databaseTypes';
 
 export type ModoProgressoLeitura = 'paginas' | 'percentual';
 
@@ -200,6 +200,32 @@ export function aplicarAtualizacaoProgresso(input: {
     };
   }
   return { paginasLidas: paginas, percentualLido: null };
+}
+
+/** Entrada manual no celular. Um campo vazio nunca deve zerar a leitura. */
+export function validarProgressoLeitura(
+  modoEntrada: ModoProgressoLeitura,
+  valorInput: string,
+  totalInput: string,
+): { patch: BookProgress; erro: null } | { patch: null; erro: string } {
+  const totalPaginas = totalInput.trim() ? Number(totalInput) : null;
+  if (totalPaginas !== null && (!Number.isSafeInteger(totalPaginas) || totalPaginas < 1)) {
+    return { patch: null, erro: 'Informe um total de páginas maior que zero.' };
+  }
+  const valor = Number(valorInput);
+  if (!valorInput.trim() || !Number.isSafeInteger(valor) || valor < 0) {
+    return { patch: null, erro: 'Informe um número inteiro a partir de zero.' };
+  }
+  if (modoEntrada === 'percentual' && valor > 100) {
+    return { patch: null, erro: 'Informe uma porcentagem de 0 a 100.' };
+  }
+  if (modoEntrada === 'paginas' && totalPaginas !== null && valor > totalPaginas) {
+    return { patch: null, erro: 'A página atual ultrapassa o total do livro.' };
+  }
+  return {
+    patch: { totalPaginas, ...aplicarAtualizacaoProgresso({ modoEntrada, valor, totalPaginas }) },
+    erro: null,
+  };
 }
 
 /** Soma o avanço positivo registrado hoje para o livro na unidade ativa. */

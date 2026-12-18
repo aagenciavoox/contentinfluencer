@@ -5,10 +5,10 @@ import { AppButton } from '../../../components/ui/AppButton';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
-import { unidadeProgressoDoItem, type AgendaItem, type BibliotecaItem, type Content, type Serie } from '../../../lib/databaseTypes';
+import type { AgendaItem, BibliotecaItem, Content, Serie } from '../../../lib/databaseTypes';
 import type { DetailBackState } from '../../../lib/navigation/detailBack';
 import type { AppState } from '../../../app/providers/appState';
-import { formatarProgressoUnidade } from '../../library/lib/libraryStatus';
+import { MobileReadingSummary } from '../../../mobile/screens/library/MobileReadingSummary';
 import { IdeaQuickCapture } from '../../ideas/components/IdeaQuickCapture';
 import { buildContentDetailRoute } from '../../contents/lib/contentDetailRoute';
 import { LeiturasLista } from '../../editorial/components/LeiturasLista';
@@ -32,11 +32,6 @@ const EMPTY_WEEKLY_PACE: WeeklyPaceSummary = {
   summaryText: 'Nenhuma publicação planejada esta semana',
   days: [],
 };
-
-function readingProgress(book: BibliotecaItem): number | null {
-  if (!book.totalPaginas || book.paginasLidas == null || book.totalPaginas <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((book.paginasLidas / book.totalPaginas) * 100)));
-}
 
 /** Mesmo formato do card do livro (capa + 2 linhas), sem texto de vazio nem botão. */
 function CurrentBookSkeleton() {
@@ -245,7 +240,6 @@ export function TodayHome({
     );
   }
 
-  const progress = book ? readingProgress(book) : null;
   const nextAgendaItem = calendarEnabled && agenda.length > 0 ? agenda[0] : null;
   const extraAgendaCount = Math.max(0, agenda.length - 1);
 
@@ -369,9 +363,7 @@ export function TodayHome({
           </div>
           {bookError ? (
             <Surface variant="outlined" padding="md"><TodayLoadError label="a obra atual" onRetry={onRetryBook} /></Surface>
-          ) : book ? (() => {
-            const unit = unidadeProgressoDoItem(book);
-            return (
+          ) : book ? (
             <Surface variant="outlined" padding="sm" className="flex items-center gap-3">
               <button
                 type="button"
@@ -389,29 +381,10 @@ export function TodayHome({
               </button>
               <div className="min-w-0 flex-1 stack-xs">
                 <Text variant="itemTitle" truncate>{book.titulo}</Text>
-                <Text variant="meta" truncate>
-                  {book.totalPaginas && book.totalPaginas > 0
-                    ? `${formatarProgressoUnidade(book.paginasLidas ?? 0, book.totalPaginas, unit)}${unit !== 'percentual' ? ` · ${progress ?? 0}%` : ''}`
-                    : book.autorDiretor || book.status}
-                </Text>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--brand-accent)] transition-all"
-                    style={{ width: `${progress ?? 0}%` }}
-                    aria-label={`Progresso: ${progress ?? 0}%`}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenBook}
-                  className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-                >
-                  Atualizar progresso ›
-                </button>
+                <MobileReadingSummary livro={book} onOpen={onOpenBook} />
               </div>
             </Surface>
-            );
-          })() : bookLoading ? (
+          ) : bookLoading ? (
             <CurrentBookSkeleton />
           ) : (
             <Surface variant="outlined" padding="md" className="flex items-center justify-between gap-3">

@@ -21,6 +21,7 @@ export type PersistenceApi = Pick<DatabaseModule,
   | 'saveDnaVoz'
   | 'saveContent'
   | 'saveContentPlataformas'
+  | 'saveBookProgress'
   | 'saveBibliotecaItem'
   | 'saveItemGeneros'
   | 'deleteBibliotecaItem'
@@ -129,6 +130,9 @@ export async function persistAction({ action, userId, state, api }: PersistActio
   const persistenceApi = await getPersistenceApi(api);
 
   switch (action.type) {
+    case 'UPDATE_BOOK_PROGRESS':
+      await persistenceApi.saveBookProgress(userId, action.payload);
+      return;
     case 'ADD_BOOK':
     case 'UPDATE_BOOK':
     case 'ADD_BIBLIOTECA_ITEM':

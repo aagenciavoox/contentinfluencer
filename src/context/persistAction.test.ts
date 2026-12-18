@@ -16,6 +16,7 @@ function createMockApi(contentsById: Content[] = []) {
     saveDnaVoz: record('saveDnaVoz'),
     saveContent: record('saveContent'),
     saveContentPlataformas: record('saveContentPlataformas'),
+    saveBookProgress: record('saveBookProgress'),
     saveBibliotecaItem: record('saveBibliotecaItem'),
     saveItemGeneros: record('saveItemGeneros'),
     deleteBibliotecaItem: record('deleteBibliotecaItem'),
@@ -450,7 +451,18 @@ async function testAlteracoesEmUmLivroDoProjeto() {
   ]);
 }
 
+async function testSalvarProgresso() {
+  const { api, calls } = createMockApi();
+  const payload = { id: 'livro', paginasLidas: 70, totalPaginas: 200, percentualLido: 35, updatedAt: '2026-12-18T12:00:00Z' };
+  const action = { type: 'UPDATE_BOOK_PROGRESS' as const, payload };
+  await persistAction({ action, userId: 'user-1', state: createState(), api });
+  assert.deepEqual(calls, [{ name: 'saveBookProgress', args: ['user-1', payload] }]);
+  api.saveBookProgress = async () => { throw new Error('sem conexão'); };
+  await assert.rejects(persistAction({ action, userId: 'user-1', state: createState(), api }), /sem conexão/);
+}
+
 const tests: Array<[string, () => Promise<void>]> = [
+  ['progresso não regrava ficha ou gêneros e propaga falhas', testSalvarProgresso],
   ['persistContentRecord saves content and platforms together', testPersistContentRecordUsesContentAndPlatforms],
   ['persistAction promotes an idea with a stable canonical content id', testPersistActionPromoteIdeaUsesStableCanonicalContentId],
   ['persistAction demotes content by updating its canonical status', testPersistActionDemoteContentKeepsStableId],

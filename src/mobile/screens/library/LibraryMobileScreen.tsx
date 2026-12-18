@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, ChevronLeft, ChevronRight, ImagePlus, Loader2, NotebookPen, Pin, Plus, SearchCheck } from 'lucide-react';
-import { unidadeProgressoDoItem, type BibliotecaItem, type BibliotecaItemMeta } from '../../../lib/database';
-import { formatarProgressoUnidade, rotuloContinuar } from '../../../features/library/lib/libraryStatus';
+import type { BibliotecaItem, BibliotecaItemMeta } from '../../../lib/database';
+import { MobileReadingSummary } from './MobileReadingSummary';
+import { normalizarProgressoLivro } from '../../../features/library/lib/readingGoal';
+import { rotuloContinuar } from '../../../features/library/lib/libraryStatus';
 import { cn } from '../../../lib/utils';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { QueryViewState, type QueryViewStatus } from '../../../components/ui/QueryViewState';
@@ -119,10 +121,7 @@ function MobileCoverCard({
     }
   };
 
-  const progressPct =
-    item.totalPaginas && item.totalPaginas > 0 && item.paginasLidas != null
-      ? Math.max(0, Math.min(100, Math.round((item.paginasLidas / item.totalPaginas) * 100)))
-      : null;
+  const progressPct = normalizarProgressoLivro(item).percentual;
 
   return (
     <article className="min-w-0 stack-xs">
@@ -334,11 +333,6 @@ export function LibraryMobileScreen({
     )[0];
   }, [items, mobilePrimaryBookId]);
 
-  const currentHeroPct =
-    currentHeroBook && currentHeroBook.totalPaginas && currentHeroBook.totalPaginas > 0 && currentHeroBook.paginasLidas != null
-      ? Math.max(0, Math.min(100, Math.round((currentHeroBook.paginasLidas / currentHeroBook.totalPaginas) * 100)))
-      : null;
-
   return (
     <div className="stack-md pt-2">
       <div className="stack-sm">
@@ -373,7 +367,6 @@ export function LibraryMobileScreen({
       {/* Destaque da obra ativa no topo do Acervo */}
       {currentHeroBook && !hasActiveFilters ? (() => {
         const heroHeading = rotuloContinuar(currentHeroBook.tipo);
-        const heroUnit = unidadeProgressoDoItem(currentHeroBook);
         return (
         <section className="stack-xs" aria-label={heroHeading}>
           <div className="flex items-center justify-between gap-2">
@@ -404,29 +397,7 @@ export function LibraryMobileScreen({
               {currentHeroBook.autorDiretor ? (
                 <Text variant="meta" truncate>{currentHeroBook.autorDiretor}</Text>
               ) : null}
-              {currentHeroPct !== null ? (
-                <>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]">
-                    <div
-                      className="h-full rounded-full bg-[var(--brand-accent)]"
-                      style={{ width: `${currentHeroPct}%` }}
-                    />
-                  </div>
-                  <Text variant="meta">
-                    {formatarProgressoUnidade(currentHeroBook.paginasLidas ?? 0, currentHeroBook.totalPaginas, heroUnit)}
-                    {heroUnit !== 'percentual' ? ` · ${currentHeroPct}%` : ''}
-                  </Text>
-                </>
-              ) : (
-                <Text variant="meta">{currentHeroBook.status}</Text>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpenItem(currentHeroBook.id)}
-                className="inline-flex min-h-11 items-center t-label text-[var(--brand-accent-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-              >
-                Atualizar ›
-              </button>
+              <MobileReadingSummary livro={currentHeroBook} onOpen={() => onOpenItem(currentHeroBook.id)} />
             </div>
           </Surface>
         </section>

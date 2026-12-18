@@ -380,6 +380,8 @@ export interface Anotacao {
   deletedAt: string | null;
 }
 
+export type BookProgress = Required<Pick<BibliotecaItem, 'paginasLidas' | 'totalPaginas' | 'percentualLido'>>;
+
 export interface BibliotecaItem {
   id: string;
   userId: string;

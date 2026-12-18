@@ -43,6 +43,7 @@ export type {
   BibliotecaGenero,
   Anotacao,
   BibliotecaItem,
+  BookProgress,
   BibliotecaUnidadeProgresso,
   BibliotecaProgressoEvento,
   BibliotecaItemMeta,

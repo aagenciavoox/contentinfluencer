@@ -21,7 +21,7 @@ import {blocosAoVoltarDaGravacao} from '../features/recording/lib/recordingWorkf
 import type {
   AppData,
   Content, Idea, Pilar, Serie, Tema, Temporada, Clube, ClubeConteudo, ClubePasta, ClubeSerie, Cenario, Look,
-  BibliotecaItem, Anotacao, Projeto, ProjetoEtapa, ProjetoLivro,
+  BibliotecaItem, BookProgress, Anotacao, Projeto, ProjetoEtapa, ProjetoLivro,
   RecordingBlock, RecordingBlockContent, Template,
   AgendaItem, GoldenRule, ContentMetric, ContaMetrica, PeriodoAnalise, Platform, DnaVoz, PlanejamentoPostIt,
 } from '../lib/database';
@@ -113,6 +113,7 @@ export type AppAction =
   | { type: 'DELETE_ANOTACAO'; payload: { itemId: string; anotacaoId: string } }
   // Aliases for Biblioteca
   | { type: 'ADD_BOOK';    payload: BibliotecaItem }
+  | { type: 'UPDATE_BOOK_PROGRESS'; payload: BookProgress & { id: string; updatedAt: string } }
   | { type: 'UPDATE_BOOK'; payload: BibliotecaItem }
   | { type: 'DELETE_BOOK'; payload: string }
   | { type: 'ADD_ANNOTATION';    payload: PayloadDeAnotacao }
@@ -678,18 +679,21 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           action.payload.userId ?? '',
         ),
       };
+    case 'UPDATE_BOOK_PROGRESS':
     case 'UPDATE_BIBLIOTECA_ITEM':
     case 'UPDATE_BOOK':
       return {
         ...state,
-        bibliotecaGeneros: mergeGenerosNoEstado(
+        bibliotecaGeneros: action.type === 'UPDATE_BOOK_PROGRESS' ? state.bibliotecaGeneros : mergeGenerosNoEstado(
           state.bibliotecaGeneros,
           action.payload.generoIds,
           action.payload.userId ?? '',
         ),
         bibliotecaItems: state.bibliotecaItems.map(b => {
           if (b.id !== action.payload.id) return b;
-          const next = { ...b, ...action.payload, ficha: action.payload.ficha ?? b.ficha };
+          const next = action.type === 'UPDATE_BOOK_PROGRESS'
+            ? { ...b, ...action.payload }
+            : { ...b, ...action.payload, ficha: action.payload.ficha ?? b.ficha };
           // Atualiza o histórico de progresso em memória para o indicador "Hoje" refletir na hora.
           const usarPct = !(next.totalPaginas && next.totalPaginas > 0) && next.percentualLido != null;
           const valorAntes = usarPct ? (b.percentualLido ?? 0) : (b.paginasLidas ?? 0);

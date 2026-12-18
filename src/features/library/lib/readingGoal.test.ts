@@ -8,6 +8,7 @@ import {
   dataFimParaDias,
   normalizarProgressoLivro,
   resolverMetaAtivaDoLivro,
+  validarProgressoLeitura,
 } from './readingGoal.ts';
 
 test('normaliza progresso em páginas com clamp e conclusão automática para Lido', () => {
@@ -192,4 +193,22 @@ test('prioriza meta de projeto ativo mais próxima sobre a meta pessoal do livro
   assert.equal(ativa?.origem, 'projeto');
   assert.equal(ativa?.projetoId, 'p1');
   assert.equal(ativa?.dataFim, '2026-12-10');
+});
+
+test('atualização pelo celular preserva páginas e percentuais com e sem total', () => {
+  assert.deepEqual(validarProgressoLeitura('paginas', '70', '200').patch,
+    { paginasLidas: 70, totalPaginas: 200, percentualLido: 35 });
+  assert.deepEqual(validarProgressoLeitura('percentual', '35', '200').patch,
+    { paginasLidas: 70, totalPaginas: 200, percentualLido: 35 });
+  assert.equal(normalizarProgressoLivro(validarProgressoLeitura('percentual', '42', '').patch!).percentual, 42);
+  assert.equal(normalizarProgressoLivro(validarProgressoLeitura('paginas', '17', '').patch!).atual, 17);
+  assert.equal(validarProgressoLeitura('paginas', '0', '200').patch?.paginasLidas, 0);
+});
+
+test('atualização bloqueia entradas vazias e fora da faixa em vez de gravar outro valor', () => {
+  for (const valor of ['', ' ', 'abc', '-1', '1.2', '201']) {
+    assert.equal(validarProgressoLeitura('paginas', valor, '200').patch, null);
+  }
+  assert.equal(validarProgressoLeitura('paginas', '1', '0').patch, null);
+  assert.equal(validarProgressoLeitura('percentual', '101', '').patch, null);
 });

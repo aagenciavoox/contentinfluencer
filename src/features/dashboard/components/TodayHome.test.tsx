@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppContext } from '../../../context/AppContext';
 import { initialState } from '../../../app/providers/appState';
 import { TodayHome } from './TodayHome';
-import type { AgendaItem } from '../../../lib/database';
+import type { AgendaItem, BibliotecaItem } from '../../../lib/database';
 import { TodayPublications } from './TodayPublications';
 
 const noop = () => {};
@@ -43,6 +43,16 @@ describe('Hoje: estados visíveis', () => {
     assert.match(html, /Preparando sessão…/);
     assert.doesNotMatch(html, /Nada pronto para gravar agora/);
   });
+  it('mostra o percentual de um livro sem total e oferece edição no celular', () => {
+    const book = { id: 'b', tipo: 'livro', titulo: 'E-book', status: 'Lendo',
+      paginasLidas: null, totalPaginas: null, percentualLido: 42 } as BibliotecaItem;
+    const html = renderHome({ density: 'mobile', book });
+    assert.match(html, /42% lido/);
+    assert.match(html, /aria-label="Atualizar progresso"/);
+    assert.match(html, /aria-label="Abrir E-book"/);
+    assert.match(renderHome({ density: 'mobile', book: { ...book, paginasLidas: 17, percentualLido: null } }), /Pág. 17/);
+  });
+
   it('mantém a agenda no mobile e oculta módulos desligados', () => {
     const html = renderHome({ density: 'mobile', libraryEnabled: false, recordingEnabled: false,
       agenda: [{ id: 'a', title: 'Reunião editorial', date: '2026-11-03', time: '14:00' } as AgendaItem] });

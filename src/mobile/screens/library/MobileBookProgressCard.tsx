@@ -1,6 +1,7 @@
+import { MobileReadingProgress } from './MobileReadingProgress';
 import { useId, useMemo, useState } from 'react';
 import { Calendar, ChevronDown, FolderKanban, Target } from 'lucide-react';
-import type { BibliotecaItem, Projeto } from '../../../lib/database';
+import type { BibliotecaItem, BookProgress, Projeto } from '../../../lib/database';
 import { BottomSheet } from '../../../components/overlays/BottomSheet';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
@@ -12,7 +13,6 @@ import { Text } from '../../../components/ui/Text';
 import { dia } from '../../../lib/dates';
 import { cn } from '../../../lib/utils';
 import {
-  aplicarAtualizacaoProgresso,
   calcularLidoHoje,
   calcularMetaLeitura,
   dataFimParaDias,
@@ -20,17 +20,12 @@ import {
   hojeIso,
   normalizarProgressoLivro,
   resolverMetaAtivaDoLivro,
-  type ModoProgressoLeitura,
 } from '../../../features/library/lib/readingGoal';
 
 interface MobileBookProgressCardProps {
   livro: BibliotecaItem;
   projetos: Projeto[];
-  onUpdateProgress: (patch: {
-    paginasLidas: number | null;
-    totalPaginas: number | null;
-    percentualLido: number | null;
-  }) => void;
+  onProgressSaved: (patch: BookProgress) => void;
   onUpdateGoal: (goal: {
     metaDataInicio: string | null;
     metaDataFim: string | null;
@@ -53,13 +48,11 @@ function badgeDoEstado(estado: NonNullable<ReturnType<typeof calcularMetaLeitura
 export function MobileBookProgressCard({
   livro,
   projetos,
-  onUpdateProgress,
+  onProgressSaved,
   onUpdateGoal,
   onOpenProject,
   className,
 }: MobileBookProgressCardProps) {
-  const inputValorId = useId();
-  const inputTotalId = useId();
   const inputDiasId = useId();
 
   const progresso = useMemo(
@@ -99,81 +92,11 @@ export function MobileBookProgressCard({
     [metaAtiva, progresso, lidoHoje, hoje],
   );
 
-  const [updateSheetOpen, setUpdateSheetOpen] = useState(false);
-  const [modoEntrada, setModoEntrada] = useState<ModoProgressoLeitura>(() =>
-    livro.totalPaginas && livro.totalPaginas > 0 ? 'paginas' : progresso.modo === 'percentual' ? 'percentual' : 'paginas',
-  );
-  const [valorInput, setValorInput] = useState<string>('');
-  const [totalInput, setTotalInput] = useState<string>('');
-
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [modoPrazo, setModoPrazo] = useState<'dias' | 'data'>('dias');
   const [diasMetaInput, setDiasMetaInput] = useState<string>('14');
   const [dataInicioInput, setDataInicioInput] = useState<string>('');
   const [dataFimInput, setDataFimInput] = useState<string>('');
-
-  const abrirSheetProgresso = () => {
-    const modoInicial: ModoProgressoLeitura =
-      livro.totalPaginas && livro.totalPaginas > 0
-        ? 'paginas'
-        : progresso.modo === 'percentual'
-          ? 'percentual'
-          : 'paginas';
-    setModoEntrada(modoInicial);
-    setValorInput(
-      modoInicial === 'percentual'
-        ? String(progresso.percentual ?? 0)
-        : String(progresso.modo === 'paginas' ? progresso.atual : (livro.paginasLidas ?? 0)),
-    );
-    setTotalInput(livro.totalPaginas ? String(livro.totalPaginas) : '');
-    setGoalSheetOpen(false);
-    setUpdateSheetOpen(true);
-  };
-
-  const alternarModoEntrada = (novoModo: ModoProgressoLeitura) => {
-    setModoEntrada(novoModo);
-    const totalAtual = totalInput.trim() ? Number(totalInput) : (livro.totalPaginas ?? null);
-    if (novoModo === 'percentual') {
-      const paginas = Number(valorInput);
-      if (totalAtual && totalAtual > 0 && Number.isFinite(paginas)) {
-        setValorInput(String(Math.min(100, Math.max(0, Math.round((paginas / totalAtual) * 100)))));
-      } else {
-        setValorInput(String(progresso.percentual ?? 0));
-      }
-    } else {
-      const pct = Number(valorInput);
-      if (totalAtual && totalAtual > 0 && Number.isFinite(pct)) {
-        setValorInput(String(Math.min(totalAtual, Math.max(0, Math.round((pct / 100) * totalAtual)))));
-      } else {
-        setValorInput(String(livro.paginasLidas ?? 0));
-      }
-    }
-  };
-
-  const aplicarAtalho = (incremento: number) => {
-    const atual = Number(valorInput) || 0;
-    const totalAtual = totalInput.trim() ? Number(totalInput) : (livro.totalPaginas ?? null);
-    const max = modoEntrada === 'percentual' ? 100 : (totalAtual && totalAtual > 0 ? totalAtual : Infinity);
-    const proximo = Math.min(max, Math.max(0, atual + incremento));
-    setValorInput(String(proximo));
-  };
-
-  const salvarProgresso = () => {
-    const totalParsed = totalInput.trim() === '' ? (livro.totalPaginas ?? null) : Math.max(1, Math.round(Number(totalInput) || 0));
-    const totalSeguro = totalParsed && totalParsed > 0 ? totalParsed : null;
-    const valorNum = Number(valorInput);
-    const patch = aplicarAtualizacaoProgresso({
-      modoEntrada,
-      valor: Number.isFinite(valorNum) ? valorNum : 0,
-      totalPaginas: totalSeguro,
-    });
-    onUpdateProgress({
-      paginasLidas: patch.paginasLidas,
-      totalPaginas: totalSeguro,
-      percentualLido: patch.percentualLido,
-    });
-    setUpdateSheetOpen(false);
-  };
 
   const abrirSheetMeta = () => {
     const inicioAtual = metaAtiva?.dataInicio?.slice(0, 10) ?? livro.metaDataInicio?.slice(0, 10) ?? hoje;
@@ -182,7 +105,6 @@ export function MobileBookProgressCard({
     setDataFimInput(fimAtual || dataFimParaDias(14, hoje));
     setDiasMetaInput('14');
     setModoPrazo(fimAtual ? 'data' : 'dias');
-    setUpdateSheetOpen(false);
     setGoalSheetOpen(true);
   };
 
@@ -212,31 +134,6 @@ export function MobileBookProgressCard({
   };
 
   const badge = metaCalculada ? badgeDoEstado(metaCalculada.estado) : null;
-
-  const totalEfetivo = totalInput.trim()
-    ? Math.max(1, Math.round(Number(totalInput) || 0))
-    : (livro.totalPaginas ?? null);
-
-  const deltaPreview = useMemo(() => {
-    const valorNum = Number(valorInput);
-    if (!Number.isFinite(valorNum)) return null;
-    if (modoEntrada === 'paginas') {
-      const atualPaginas = progresso.modo === 'paginas' ? progresso.atual : (livro.paginasLidas ?? 0);
-      const clamped = totalEfetivo ? Math.min(totalEfetivo, Math.max(0, Math.round(valorNum))) : Math.max(0, Math.round(valorNum));
-      const diff = clamped - atualPaginas;
-      return `${diff >= 0 ? '+' : ''}${diff} págs`;
-    }
-    const clampedPct = Math.min(100, Math.max(0, Math.round(valorNum)));
-    if (totalEfetivo && totalEfetivo > 0) {
-      const paginasEstimadas = Math.round((clampedPct / 100) * totalEfetivo);
-      const atualPaginas = progresso.modo === 'paginas' ? progresso.atual : (livro.paginasLidas ?? 0);
-      const diff = paginasEstimadas - atualPaginas;
-      return `${diff >= 0 ? '+' : ''}${diff} págs`;
-    }
-    const atualPct = progresso.percentual ?? 0;
-    const diff = clampedPct - atualPct;
-    return `${diff >= 0 ? '+' : ''}${diff}%`;
-  }, [valorInput, modoEntrada, totalEfetivo, progresso, livro.paginasLidas]);
 
   const subtituloProgresso =
     progresso.modo === 'paginas'
@@ -272,9 +169,7 @@ export function MobileBookProgressCard({
               {subtituloProgresso}
             </Text>
           </div>
-          <AppButton variant="primary" size="sm" onClick={abrirSheetProgresso} className="min-h-11 shrink-0">
-            Atualizar
-          </AppButton>
+          <MobileReadingProgress livro={livro} onSaved={onProgressSaved} />
         </div>
 
         {progresso.percentual !== null ? (
@@ -422,143 +317,6 @@ export function MobileBookProgressCard({
           </div>
         ) : null}
       </Surface>
-
-      {/* BottomSheet: Atualizar leitura */}
-      <BottomSheet
-        open={updateSheetOpen}
-        onClose={() => setUpdateSheetOpen(false)}
-        ariaLabel="Atualizar leitura"
-        desktopMaxW="max-w-md"
-        zIndex="z-[120]"
-      >
-        <OverlayHeader
-          title="Atualizar leitura"
-          subtitle={livro.titulo}
-          onClose={() => setUpdateSheetOpen(false)}
-          className="px-4 py-3"
-        />
-        <OverlayBody className="stack-md p-4 pb-safe">
-          {/* Segmento Páginas / Porcentagem */}
-          <div className="flex gap-1 rounded-[var(--radius-input)] bg-[var(--surface-subtle)] p-1" role="tablist" aria-label="Modo de atualização">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={modoEntrada === 'paginas'}
-              onClick={() => alternarModoEntrada('paginas')}
-              className={cn(
-                'min-h-11 flex-1 rounded-[var(--radius-sm)] t-button transition-colors',
-                'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-                modoEntrada === 'paginas'
-                  ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)]',
-              )}
-            >
-              Páginas
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={modoEntrada === 'percentual'}
-              onClick={() => alternarModoEntrada('percentual')}
-              className={cn(
-                'min-h-11 flex-1 rounded-[var(--radius-sm)] t-button transition-colors',
-                'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-                modoEntrada === 'percentual'
-                  ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)]',
-              )}
-            >
-              Porcentagem
-            </button>
-          </div>
-
-          <div className="stack-xs">
-            <label htmlFor={inputValorId} className="t-meta text-[var(--text-secondary)]">
-              {modoEntrada === 'percentual' ? 'Progresso atual' : 'Página atual'}
-            </label>
-            <div className="flex items-center gap-2 rounded-[var(--radius-input)] border border-[var(--border-input)] bg-[var(--surface-subtle)] px-3.5 py-2.5 focus-within:border-[var(--brand-accent)]">
-              <input
-                id={inputValorId}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={modoEntrada === 'percentual' ? 100 : (totalEfetivo ?? undefined)}
-                value={valorInput}
-                onChange={e => setValorInput(e.target.value)}
-                className="w-full min-w-0 border-0 bg-transparent text-[length:var(--font-size-section-title-mobile)] leading-none tabular-nums text-[var(--text-primary)] outline-none"
-                style={{ fontWeight: 600 }}
-                placeholder={modoEntrada === 'percentual' ? '0' : '0'}
-              />
-              <span className="shrink-0 whitespace-nowrap t-secondary text-[var(--text-secondary)]">
-                {modoEntrada === 'percentual'
-                  ? '%'
-                  : totalEfetivo
-                    ? `de ${totalEfetivo} páginas`
-                    : 'páginas'}
-              </span>
-            </div>
-          </div>
-
-          {/* Atalhos rápidos */}
-          <div className="flex gap-2">
-            {(modoEntrada === 'percentual' ? [5, 10, 25] : [10, 25, 50]).map(inc => (
-              <AppButton
-                key={inc}
-                variant="secondary"
-                size="sm"
-                onClick={() => aplicarAtalho(inc)}
-                className="min-h-11 flex-1 justify-center"
-              >
-                +{inc}{modoEntrada === 'percentual' ? '%' : ' págs'}
-              </AppButton>
-            ))}
-          </div>
-
-          {/* Delta nesta atualização */}
-          {deltaPreview !== null ? (
-            <div className="flex items-center justify-between gap-2">
-              <Text variant="meta" className="text-[var(--text-secondary)]">
-                Progresso nesta atualização
-              </Text>
-              <Text variant="bodyStrong" className="tabular-nums text-[var(--brand-accent)]">
-                {deltaPreview}
-              </Text>
-            </div>
-          ) : null}
-
-          {/* Editar total de páginas recolhível */}
-          <details className="group border-t border-[var(--border-color)] pt-1">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 t-body-strong text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-              <span>Editar total de páginas</span>
-              <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform group-open:rotate-180" aria-hidden />
-            </summary>
-            <div className="pt-2">
-              <label htmlFor={inputTotalId} className="sr-only">
-                Total de páginas
-              </label>
-              <input
-                id={inputTotalId}
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={totalInput}
-                onChange={e => setTotalInput(e.target.value)}
-                className="input min-h-11 w-full tabular-nums"
-                placeholder="Ex.: 320"
-              />
-            </div>
-          </details>
-
-          <AppButton
-            variant="primary"
-            fullWidth
-            onClick={salvarProgresso}
-            className="min-h-12 justify-center"
-          >
-            Salvar progresso
-          </AppButton>
-        </OverlayBody>
-      </BottomSheet>
 
       {/* BottomSheet: Editar/Definir meta de leitura */}
       <BottomSheet
