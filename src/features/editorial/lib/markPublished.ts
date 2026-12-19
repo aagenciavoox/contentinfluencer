@@ -1,9 +1,9 @@
-import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie, PublicacaoStatus } from '../../../lib/databaseTypes.ts';
+import type { FuncaoEditorial, FuncaoOrigem, FuncaoPadraoSerie, PilarOrigem, PublicacaoStatus } from '../../../lib/databaseTypes.ts';
 import { CONTENT_STATUS } from '../../contents/lib/contentPipeline.ts';
 import { legendaEfetiva } from './captions.ts';
 import { congelarRedeReferencia } from './escolhasSerie.ts';
 import { funcaoHerdavelDaSerie } from './funcoes.ts';
-import { resolverFuncaoHerdada, type SerieHeranca } from './herancaSerie.ts';
+import { resolverFuncaoHerdada, resolverPilar, type SerieHeranca } from './herancaSerie.ts';
 import { parsePostCode } from './postCode.ts';
 import { progressoPublicacao, type PublicacaoDoCiclo } from './publicacaoSituacao.ts';
 
@@ -19,6 +19,8 @@ export type EntradaPublicacao = {
 type ConteudoPublicavel = {
   status: string;
   seriesId?: string | null;
+  pilarId?: string | null;
+  pilarOrigem?: PilarOrigem | null;
   funcao?: FuncaoEditorial | null;
   funcaoOrigem?: FuncaoOrigem | null;
   classificacaoCongeladaEm?: string | null;
@@ -42,8 +44,14 @@ type PublicacaoPublicavel = PublicacaoDoCiclo & {
 };
 
 export type MarkPublishedOptions = {
-  serie?: { id?: string; funcaoPadrao?: FuncaoPadraoSerie | null } | null;
-  /** Catálogo para subir a cadeia ao congelar função herdada. */
+  serie?: {
+    id?: string;
+    funcaoPadrao?: FuncaoPadraoSerie | null;
+    pilarPrincipalId?: string | null;
+    pilarIds?: string[];
+    semPilar?: boolean;
+  } | null;
+  /** Catálogo para subir a cadeia ao congelar função e pilar herdados. */
   series?: readonly SerieHeranca[] | null;
   /** Rede de referência das preferências. Congela se o roteiro ainda não tiver uma. */
   redeReferenciaId?: string | null;
@@ -123,14 +131,17 @@ export function markPublished<C extends ConteudoPublicavel, P extends Publicacao
   const jaCongelada = Boolean(content.classificacaoCongeladaEm);
   let funcao = content.funcao ?? null;
   const funcaoOrigem = content.funcaoOrigem ?? null;
+  let pilarId = content.pilarId ?? null;
+  let pilarOrigem = content.pilarOrigem ?? null;
   let classificacaoCongeladaEm = content.classificacaoCongeladaEm ?? null;
 
   if (!jaCongelada) {
+    const serieAlvoId = content.seriesId ?? options?.serie?.id ?? null;
     if (funcaoOrigem === 'herdada') {
       if (options?.series && options.series.length > 0) {
         funcao = resolverFuncaoHerdada(
           {
-            seriesId: content.seriesId ?? options.serie?.id ?? null,
+            seriesId: serieAlvoId,
             funcao: content.funcao,
             funcaoOrigem: content.funcaoOrigem,
             classificacaoCongeladaEm: content.classificacaoCongeladaEm,
@@ -139,6 +150,27 @@ export function markPublished<C extends ConteudoPublicavel, P extends Publicacao
         ).funcao;
       } else {
         funcao = funcaoHerdavelDaSerie(options?.serie ?? null);
+      }
+    }
+    const pilarDeveHerdar = pilarOrigem === 'herdada' || (!pilarId && pilarOrigem !== 'nenhuma');
+    if (pilarDeveHerdar) {
+      let resolvido: string | null = null;
+      if (options?.series && options.series.length > 0) {
+        resolvido = resolverPilar(
+          {
+            seriesId: serieAlvoId,
+            pilarId: content.pilarId,
+            pilarOrigem: content.pilarOrigem,
+            classificacaoCongeladaEm: null,
+          },
+          options.series,
+        ).pilarId;
+      } else if (options?.serie && !options.serie.semPilar) {
+        resolvido = options.serie.pilarPrincipalId ?? options.serie.pilarIds?.[0] ?? null;
+      }
+      if (resolvido) {
+        pilarId = resolvido;
+        if (!pilarOrigem) pilarOrigem = 'herdada';
       }
     }
     classificacaoCongeladaEm = freezeInstant(options);
@@ -162,6 +194,8 @@ export function markPublished<C extends ConteudoPublicavel, P extends Publicacao
       ...content,
       status,
       postedAt: completo ? (postedAt ?? content.postedAt ?? null) : (content.postedAt ?? null),
+      pilarId,
+      pilarOrigem,
       funcao,
       funcaoOrigem,
       classificacaoCongeladaEm,

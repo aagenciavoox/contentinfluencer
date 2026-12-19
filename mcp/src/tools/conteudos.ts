@@ -14,7 +14,6 @@ import {
   contaNaGradePadrao,
   contentSummary,
   funcaoEfetiva,
-  funcaoHerdavel,
   funcaoHerdavelNaCadeia,
   htmlToText,
   json,
@@ -24,6 +23,7 @@ import {
   nowIso,
   readCompat,
   statusRank,
+  pilarHerdadoNaCadeia,
   pilarIdDeItemDaBiblioteca,
   resolvePilar,
   resolveSerie,
@@ -36,6 +36,20 @@ import {
 import type {Session} from '../supabase.ts';
 import {erroDaTemporadaDoConteudo, escopoDe, resolverTemporada, temporadaNoEscopo, type Temporada} from '../serieEstrutura.ts';
 import {carregarTemporadas, seriesNo} from './temporadas.ts';
+import {
+  arvoreDeRelacionados,
+  type ConteudoRelacionavel,
+  type TipoDerivacao,
+} from '../../../src/features/contents/lib/relacionados.ts';
+import type {PublicacaoStatus} from '../../../src/lib/databaseTypes.ts';
+import {
+  filtrarConteudosPorPendencia,
+  type DiagnosticoContent,
+  type DiagnosticoSerie,
+  type FiltroPendencia,
+} from '../../../src/features/editorial/lib/diagnosticoEditorial.ts';
+import {estaProntoParaPublicar} from '../../../src/features/editorial/lib/estoque.ts';
+import {todaySaoPaulo} from '../lib.ts';
 
 async function ensureReviewStageEnabled(session: Session, status: string) {
   if (status !== 'Revisado') return;
@@ -103,6 +117,116 @@ async function temporadaPedida(
   const erro = erroDaTemporadaDoConteudo(achada.id, serieId, series, temporadas.itens);
   if (erro) throw new Error(erro);
   return achada.id;
+}
+
+const TIPOS_DERIVACAO_VALORES = ['derivado', 'recorte', 'adaptacao', 'continuacao', 'nova-versao'] as const;
+const tipoDerivacaoSchema = z.enum(TIPOS_DERIVACAO_VALORES);
+const pilarOrigemSchema = z.enum(['herdada', 'escolhida', 'nenhuma']);
+const pendenciaSchema = z.enum(['sem-funcao', 'sem-pilar', 'sem-formato', 'sem-energia', 'sem-plataforma', 'parados', 'data-vencida']);
+
+function mapSerieParaDiagnostico(row: Row): DiagnosticoSerie {
+  return {
+    id: String(row.id),
+    name: typeof row.name === 'string' ? row.name : '',
+    parentId: typeof row.parent_id === 'string' ? row.parent_id : null,
+    ativa: row.ativa !== false,
+    status: typeof row.status === 'string' ? row.status as DiagnosticoSerie['status'] : null,
+    estadoEditorial: typeof row.estado_editorial === 'string' ? row.estado_editorial as DiagnosticoSerie['estadoEditorial'] : null,
+    tipoAgrupamento: typeof row.tipo_agrupamento === 'string' ? row.tipo_agrupamento as DiagnosticoSerie['tipoAgrupamento'] : null,
+    usaTemporadas: row.usa_temporadas === true,
+    semPilar: row.sem_pilar === true,
+    pilarPrincipalId: typeof row.pilar_principal_id === 'string' ? row.pilar_principal_id : null,
+    pilarIds: Array.isArray(row.serie_pilares) ? (row.serie_pilares as Row[]).map(sp => String(sp.pilar_id)) : [],
+    funcaoPadrao: typeof row.funcao_padrao === 'string' ? row.funcao_padrao as DiagnosticoSerie['funcaoPadrao'] : null,
+    frequenciaRecomendada: typeof row.frequencia_recomendada === 'string' ? row.frequencia_recomendada : null,
+    formatoVisualPadrao: Array.isArray(row.formato_visual_padrao) ? row.formato_visual_padrao : [],
+    energiaPadrao: typeof row.energia_padrao === 'string' ? row.energia_padrao as DiagnosticoSerie['energiaPadrao'] : null,
+    legendaBase: typeof row.legenda_base === 'string' ? row.legenda_base : null,
+  };
+}
+
+function mapContentParaDiagnostico(row: Row): DiagnosticoContent & {_row: Row} {
+  return {
+    _row: row,
+    id: String(row.id),
+    title: typeof row.title === 'string' ? row.title : null,
+    status: normalizeStatus(row.status),
+    deletedAt: typeof row.deleted_at === 'string' ? row.deleted_at : null,
+    archivedAt: typeof row.archived_at === 'string' ? row.archived_at : null,
+    versaoVigente: row.versao_vigente !== false,
+    pilarId: typeof row.pilar_id === 'string' ? row.pilar_id : null,
+    pilarOrigem: typeof row.pilar_origem === 'string' ? row.pilar_origem : null,
+    seriesId: typeof row.series_id === 'string' ? row.series_id : null,
+    funcao: typeof row.funcao === 'string' ? row.funcao as DiagnosticoContent['funcao'] : null,
+    funcaoOrigem: typeof row.funcao_origem === 'string' ? row.funcao_origem : null,
+    classificacaoCongeladaEm: typeof row.classificacao_congelada_em === 'string' ? row.classificacao_congelada_em : null,
+    formatoVisual: typeof row.formato_visual === 'string' ? row.formato_visual : null,
+    writingMode: typeof row.writing_mode === 'string' ? row.writing_mode : null,
+    energiaNecessaria: typeof row.energia_necessaria === 'string' ? row.energia_necessaria as DiagnosticoContent['energiaNecessaria'] : null,
+    recordedAt: typeof row.recorded_at === 'string' ? row.recorded_at : null,
+    postedAt: typeof row.posted_at === 'string' ? row.posted_at : null,
+    edicaoConcluidaEm: typeof row.edicao_concluida_em === 'string' ? row.edicao_concluida_em : null,
+    edicaoDispensada: row.edicao_dispensada === true,
+    legendaBase: typeof row.legenda_base === 'string' ? row.legenda_base : null,
+    publishDate: typeof row.publish_date === 'string' ? row.publish_date : null,
+    statusEnteredAt: typeof row.status_entered_at === 'string' ? row.status_entered_at : null,
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
+    plataformas: Array.isArray(row.content_plataformas)
+      ? (row.content_plataformas as Row[]).map(p => ({
+        id: String(p.id ?? ''),
+        contentId: String(row.id),
+        platformId: String(p.platform_id ?? ''),
+        publishDate: typeof p.publish_date === 'string' ? p.publish_date : null,
+        publishTime: typeof p.publish_time === 'string' ? p.publish_time : null,
+        status: typeof p.status === 'string' ? (p.status as PublicacaoStatus) : undefined,
+        legenda: typeof p.legenda === 'string' ? p.legenda : '',
+        hashtags: typeof p.hashtags === 'string' ? p.hashtags : '',
+        contaNaGrade: p.conta_na_grade !== false,
+      }))
+      : [],
+  };
+}
+
+async function carregarRelacionados(session: Session, contentId: string) {
+  const res = await readCompat(
+    'relacionados',
+    'id, title, status, origem_conteudo_id, tipo_derivacao, depende_da_origem, posted_at, created_at, updated_at, deleted_at',
+    columns => session.client
+      .from('contents')
+      .select(columns)
+      .eq('user_id', session.userId)
+      .is('deleted_at', null)
+      .limit(2000),
+  );
+  const items: ConteudoRelacionavel[] = ((res.data ?? []) as Row[]).map(r => ({
+    id: String(r.id),
+    title: typeof r.title === 'string' ? r.title : '',
+    status: typeof r.status === 'string' ? normalizeStatus(r.status) : null,
+    origemConteudoId: typeof r.origem_conteudo_id === 'string' ? r.origem_conteudo_id : null,
+    tipoDerivacao: typeof r.tipo_derivacao === 'string' ? r.tipo_derivacao as TipoDerivacao : null,
+    dependeDaOrigem: r.depende_da_origem === true,
+    postedAt: typeof r.posted_at === 'string' ? r.posted_at : null,
+    createdAt: typeof r.created_at === 'string' ? r.created_at : null,
+    updatedAt: typeof r.updated_at === 'string' ? r.updated_at : null,
+    deletedAt: typeof r.deleted_at === 'string' ? r.deleted_at : null,
+  }));
+  const arvore = arvoreDeRelacionados(contentId, items);
+  const resumo = (item: ConteudoRelacionavel | null) => item
+    ? {
+      id: item.id,
+      titulo: item.title,
+      status: item.status ?? null,
+      tipo_derivacao: item.tipoDerivacao ?? null,
+      depende_da_origem: Boolean(item.dependeDaOrigem),
+    }
+    : null;
+  return {
+    origem: resumo(arvore.origem),
+    derivados: arvore.derivados.map(resumo),
+    versoes: arvore.versoes.map(resumo),
+    versao_vigente: resumo(arvore.versaoVigente),
+    eh_versao_vigente: arvore.ehVersaoVigente,
+  };
 }
 
 function sanitizeSearch(value: string): string {
@@ -209,6 +333,10 @@ export function registerConteudos(server: McpServer) {
         serie: z.string().optional().describe('Nome ou id da série'),
         tema: z.string().optional().describe('Nome ou id do tema, ex.: Halloween'),
         temporada: z.string().optional().describe('Id ou nome da temporada (pelo nome, informe também a série)'),
+        energia: energiaSchema.optional().describe('Filtra por energia necessária (baixa, média, alta)'),
+        formato: z.string().optional().describe('Filtra por formato visual (ex.: Reels, Carrossel)'),
+        pendencia: pendenciaSchema.optional().describe('Filtra por pendência editorial (sem-funcao, sem-pilar, sem-formato, sem-energia, sem-plataforma, parados, data-vencida)'),
+        somente_prontos_livres: z.boolean().optional().describe('true = apenas conteúdos prontos para publicar, livres de data confirmada e de post-it'),
         busca: z.string().optional().describe('Procura no título e nas notas'),
         publicacao_de: dateSchema.optional().describe('Data de publicação a partir de'),
         publicacao_ate: dateSchema.optional().describe('Data de publicação até'),
@@ -250,6 +378,7 @@ export function registerConteudos(server: McpServer) {
       }
       const [column, ascending] = order[args.ordem];
       const from = (args.pagina - 1) * args.limite;
+      const precisaFiltroEmMemoria = Boolean(args.pendencia || args.somente_prontos_livres);
       const result = await readCompat('listar conteúdos', LIST_COLUMNS, columns => {
         let query = session.client
           .from('contents')
@@ -269,16 +398,62 @@ export function registerConteudos(server: McpServer) {
         if (pilarId) query = query.eq('pilar_id', pilarId);
         const serieId = resolveSerie(lookups, args.serie);
         if (serieId) query = query.eq('series_id', serieId);
+        if (args.energia) query = query.eq('energia_necessaria', args.energia);
+        if (args.formato) query = query.ilike('formato_visual', args.formato.trim());
         const busca = args.busca ? sanitizeSearch(args.busca) : '';
         if (busca) query = query.or(`title.ilike.%${busca}%,notes.ilike.%${busca}%`);
         if (args.publicacao_de) query = query.gte('publish_date', args.publicacao_de);
         if (args.publicacao_ate) query = query.lte('publish_date', args.publicacao_ate);
-        return query.order(column, {ascending, nullsFirst: false}).range(from, from + args.limite - 1);
+        query = query.order(column, {ascending, nullsFirst: false});
+        return precisaFiltroEmMemoria ? query.limit(2000) : query.range(from, from + args.limite - 1);
       });
-      const loaded = (result.data ?? []) as Row[];
+      let loaded = (result.data ?? []) as Row[];
+      let total = result.count ?? loaded.length;
+      if (args.pendencia) {
+        const seriesDiag = lookups.series.map(mapSerieParaDiagnostico);
+        const filtrados = filtrarConteudosPorPendencia(
+          loaded.map(mapContentParaDiagnostico),
+          seriesDiag,
+          args.pendencia as FiltroPendencia,
+          todaySaoPaulo(),
+        );
+        loaded = filtrados.map(item => item._row);
+      }
+      if (args.somente_prontos_livres) {
+        const postitsRes = await session.client
+          .from('planejamento_postits')
+          .select('content_id')
+          .eq('user_id', session.userId)
+          .not('content_id', 'is', null);
+        const reservados = new Set(
+          (postitsRes.error ? [] : (postitsRes.data ?? []) as Row[])
+            .map(r => (typeof r.content_id === 'string' ? r.content_id : null))
+            .filter((id): id is string => Boolean(id)),
+        );
+        loaded = loaded.filter(row => {
+          if (row.versao_vigente === false) return false;
+          if (reservados.has(String(row.id))) return false;
+          if (row.publish_date) return false;
+          const plats = Array.isArray(row.content_plataformas) ? row.content_plataformas as Row[] : [];
+          if (plats.some(p => p.publish_date && p.status !== 'removida' && p.status !== 'nao_publicada')) return false;
+          return estaProntoParaPublicar({
+            status: normalizeStatus(row.status),
+            formatoVisual: row.formato_visual ?? null,
+            writingMode: row.writing_mode ?? null,
+            recordedAt: row.recorded_at ?? null,
+            postedAt: row.posted_at ?? null,
+            edicaoConcluidaEm: row.edicao_concluida_em ?? null,
+            edicaoDispensada: row.edicao_dispensada === true,
+          });
+        });
+      }
+      if (precisaFiltroEmMemoria) {
+        total = loaded.length;
+        loaded = loaded.slice(from, from + args.limite);
+      }
       const comTema = await anexarTemas(session, loaded);
       return json({
-        total: result.count ?? loaded.length,
+        total,
         pagina: args.pagina,
         ...(result.omitidas.length || comTema.ausente
           ? {colunas_ausentes_no_banco: [...result.omitidas, ...(comTema.ausente ? ['temas'] : [])]}
@@ -304,8 +479,16 @@ export function registerConteudos(server: McpServer) {
     },
     tool(async (args, session) => {
       const [loaded] = await fetchContents(session, [args.id]);
-      const comTema = await anexarTemas(session, [loaded]);
-      const detail = contentDetail(comTema.rows[0], await loadLookups(session), args.roteiro_formato, (await carregarTemporadas(session)).itens);
+      const [comTema, lookups, temporadas, relacionados] = await Promise.all([
+        anexarTemas(session, [loaded]),
+        loadLookups(session),
+        carregarTemporadas(session),
+        carregarRelacionados(session, args.id),
+      ]);
+      const detail = {
+        ...contentDetail(comTema.rows[0], lookups, args.roteiro_formato, temporadas.itens),
+        relacionados,
+      };
       return json(comTema.ausente ? {...detail, colunas_ausentes_no_banco: ['temas']} : detail);
     }),
   );
@@ -322,7 +505,7 @@ export function registerConteudos(server: McpServer) {
       'Nomes ou ids. Nome novo cria o tema. Tema é o jeito de agrupar roteiros (ex.: Halloween), com ou sem série; não é série, pilar nem função.',
     ),
     funcao: funcaoSchema.optional().describe('Se não vier: herda da série quando ela tem função padrão'),
-    conta_na_grade: z.boolean().optional().describe('false tira o roteiro da grade. Padrão: fora para Stories, Live e função reter'),
+    conta_na_grade: z.boolean().optional().describe('false tira o roteiro da grade. Padrão: só Stories fica fora (Live e Reter contam)'),
     legenda_base: z.string().nullable().optional().describe('Legenda compartilhada, até cada rede adaptar a própria'),
     link: z.string().nullable().optional(),
     notas_de_escrita: z.string().optional(),
@@ -333,6 +516,13 @@ export function registerConteudos(server: McpServer) {
     hora_gravacao: timeSchema.nullable().optional(),
     temporada: temporadaSchema,
     ordem_episodio: ordemEpisodioSchema,
+    pilar_origem: pilarOrigemSchema.optional().describe('Origem do pilar: herdada | escolhida | nenhuma'),
+    origem_conteudo_id: z.string().nullable().optional().describe('Id do conteúdo original quando este item é derivado ou nova versão'),
+    tipo_derivacao: tipoDerivacaoSchema.nullable().optional().describe('Tipo de relação com origem_conteudo_id: derivado | recorte | adaptacao | continuacao | nova-versao'),
+    depende_da_origem: z.boolean().optional().describe('true = só pode ser publicado após a publicação do conteúdo de origem'),
+    versao_vigente: z.boolean().optional().describe('false marca como versão anterior substituída (sai do estoque livre)'),
+    edicao_concluida_em: z.string().nullable().optional().describe('Data/ISO em que a edição foi finalizada (null limpa)'),
+    pronto_para_publicar: z.boolean().optional().describe('Atalho: true marca edicao_concluida_em agora; false limpa'),
   };
 
   async function createContent(
@@ -363,6 +553,13 @@ export function registerConteudos(server: McpServer) {
       hora_gravacao?: string | null;
       temporada?: string | null;
       ordem_episodio?: number | null;
+      pilar_origem?: 'herdada' | 'escolhida' | 'nenhuma';
+      origem_conteudo_id?: string | null;
+      tipo_derivacao?: TipoDerivacao | null;
+      depende_da_origem?: boolean;
+      versao_vigente?: boolean;
+      edicao_concluida_em?: string | null;
+      pronto_para_publicar?: boolean;
     },
   ) {
     await ensureReviewStageEnabled(session, input.status);
@@ -370,7 +567,7 @@ export function registerConteudos(server: McpServer) {
     const serieId = resolveSerie(lookups, input.serie) ?? null;
     const serie = serieId ? lookups.series.find(s => s.id === serieId) : null;
     const livros = unirLivros(input.livro_ids, input.biblioteca_item_id);
-    let pilarOrigem: 'escolhida' | null = null;
+    let pilarOrigem: 'escolhida' | 'herdada' | null = null;
     let pilarId = resolvePilar(lookups, input.pilar) ?? null;
     if (input.pilar) {
       pilarOrigem = pilarId ? 'escolhida' : null;
@@ -381,9 +578,19 @@ export function registerConteudos(server: McpServer) {
         pilarOrigem = 'escolhida';
       }
     }
-    if (!pilarId && serie?.serie_pilares?.length) pilarId = serie.serie_pilares[0].pilar_id;
+    if (!pilarId && serieId) {
+      const pilarHerdado = pilarHerdadoNaCadeia(serieId, lookups.series);
+      if (pilarHerdado) {
+        pilarId = pilarHerdado;
+        pilarOrigem = 'herdada';
+      }
+    }
+    if (input.pilar_origem !== undefined) {
+      pilarOrigem = input.pilar_origem === 'nenhuma' ? null : input.pilar_origem;
+      if (input.pilar_origem === 'nenhuma') pilarId = null;
+    }
     const formato = input.formato?.trim() || primeiroFormato(serie?.formato_visual_padrao);
-    const herdada = funcaoHerdavel(serie);
+    const herdada = funcaoHerdavelNaCadeia(serieId, lookups.series);
     const escolha = input.funcao ?? (herdada ? 'da_serie' : null);
     const funcao = funcaoColumns(escolha);
     const funcaoInicial = escolha === 'da_serie' ? herdada : escolha === 'nenhuma' ? null : escolha;
@@ -405,7 +612,7 @@ export function registerConteudos(server: McpServer) {
       series_id: serieId,
       slot_type: serie?.slot_padrao ?? null,
       pilar_id: pilarId,
-      ...(pilarOrigem ? {pilar_origem: pilarOrigem} : {}),
+      ...(pilarOrigem || input.pilar_origem === 'nenhuma' ? {pilar_origem: input.pilar_origem ?? pilarOrigem} : {}),
       biblioteca_item_id: livros[0] ?? null,
       livro_ids: livros,
       formato_visual: formato,
@@ -425,11 +632,21 @@ export function registerConteudos(server: McpServer) {
       publish_date_enabled: Boolean(input.data_publicacao),
       ...funcao,
       conta_na_grade: input.conta_na_grade ?? contaNaGradePadrao(formato, funcaoInicial),
+      conta_na_grade_origem: input.conta_na_grade !== undefined ? 'manual' : 'regra',
       legenda_base: input.legenda_base ?? null,
       ...(modeloYoutube.titulo ? {youtube_titulo: modeloYoutube.titulo} : {}),
       ...(modeloYoutube.descricao ? {youtube_descricao: modeloYoutube.descricao} : {}),
       ...(temporadaId ? {temporada_id: temporadaId} : {}),
       ...(input.ordem_episodio != null ? {ordem_episodio: input.ordem_episodio} : {}),
+      ...(input.origem_conteudo_id !== undefined ? {origem_conteudo_id: input.origem_conteudo_id || null} : {}),
+      ...(input.tipo_derivacao !== undefined ? {tipo_derivacao: input.tipo_derivacao || null} : {}),
+      ...(input.depende_da_origem !== undefined ? {depende_da_origem: input.depende_da_origem} : {}),
+      ...(input.versao_vigente !== undefined ? {versao_vigente: input.versao_vigente} : {}),
+      ...(input.edicao_concluida_em !== undefined
+        ? {edicao_concluida_em: input.edicao_concluida_em || null}
+        : input.pronto_para_publicar !== undefined
+          ? {edicao_concluida_em: input.pronto_para_publicar ? now : null}
+          : {}),
       created_at: now,
       status_entered_at: now,
       updated_at: now,
@@ -522,6 +739,16 @@ export function registerConteudos(server: McpServer) {
         legenda_base: z.string().nullable().optional(),
         temporada: temporadaSchema,
         ordem_episodio: ordemEpisodioSchema,
+        pilar_origem: pilarOrigemSchema.optional().describe('Origem do pilar: herdada | escolhida | nenhuma'),
+        origem_conteudo_id: z.string().nullable().optional().describe('Id do conteúdo original (null limpa)'),
+        tipo_derivacao: tipoDerivacaoSchema.nullable().optional().describe('derivado | recorte | adaptacao | continuacao | nova-versao (null limpa)'),
+        depende_da_origem: z.boolean().optional().describe('true = depende da publicação do conteúdo de origem'),
+        versao_vigente: z.boolean().optional().describe('false marca versão substituída'),
+        edicao_concluida_em: z.string().nullable().optional().describe('Data/ISO em que a edição foi concluída (null limpa)'),
+        pronto_para_publicar: z.boolean().optional().describe('true marca edicao_concluida_em agora (se vazio); false limpa'),
+        restaurar_padrao_serie: z.union([z.boolean(), z.array(z.enum(['pilar', 'funcao']))]).optional().describe(
+          'true (ou ["pilar","funcao"]) volta pilar e/ou função para herança da série ("herdada"), se a classificação não estiver congelada.',
+        ),
       },
     },
     tool(async (args, session) => {
@@ -545,15 +772,52 @@ export function registerConteudos(server: McpServer) {
       if (args.notas !== undefined) patch.notes = args.notas.trim() || null;
       if (args.notas_de_escrita !== undefined) patch.writing_notes = args.notas_de_escrita.trim() || null;
       if (args.referencias !== undefined) patch.referencias = args.referencias || null;
-      if (args.pilar !== undefined) patch.pilar_id = resolvePilar(lookups, args.pilar ?? '');
+      if (args.pilar !== undefined) {
+        patch.pilar_id = resolvePilar(lookups, args.pilar ?? '');
+        patch.pilar_origem = args.pilar_origem ?? (patch.pilar_id ? 'escolhida' : 'nenhuma');
+      } else if (args.pilar_origem !== undefined) {
+        patch.pilar_origem = args.pilar_origem;
+        if (args.pilar_origem === 'nenhuma') patch.pilar_id = null;
+        else if (args.pilar_origem === 'herdada') {
+          const serieAlvo = args.serie !== undefined ? resolveSerie(lookups, args.serie ?? '') ?? null : (typeof current.series_id === 'string' ? current.series_id : null);
+          patch.pilar_id = pilarHerdadoNaCadeia(serieAlvo, lookups.series);
+        }
+      }
       if (args.serie !== undefined) patch.series_id = resolveSerie(lookups, args.serie ?? '');
+      if (args.restaurar_padrao_serie) {
+        if (current.classificacao_congelada_em) {
+          avisosEpisodio.push('Classificação já está congelada após publicação; restaurar_padrao_serie foi ignorado.');
+        } else {
+          const campos = args.restaurar_padrao_serie === true ? ['pilar', 'funcao'] : args.restaurar_padrao_serie;
+          const serieAlvo = (patch.series_id !== undefined ? patch.series_id : current.series_id) ?? null;
+          if (campos.includes('pilar')) {
+            patch.pilar_origem = 'herdada';
+            patch.pilar_id = pilarHerdadoNaCadeia(serieAlvo, lookups.series);
+          }
+          if (campos.includes('funcao')) {
+            patch.funcao_origem = 'herdada';
+            patch.funcao = null;
+          }
+        }
+      }
+      if (args.origem_conteudo_id !== undefined) patch.origem_conteudo_id = args.origem_conteudo_id || null;
+      if (args.tipo_derivacao !== undefined) patch.tipo_derivacao = args.tipo_derivacao || null;
+      if (args.depende_da_origem !== undefined) patch.depende_da_origem = args.depende_da_origem;
+      if (args.versao_vigente !== undefined) patch.versao_vigente = args.versao_vigente;
+      if (args.edicao_concluida_em !== undefined) {
+        patch.edicao_concluida_em = args.edicao_concluida_em || null;
+      } else if (args.pronto_para_publicar !== undefined) {
+        patch.edicao_concluida_em = args.pronto_para_publicar ? (current.edicao_concluida_em ?? nowIso()) : null;
+      }
       if (args.formato !== undefined) patch.formato_visual = args.formato || null;
       if (args.funcao !== undefined) Object.assign(patch, funcaoColumns(args.funcao));
       if (args.conta_na_grade !== undefined) {
         patch.conta_na_grade = args.conta_na_grade;
-      } else if (args.formato !== undefined || args.funcao !== undefined) {
+        patch.conta_na_grade_origem = 'manual';
+      } else if ((args.formato !== undefined || args.funcao !== undefined) && current.conta_na_grade_origem !== 'manual') {
         const next = {...current, ...patch};
         patch.conta_na_grade = contaNaGradePadrao(next.formato_visual, funcaoEfetiva(next, lookups).funcao);
+        patch.conta_na_grade_origem = 'regra';
       }
       if (args.energia !== undefined) patch.energia_necessaria = args.energia;
       const tagsSeparadas = args.tags !== undefined ? separarTags(args.tags) : null;
@@ -679,13 +943,19 @@ export function registerConteudos(server: McpServer) {
           if (!tags.some(tag => tag.toLowerCase() === 'gravar')) patch.tags = [...tags, 'gravar'];
         }
         if (args.status === 'Publicado' && !row.posted_at) patch.posted_at = now;
-        // Ao publicar, a função fica fixa: mudar a série depois não reclassifica o que já saiu.
+        // Ao publicar, função e pilar ficam fixos: mudar a série depois não reclassifica o que já saiu.
         if (args.status === 'Publicado' && !row.classificacao_congelada_em) {
+          const serieId = typeof row.series_id === 'string' ? row.series_id : null;
           if (row.funcao_origem === 'herdada') {
-            patch.funcao = funcaoHerdavelNaCadeia(
-              typeof row.series_id === 'string' ? row.series_id : null,
-              lookups.series,
-            );
+            patch.funcao = funcaoHerdavelNaCadeia(serieId, lookups.series);
+          }
+          const pilarHerdado = row.pilar_origem === 'herdada' || (!row.pilar_id && row.pilar_origem !== 'nenhuma');
+          if (pilarHerdado) {
+            const resolvido = pilarHerdadoNaCadeia(serieId, lookups.series);
+            if (resolvido) {
+              patch.pilar_id = resolvido;
+              if (!row.pilar_origem) patch.pilar_origem = 'herdada';
+            }
           }
           patch.classificacao_congelada_em = now;
         }

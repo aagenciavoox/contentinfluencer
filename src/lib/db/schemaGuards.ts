@@ -66,6 +66,8 @@ export const SERIE_OPTIONAL_COLUMNS = [
   'motivo_salvar',
   'motivo_enviar',
   'frequencia_vezes',
+  'frequencia_minimo',
+  'frequencia_maximo',
   'frequencia_unidade',
   'frequencia_a_partir_de',
   'legenda_base',
@@ -81,6 +83,16 @@ export const SERIE_OPTIONAL_COLUMNS = [
   'frequencia_ancora',
   'youtube_titulo_base',
   'youtube_descricao_base',
+  'estado_editorial',
+  'estado_inicio',
+  'estado_fim',
+  'retomar_em',
+] as const;
+
+export const CONTENT_DERIVACAO_COLUMNS = [
+  'tipo_derivacao',
+  'depende_da_origem',
+  'versao_vigente',
 ] as const;
 
 /** Título e descrição do YouTube longo na série, e a cópia puxada no episódio. */
@@ -105,6 +117,8 @@ export const MIGRACAO_EDITORIAL_POR_CONTA = '20261103120000_editorial_por_conta_
 export const MIGRACAO_SERIE_FOCO_REDES = '20261104190000_serie_foco_redes';
 /** Status rascunho / ativa / arquivada da série e da wave. */
 export const MIGRACAO_SERIE_STATUS = '20261105150000_serie_status';
+/** Estado editorial da série (fixa, alternada, em temporada, sob demanda, experimental, pausada, encerrada). */
+export const MIGRACAO_SERIE_ESTADO_EDITORIAL = '20261218213000_serie_estado_editorial';
 /** Modo de sequência da série (intercalar / seguir um / ordem da temporada). */
 export const MIGRACAO_SERIE_MODO_SEQUENCIA = '20261105220000_serie_modo_sequencia';
 /** Meta e acompanhamento isolados da temporada. */

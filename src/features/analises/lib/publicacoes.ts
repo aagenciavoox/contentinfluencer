@@ -3,6 +3,7 @@ import { intervalo } from '../../../lib/dates.ts';
 import { contaDaRef, redeDaConta, rotuloConta, type ContaRef } from '../../contas/lib/contas.ts';
 import { contentPassaFiltroSerie } from '../../editorial/lib/filtroSubarvore.ts';
 import { FUNCAO_LABELS, isFuncaoEditorial } from '../../editorial/lib/funcoes.ts';
+import { objetivoDoConteudo, pilarDoConteudo } from '../../editorial/lib/herancaSerie.ts';
 import { semanaDe } from '../../editorial/lib/periodoEditorial.ts';
 
 export type BaseDoPeriodo = 'planejada' | 'efetiva';
@@ -118,7 +119,7 @@ export function filtrarPublicacoes({
 }: {
   contents: readonly Content[];
   contas: readonly ContaRef[];
-  series: readonly Pick<Serie, 'id' | 'name'>[];
+  series: readonly (Pick<Serie, 'id' | 'name'> & Partial<Pick<Serie, 'parentId' | 'tipoAgrupamento' | 'pilarPrincipalId' | 'pilarIds' | 'semPilar' | 'funcaoPadrao'>>)[];
   pilares: readonly Pick<Pilar, 'id' | 'nome'>[];
   metricas: readonly ContentMetric[];
   filtro: FiltroAnalise;
@@ -129,8 +130,10 @@ export function filtrarPublicacoes({
     if (content.deletedAt) continue;
     if (!contentPassaFiltroSerie(content.seriesId, filtro.serieId, series)) continue;
     const serie = series.find(item => item.id === content.seriesId) ?? null;
-    const pilar = pilares.find(item => item.id === content.pilarId) ?? null;
-    const objetivo = isFuncaoEditorial(content.funcao) ? FUNCAO_LABELS[content.funcao] : null;
+    const pilarEfetivoId = pilarDoConteudo(content, series);
+    const pilar = pilares.find(item => item.id === pilarEfetivoId) ?? null;
+    const funcaoEfetiva = objetivoDoConteudo(content, series);
+    const objetivo = isFuncaoEditorial(funcaoEfetiva) ? FUNCAO_LABELS[funcaoEfetiva] : null;
 
     for (const publicacao of content.plataformas) {
       const conta = contaDaRef(publicacao.platformId, contas);

@@ -5,6 +5,7 @@ import { BottomSheetModal } from '../../../components/feedback/modals/BottomShee
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayHeader } from '../../../components/overlays/OverlayHeader';
 import { AppButton } from '../../../components/ui/AppButton';
+import { Badge } from '../../../components/ui/Badge';
 import { Text } from '../../../components/ui/Text';
 import type { Content } from '../../../lib/database';
 import { resolveContentDetailBack } from '../../../lib/navigation/detailBack';
@@ -12,6 +13,8 @@ import { returnTo } from '../../../lib/navigation/goBack';
 import { useVisualViewportKeyboard } from '../../../hooks/useVisualViewportKeyboard';
 import { MobileSegmentTabs } from '../../components/MobileSegmentTabs';
 import type { ContentDetailTab, ContentPrimaryAction, ContentPrimaryActionId, PostingAlert } from '../../../features/contents/lib/contentPipeline';
+import { RelacionadosSection } from '../../../features/contents/components/detail/RelacionadosSection';
+import { estaProntoParaPublicar } from '../../../features/editorial/lib/estoque';
 import { cn } from '../../../lib/utils';
 
 const TAB_LABELS: Record<ContentDetailTab, string> = {
@@ -194,6 +197,29 @@ export function ContentDetailMobileScreen({
                     {alert.message}
                   </Text>
                 ))}
+              </div>
+            ) : null}
+
+            {sheetTab === 'publicacao' ? (
+              <div className="stack-xs border-t border-[var(--border-color)] pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Text variant="eyebrow" as="p" className="text-[var(--text-tertiary)]">
+                    Conteúdos relacionados
+                  </Text>
+                  {estaProntoParaPublicar(content) ? (
+                    <Badge variant="success">Pronto para publicar</Badge>
+                  ) : null}
+                </div>
+                <RelacionadosSection
+                  contentId={content.id}
+                  draft={{
+                    title: content.title,
+                    origemConteudoId: content.origemConteudoId ?? null,
+                    tipoDerivacao: content.tipoDerivacao ?? null,
+                    dependeDaOrigem: content.dependeDaOrigem ?? false,
+                  }}
+                  compact
+                />
               </div>
             ) : null}
 

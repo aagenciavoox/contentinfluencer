@@ -4,7 +4,8 @@ import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { AppButton } from '../../../components/ui/AppButton';
-import { MoreMenu } from '../../../components/ui/MoreMenu';
+import { Badge } from '../../../components/ui/Badge';
+import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
@@ -43,15 +44,29 @@ const TITULO_EDITAR: Record<SerieTipoAgrupamento, string> = {
   quadro: 'Editar quadro',
 };
 import {ordenarContas} from '../../contas/lib/contas';
+import {FamiliaColetivaCard} from '../../editorial/components/FamiliaColetivaCard';
+import {situacaoEfetiva, type SituacaoSerie} from '../../editorial/lib/estadoEditorial';
 import {roteirosQueSeguemASerie, type AlteracaoDeRoteiro} from '../../editorial/lib/legendaSerie';
+import {familiaTemFrequenciaColetiva} from '../../editorial/lib/regraDeOuro';
 import {useStatusDaSerie} from '../hooks/useStatusDaSerie';
 import {podeSerRascunho, statusDaSerie, type StatusSerie} from '../lib/statusSerie';
+
+function formatarDataCurtaPausa(dia: string | null | undefined): string | null {
+  if (!dia) return null;
+  const partes = dia.slice(0, 10).split('-');
+  if (partes.length !== 3) return null;
+  return `${partes[2]}/${partes[1]}`;
+}
 
 function SerieEditHeaderActions({
   isCreate,
   status,
+  situacao,
   rotuloSalvar,
-  onToggleAtiva,
+  onPausar,
+  onRetomar,
+  onArquivar,
+  onRestaurar,
   onRascunho,
   onDelete,
   chrome,
@@ -59,8 +74,12 @@ function SerieEditHeaderActions({
 }: {
   isCreate: boolean;
   status?: StatusSerie;
+  situacao?: SituacaoSerie;
   rotuloSalvar: string;
-  onToggleAtiva?: () => void;
+  onPausar?: () => void;
+  onRetomar?: () => void;
+  onArquivar?: () => void;
+  onRestaurar?: () => void;
   /** Ativa que pode voltar a rascunho (série ou quadro). */
   onRascunho?: () => void;
   onDelete?: () => void;
@@ -68,27 +87,27 @@ function SerieEditHeaderActions({
   /** Série usa Cancelar e Salvar no rodapé da ficha. O cabeçalho fica só com o menu. */
   apenasMenu?: boolean;
 }) {
-  const menu = !isCreate && (onToggleAtiva || onDelete) ? (
-    <MoreMenu
-      items={[
-        ...(onToggleAtiva
-          ? [{
-            label: status === 'rascunho' ? 'Ativar' : status === 'arquivada' ? 'Reativar' : 'Arquivar',
-            onClick: onToggleAtiva,
-          }]
-          : []),
-        ...(onRascunho && status === 'ativa'
-          ? [{ label: 'Voltar para rascunho', onClick: onRascunho }]
-          : []),
-        ...(onDelete
-          ? [{
-            label: CONFIRM.excluirSerie.confirmLabel,
-            tone: 'danger' as const,
-            onClick: onDelete,
-          }]
-          : []),
-      ]}
-    />
+  const menuItems: MoreMenuItem[] = [];
+  if (situacao === 'ativa') {
+    if (onPausar) menuItems.push({ label: 'Pausar série', onClick: onPausar });
+    if (onArquivar) menuItems.push({ label: 'Arquivar série', onClick: onArquivar });
+    if (onRascunho && status === 'ativa') menuItems.push({ label: 'Voltar para rascunho', onClick: onRascunho });
+  } else if (situacao === 'pausada') {
+    if (onRetomar) menuItems.push({ label: 'Retomar série', onClick: onRetomar });
+    if (onArquivar) menuItems.push({ label: 'Arquivar série', onClick: onArquivar });
+  } else if (situacao === 'arquivada') {
+    if (onRestaurar) menuItems.push({ label: 'Restaurar série', onClick: onRestaurar });
+  }
+  if (onDelete) {
+    menuItems.push({
+      label: CONFIRM.excluirSerie.confirmLabel,
+      tone: 'danger' as const,
+      onClick: onDelete,
+    });
+  }
+
+  const menu = !isCreate && menuItems.length > 0 ? (
+    <MoreMenu items={menuItems} />
   ) : null;
 
   if (apenasMenu) return menu;
@@ -96,7 +115,6 @@ function SerieEditHeaderActions({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {menu}
       <AppButton variant="secondary" size="sm" onClick={chrome.handleCancel}>
         Cancelar
       </AppButton>
@@ -108,6 +126,7 @@ function SerieEditHeaderActions({
       >
         {rotuloSalvar}
       </AppButton>
+      {menu}
     </div>
   );
 }
@@ -328,11 +347,25 @@ export function SeriesEditPage() {
     navigate('/series', { replace: true });
   };
 
-  const { alternarAtiva, mudarStatus, modalAtivacao } = useStatusDaSerie();
-  const handleToggleAtiva = () => {
-    if (!editingSerie) return;
-    alternarAtiva(editingSerie.id);
-  };
+  const {
+    mudarStatus,
+    pausarSerie,
+    retomarSerie,
+    arquivarSerie,
+    restaurarSerie,
+    modalAtivacao,
+  } = useStatusDaSerie();
+  const situacaoAtual = editingSerie ? situacaoEfetiva(editingSerie) : undefined;
+  const dataPausa = editingSerie && situacaoAtual === 'pausada'
+    ? formatarDataCurtaPausa(editingSerie.retomarEm)
+    : null;
+  const badgeSituacao = situacaoAtual === 'pausada' ? (
+    <Badge variant="warning" className="tabular-nums">
+      {dataPausa ? `Pausada até ${dataPausa}` : 'Pausada'}
+    </Badge>
+  ) : situacaoAtual === 'arquivada' ? (
+    <Badge variant="neutral">Arquivada</Badge>
+  ) : null;
   const handleRascunho = editingSerie && podeSerRascunho(editingSerie)
     ? () => mudarStatus(editingSerie.id, 'rascunho')
     : undefined;
@@ -409,13 +442,28 @@ export function SeriesEditPage() {
             backTo={destinoDeVolta}
             title={pageTitle}
             subtitle={tipo === 'serie' || isCreate ? pageMeta : undefined}
+            titleContent={badgeSituacao ? (
+              <div className="stack-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Text variant="pageTitle" as="h1">{pageTitle}</Text>
+                  {badgeSituacao}
+                </div>
+                {(tipo === 'serie' || isCreate) && pageMeta ? (
+                  <Text variant="secondary" as="p">{pageMeta}</Text>
+                ) : null}
+              </div>
+            ) : undefined}
             rowAlign={tipo === 'serie' || isCreate ? 'start' : 'center'}
             actions={
               <SerieEditHeaderActions
                 isCreate={isCreate}
                 status={editingSerie ? statusDaSerie(editingSerie) : undefined}
+                situacao={situacaoAtual}
                 rotuloSalvar={isCreate ? TITULO_CRIAR[tipo] : 'Salvar alterações'}
-                onToggleAtiva={handleToggleAtiva}
+                onPausar={editingSerie ? () => pausarSerie(editingSerie.id) : undefined}
+                onRetomar={editingSerie ? () => retomarSerie(editingSerie.id) : undefined}
+                onArquivar={editingSerie ? () => arquivarSerie(editingSerie.id) : undefined}
+                onRestaurar={editingSerie ? () => restaurarSerie(editingSerie.id) : undefined}
                 onRascunho={handleRascunho}
                 onDelete={() => setConfirmDelete(true)}
                 chrome={chrome}
@@ -427,16 +475,23 @@ export function SeriesEditPage() {
         navigation={atalhosSecoes}
         mobileHeader={pageMeta || !isCreate ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {pageMeta ? (
-              <Text variant="meta" className="min-w-0 flex-1 text-[var(--text-secondary)]">
-                {pageMeta}
-              </Text>
-            ) : <span />}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              {pageMeta ? (
+                <Text variant="meta" className="min-w-0 truncate text-[var(--text-secondary)]">
+                  {pageMeta}
+                </Text>
+              ) : null}
+              {badgeSituacao}
+            </div>
             <SerieEditHeaderActions
               isCreate={isCreate}
               status={editingSerie ? statusDaSerie(editingSerie) : undefined}
+              situacao={situacaoAtual}
               rotuloSalvar={isCreate ? 'Criar' : 'Salvar'}
-              onToggleAtiva={handleToggleAtiva}
+              onPausar={editingSerie ? () => pausarSerie(editingSerie.id) : undefined}
+              onRetomar={editingSerie ? () => retomarSerie(editingSerie.id) : undefined}
+              onArquivar={editingSerie ? () => arquivarSerie(editingSerie.id) : undefined}
+              onRestaurar={editingSerie ? () => restaurarSerie(editingSerie.id) : undefined}
               onRascunho={handleRascunho}
               onDelete={() => setConfirmDelete(true)}
               chrome={chrome}
@@ -505,6 +560,9 @@ export function SeriesEditPage() {
                 })}
               </div>
             </Surface>
+          ) : null}
+          {editingSerie && tipo === 'familia' && familiaTemFrequenciaColetiva(editingSerie) ? (
+            <FamiliaColetivaCard familia={editingSerie} />
           ) : null}
           {formElement}
         </div>

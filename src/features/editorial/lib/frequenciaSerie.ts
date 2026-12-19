@@ -15,7 +15,12 @@ import type { UnidadeDaMeta } from './metaDaOnda.ts';
 
 /** Recorrência usada só para comparar. Não escolhe dia nem cria post-it. */
 export type FrequenciaSerie = {
+  /** Piso obrigatório opcional (quando preenchido, abaixo gera 'abaixo-minimo'). */
+  minimo?: number | null;
+  /** Meta desejada opcional (não vira obrigação mínima rígida sozinha). */
   vezes: number | null;
+  /** Teto máximo opcional (acima gera 'excesso'; sozinho nunca gera 'abaixo-minimo'). */
+  maximo?: number | null;
   unidade: UnidadeDaMeta | 'sob-demanda';
   aPartirDe: string | null;
   /**
@@ -24,6 +29,62 @@ export type FrequenciaSerie = {
    */
   ancora?: string | null;
 };
+
+/** Faixa flexível de frequência: qualquer subconjunto de mínimo, meta e máximo pode estar preenchido. */
+export type FaixaFrequencia = {
+  minimo?: number | null;
+  meta?: number | null;
+  /** Alias compatível com `FrequenciaSerie.vezes`. */
+  vezes?: number | null;
+  maximo?: number | null;
+};
+
+export type StatusFaixaFrequencia =
+  | 'abaixo-minimo'
+  | 'aceitavel'
+  | 'atingido'
+  | 'permitido'
+  | 'excesso'
+  | 'sem-meta';
+
+function numeroFaixa(valor: number | null | undefined): number | null {
+  if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0) return null;
+  return valor;
+}
+
+/**
+ * Avalia o volume realizado contra uma faixa `{ minimo?, meta?, maximo? }`:
+ * - Só `maximo` preenchido: NUNCA retorna `'abaixo-minimo'` (apenas `'permitido'` ou `'excesso'`).
+ * - Só `meta` (`vezes`) preenchida: mostra progresso sem virar obrigação mínima
+ *   (`'aceitavel'` abaixo da meta, `'atingido'` na meta, `'permitido'` acima, salvo se passar `maximo`).
+ * - Com `minimo`: abaixo retorna `'abaixo-minimo'`.
+ * - Sem nenhum dos 3: `'sem-meta'`.
+ */
+export function avaliarFaixaFrequencia(
+  realizado: number,
+  faixa: FaixaFrequencia | null | undefined,
+): StatusFaixaFrequencia {
+  if (!faixa) return 'sem-meta';
+  const minimo = numeroFaixa(faixa.minimo);
+  const meta = numeroFaixa(faixa.meta ?? faixa.vezes);
+  const maximo = numeroFaixa(faixa.maximo);
+
+  if (minimo == null && meta == null && maximo == null) return 'sem-meta';
+  if (maximo != null && realizado > maximo) return 'excesso';
+  if (minimo != null && realizado < minimo) return 'abaixo-minimo';
+
+  if (meta != null) {
+    if (realizado < meta) return 'aceitavel';
+    if (realizado === meta) return 'atingido';
+    return 'permitido';
+  }
+
+  if (minimo != null) {
+    return realizado === minimo ? 'atingido' : 'permitido';
+  }
+
+  return 'permitido';
+}
 
 /** Meses de cada bloco fechado do calendário, sempre alinhado a janeiro. */
 export const MESES_DO_BLOCO = { mes: 1, bimestre: 2, trimestre: 3, semestre: 6 } as const;
@@ -70,18 +131,24 @@ function vezesDe(value: number | null | undefined): number | null {
   return value;
 }
 
-function vezesContaveis(vezes: number | null): number {
-  return vezes === null ? 1 : vezes;
+function vezesContaveis(freq: Pick<FrequenciaSerie, 'vezes' | 'minimo' | 'maximo'>): number {
+  if (freq.vezes !== null) return freq.vezes;
+  if (typeof freq.minimo === 'number' && Number.isFinite(freq.minimo)) return freq.minimo;
+  if (typeof freq.maximo === 'number' && Number.isFinite(freq.maximo)) return 0;
+  return 1;
 }
 
 /**
- * Lê a recorrência estruturada quando vezes e unidade existem.
+ * Lê a recorrência estruturada quando algum número de faixa (mínimo, meta/vezes ou máximo) e unidade existem.
  * Sem isso, cai na frase antiga: Semanal, Quinzenal, Mensal ou sob demanda.
  * `vezes: 2` com unidade semana vale duas por semana e ganha de "Semanal".
  */
 export function lerFrequencia(input: {
   frequenciaRecomendada?: string | null;
+  minimo?: number | null;
   vezes?: number | null;
+  meta?: number | null;
+  maximo?: number | null;
   unidade?: string | null;
   aPartirDe?: string | null;
   ancora?: string | null;
@@ -93,20 +160,31 @@ export function lerFrequencia(input: {
 
 function lerFrequenciaSemAncora(input: {
   frequenciaRecomendada?: string | null;
+  minimo?: number | null;
   vezes?: number | null;
+  meta?: number | null;
+  maximo?: number | null;
   unidade?: string | null;
   aPartirDe?: string | null;
 }): FrequenciaSerie {
   const aPartirDe = diaIso(input.aPartirDe);
   const unidade = unidadeDe(input.unidade);
-  const vezes = vezesDe(input.vezes);
+  const minimo = vezesDe(input.minimo);
+  const vezes = vezesDe(input.vezes ?? input.meta);
+  const maximo = vezesDe(input.maximo);
+  const temAlgumNumero = minimo !== null || vezes !== null || maximo !== null;
 
-  if (unidade === 'sob-demanda' || (unidade && vezes !== null)) {
-    return {
+  if (unidade === 'sob-demanda' || (unidade && temAlgumNumero)) {
+    const base: FrequenciaSerie = {
       vezes: unidade === 'sob-demanda' ? null : vezes,
       unidade,
       aPartirDe,
     };
+    if (unidade !== 'sob-demanda') {
+      if (minimo !== null) base.minimo = minimo;
+      if (maximo !== null) base.maximo = maximo;
+    }
+    return base;
   }
 
   const legado = texto(input.frequenciaRecomendada ?? '');
@@ -209,7 +287,7 @@ export function expectativaNoIntervalo(freq: FrequenciaSerie, inicio: string, fi
   if (partida && partida > fimValido) return 0;
 
   const recorte = partida && partida > inicioValido ? partida : inicioValido;
-  const vezes = vezesContaveis(freq.vezes);
+  const vezes = vezesContaveis(freq);
 
   if (freq.unidade === 'semana') return expectativaSemana(vezes, recorte, fimValido);
   if (freq.unidade === 'quinzena') {

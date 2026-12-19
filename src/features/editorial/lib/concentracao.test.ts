@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { excecaoCobre, excecoesEmVigor, LIMITES_CONCENTRACAO_PADRAO, lerLimitesConcentracao, limitesPadrao, problemaDaExcecao, rotuloFracao } from './concentracao.ts';
+import { concentracaoDeFormatoVisual, excecaoCobre, excecoesEmVigor, LIMITES_CONCENTRACAO_PADRAO, lerLimitesConcentracao, limitesPadrao, problemaDaExcecao, rotuloFracao } from './concentracao.ts';
 
 // Sem nada gravado: os limites de antes.
 assert.deepEqual(lerLimitesConcentracao(null), LIMITES_CONCENTRACAO_PADRAO);
@@ -51,3 +51,45 @@ for (const limites of [{assuntoRepeticoes: 1, assuntoJanelaDias: 0}, {assuntoRep
 }
 assert.equal(limitesPadrao({...LIMITES_CONCENTRACAO_PADRAO, assuntoRepeticoes: 3}), false);
 assert.equal(limitesPadrao({...LIMITES_CONCENTRACAO_PADRAO, assuntoJanelaDias: 8}), false);
+
+// --- Variedade de formato visual (separado do formato de publicação)
+{
+  // Dois ou três Reels com formatos visuais diferentes NÃO disparam aviso
+  const reelsVariados = [
+    { id: '1', data: '2026-11-01', formatoPublicacao: 'reels', formatoVisual: 'Talking Head' },
+    { id: '2', data: '2026-11-02', formatoPublicacao: 'reels', formatoVisual: 'Vlog' },
+    { id: '3', data: '2026-11-03', formatoPublicacao: 'reels', formatoVisual: 'Esquete' },
+  ];
+  assert.deepEqual(concentracaoDeFormatoVisual(reelsVariados), []);
+
+  // 3 itens com formato de publicação legado ('reels') no campo visual são ignorados
+  const legados = [
+    { id: '1', data: '2026-11-01', formatoVisual: 'Reels' },
+    { id: '2', data: '2026-11-02', formatoVisual: 'reels' },
+    { id: '3', data: '2026-11-03', formatoVisual: 'Reels' },
+  ];
+  assert.deepEqual(concentracaoDeFormatoVisual(legados), []);
+
+  // 2 seguidos iguais não dispara (padrão é 3+)
+  const doisIguais = [
+    { id: '1', data: '2026-11-01', formatoVisual: 'Talking Head' },
+    { id: '2', data: '2026-11-02', formatoVisual: 'talking-head' },
+  ];
+  assert.deepEqual(concentracaoDeFormatoVisual(doisIguais), []);
+
+  // 3+ seguidos com mesmo formato visual gera aviso leve
+  const tresIguais = [
+    { id: '1', data: '2026-11-01', formatoPublicacao: 'reels', formatoVisual: 'Talking Head' },
+    { id: '2', data: '2026-11-02', formatoPublicacao: 'short', formatoVisual: 'talking-head' },
+    { id: '3', data: '2026-11-03', formatoPublicacao: 'reels', formatoVisual: 'Talking Head' },
+    { id: '4', data: '2026-11-04', formatoPublicacao: 'reels', formatoVisual: 'Vlog' },
+  ];
+  const avisos = concentracaoDeFormatoVisual(tresIguais);
+  assert.equal(avisos.length, 1);
+  assert.equal(avisos[0].formatoVisual, 'Talking Head');
+  assert.equal(avisos[0].quantidade, 3);
+  assert.deepEqual(avisos[0].itemIds, ['1', '2', '3']);
+  assert.equal(avisos[0].inicio, '2026-11-01');
+  assert.equal(avisos[0].fim, '2026-11-03');
+  console.log('concentracao (formato visual): ok');
+}

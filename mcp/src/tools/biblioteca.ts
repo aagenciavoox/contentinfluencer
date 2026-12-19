@@ -1,7 +1,7 @@
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
 import {aplicarFicha, lerFicha, type CampoFicha} from '../campos.ts';
-import {check, columnAbsence, json, newId, nowIso, tool, type Row} from '../lib.ts';
+import {check, columnAbsence, json, newId, nowIso, readCompat, tool, writeCompat, type Row} from '../lib.ts';
 import type {Session} from '../supabase.ts';
 
 const TIPOS = ['livro', 'filme', 'série', 'anime', 'manga', 'outro'] as const;
@@ -185,19 +185,23 @@ export function registerBiblioteca(server: McpServer) {
     'buscar_biblioteca',
     {
       title: 'Buscar na biblioteca',
-      description: 'Procura livros, filmes, séries, animes e mangás da biblioteca por título, autor, tipo, status ou gênero.',
+      description: 'Procura livros, filmes, séries, animes e mangás da biblioteca por título, autor, tipo, status, gênero, tag, potencial de conteúdo ou itens sem conteúdos vinculados.',
       inputSchema: {
         busca: z.string().optional().describe('Título ou autor'),
         tipo: z.enum(TIPOS).optional(),
         status: z.string().optional().describe('Ex.: Lendo, Lido, Quero ler, Assistindo'),
         genero: z.string().optional(),
-        ordem: z.enum(['recentes', 'titulo', 'autor']).default('recentes'),
+        tag: z.string().optional().describe('Procura em tags_personalizadas'),
+        potencial_conteudo: z.number().int().min(1).max(3).optional().describe('Potencial mínimo de conteúdo (1 a 3)'),
+        sem_conteudos: z.boolean().optional().describe('true = apenas itens sem nenhum conteúdo vinculado'),
+        ordem: z.enum(['recentes', 'titulo', 'autor', 'potencial']).default('recentes'),
         limite: z.number().int().min(1).max(100).default(30),
         pagina: z.number().int().min(1).default(1),
       },
       annotations: {readOnlyHint: true},
     },
     tool(async (args, session) => {
+      const precisaFiltroEmMemoria = Boolean(args.tag || args.sem_conteudos);
       let query = session.client
         .from('biblioteca_items')
         .select(
@@ -211,14 +215,55 @@ export function registerBiblioteca(server: McpServer) {
       if (args.tipo) query = query.eq('tipo', args.tipo);
       if (args.status) query = query.eq('status', args.status);
       if (args.genero) query = query.ilike('item_generos.biblioteca_generos.nome', args.genero);
+      if (args.potencial_conteudo !== undefined) query = query.gte('potencial_conteudo', args.potencial_conteudo);
       const busca = args.busca?.replace(/[,()*%\\]/g, ' ').trim();
       if (busca) query = query.or(`titulo.ilike.%${busca}%,autor_diretor.ilike.%${busca}%`);
-      const order = {recentes: ['updated_at', false], titulo: ['titulo', true], autor: ['autor_diretor', true]} as const;
+      const order = {
+        recentes: ['updated_at', false],
+        titulo: ['titulo', true],
+        autor: ['autor_diretor', true],
+        potencial: ['potencial_conteudo', false],
+      } as const;
       const [column, ascending] = order[args.ordem];
       const from = (args.pagina - 1) * args.limite;
-      const result = await query.order(column, {ascending}).range(from, from + args.limite - 1);
-      const rows = check('buscar biblioteca', result) ?? [];
-      return json({total: result.count ?? rows.length, pagina: args.pagina, itens: rows.map(row => itemSummary(row as Row))});
+      const result = await (precisaFiltroEmMemoria
+        ? query.order(column, {ascending, nullsFirst: false}).limit(2000)
+        : query.order(column, {ascending, nullsFirst: false}).range(from, from + args.limite - 1));
+      let rows = (check('buscar biblioteca', result) ?? []) as Row[];
+      let total = result.count ?? rows.length;
+
+      if (args.tag) {
+        const alvo = args.tag.trim().toLowerCase();
+        rows = rows.filter(row => {
+          const tags = Array.isArray(row.tags_personalizadas) ? row.tags_personalizadas : [];
+          return tags.some(t => typeof t === 'string' && t.toLowerCase().includes(alvo));
+        });
+      }
+
+      if (args.sem_conteudos) {
+        const usadosRes = await readCompat(
+          'conteúdos vinculados',
+          'biblioteca_item_id, livro_ids',
+          columns => session.client.from('contents').select(columns).eq('user_id', session.userId).is('deleted_at', null).limit(5000),
+        );
+        const usados = new Set<string>();
+        for (const c of (usadosRes.data ?? []) as Row[]) {
+          if (typeof c.biblioteca_item_id === 'string' && c.biblioteca_item_id) usados.add(c.biblioteca_item_id);
+          if (Array.isArray(c.livro_ids)) {
+            for (const lid of c.livro_ids) {
+              if (typeof lid === 'string' && lid) usados.add(lid);
+            }
+          }
+        }
+        rows = rows.filter(row => !usados.has(String(row.id)));
+      }
+
+      if (precisaFiltroEmMemoria) {
+        total = rows.length;
+        rows = rows.slice(from, from + args.limite);
+      }
+
+      return json({total, pagina: args.pagina, itens: rows.map(row => itemSummary(row))});
     }),
   );
 
@@ -418,6 +463,190 @@ export function registerBiblioteca(server: McpServer) {
         destilada: false,
       }).select().single());
       return json({id: row.id, tipo: row.tipo, texto: row.texto, capitulo: row.capitulo_ref});
+    }),
+  );
+
+  server.registerTool(
+    'listar_anotacoes',
+    {
+      title: 'Listar anotações da biblioteca',
+      description: 'Busca global de anotações da biblioteca com filtros por item, tipo, potencial de conteúdo, destilada e texto, incluindo os conteúdos vinculados em anotacao_conteudos.',
+      inputSchema: {
+        item_id: z.string().optional().describe('Filtra por item da biblioteca'),
+        tipo: z.enum(TIPOS_ANOTACAO).optional(),
+        potencial_conteudo: z.boolean().optional().describe('true = marcadas com potencial de conteúdo'),
+        destilada: z.boolean().optional(),
+        busca: z.string().optional().describe('Busca no texto da anotação ou capítulo'),
+        limite: z.number().int().min(1).max(200).default(50),
+      },
+      annotations: {readOnlyHint: true},
+    },
+    tool(async (args, session) => {
+      let query = session.client
+        .from('anotacoes')
+        .select('id, item_id, tipo, texto, capitulo_ref, content_potential, destilada, created_at, deleted_at, biblioteca_items(id, titulo, tipo)')
+        .eq('user_id', session.userId)
+        .is('deleted_at', null)
+        .order('created_at', {ascending: false})
+        .limit(args.limite);
+      if (args.item_id) query = query.eq('item_id', args.item_id);
+      if (args.tipo) query = query.eq('tipo', args.tipo);
+      if (args.potencial_conteudo !== undefined) query = query.eq('content_potential', args.potencial_conteudo);
+      if (args.destilada !== undefined) query = query.eq('destilada', args.destilada);
+      const busca = args.busca?.replace(/[,()*%\\]/g, ' ').trim();
+      if (busca) query = query.or(`texto.ilike.%${busca}%,capitulo_ref.ilike.%${busca}%`);
+
+      const rows = (check('listar anotações', await query) ?? []) as Row[];
+      const anotacaoIds = rows.map(r => String(r.id));
+      const usosPorAnotacao = new Map<string, Array<{conteudo_id: string; titulo: string | null}>>();
+      let tabelaUsosAusente = false;
+
+      if (anotacaoIds.length > 0) {
+        const links = await session.client
+          .from('anotacao_conteudos')
+          .select('anotacao_id, content_id, contents(id, title)')
+          .eq('user_id', session.userId)
+          .in('anotacao_id', anotacaoIds);
+        if (links.error) {
+          if (/anotacao_conteudos|does not exist|schema cache|could not find/i.test(links.error.message ?? '')) {
+            tabelaUsosAusente = true;
+          } else {
+            throw new Error(`anotacao_conteudos: ${links.error.message}`);
+          }
+        } else {
+          for (const link of (links.data ?? []) as Row[]) {
+            const aid = String(link.anotacao_id);
+            const lista = usosPorAnotacao.get(aid) ?? [];
+            lista.push({
+              conteudo_id: String(link.content_id),
+              titulo: typeof link.contents?.title === 'string' ? link.contents.title : null,
+            });
+            usosPorAnotacao.set(aid, lista);
+          }
+        }
+      }
+
+      return json({
+        total: rows.length,
+        ...(tabelaUsosAusente ? {aviso: 'Tabela anotacao_conteudos ainda não aplicada no banco.'} : {}),
+        itens: rows.map(row => ({
+          id: row.id,
+          item_id: row.item_id,
+          item_titulo: row.biblioteca_items?.titulo ?? null,
+          item_tipo: row.biblioteca_items?.tipo ?? null,
+          tipo: row.tipo,
+          texto: row.texto,
+          capitulo: row.capitulo_ref ?? null,
+          potencial_conteudo: Boolean(row.content_potential),
+          destilada: Boolean(row.destilada),
+          usos: usosPorAnotacao.get(String(row.id)) ?? [],
+          criada_em: row.created_at,
+        })),
+      });
+    }),
+  );
+
+  server.registerTool(
+    'gerenciar_anotacao',
+    {
+      title: 'Gerenciar anotação',
+      description:
+        'Edita, move de obra, vincula/desvincula conteúdos (N:N em anotacao_conteudos, mantendo a anotação reutilizável) ou exclui uma anotação da biblioteca.',
+      inputSchema: {
+        acao: z.enum(['editar', 'mover', 'vincular_conteudo', 'desvincular_conteudo', 'excluir']),
+        id: z.string().min(1).describe('Id da anotação'),
+        texto: z.string().min(1).optional().describe('Para acao=editar'),
+        tipo: z.enum(TIPOS_ANOTACAO).optional().describe('Para acao=editar'),
+        capitulo: z.string().nullable().optional().describe('Para acao=editar (null limpa)'),
+        potencial_conteudo: z.boolean().optional().describe('Para acao=editar'),
+        destilada: z.boolean().optional().describe('Para acao=editar'),
+        novo_item_id: z.string().min(1).optional().describe('Para acao=mover: id do item de destino na biblioteca'),
+        conteudo_id: z.string().min(1).optional().describe('Para acao=vincular_conteudo ou desvincular_conteudo'),
+      },
+    },
+    tool(async (args, session) => {
+      const atual = check('anotação', await session.client
+        .from('anotacoes')
+        .select('*')
+        .eq('user_id', session.userId)
+        .eq('id', args.id)
+        .is('deleted_at', null)
+        .maybeSingle());
+      if (!atual) throw new Error(`Anotação não encontrada: ${args.id}`);
+
+      if (args.acao === 'editar') {
+        const patch: Row = {};
+        if (args.texto !== undefined) patch.texto = args.texto.trim();
+        if (args.tipo !== undefined) patch.tipo = args.tipo;
+        if (args.capitulo !== undefined) patch.capitulo_ref = args.capitulo?.trim() || null;
+        if (args.potencial_conteudo !== undefined) patch.content_potential = args.potencial_conteudo;
+        if (args.destilada !== undefined) patch.destilada = args.destilada;
+        if (Object.keys(patch).length === 0) throw new Error('Nenhum campo para atualizar na anotação.');
+        await writeCompat('editar anotação', {...patch, updated_at: nowIso()}, row =>
+          session.client.from('anotacoes').update(row).eq('id', args.id).eq('user_id', session.userId));
+        const salva = check('anotação', await session.client.from('anotacoes').select('*').eq('id', args.id).eq('user_id', session.userId).single());
+        return json({
+          id: salva.id,
+          item_id: salva.item_id,
+          tipo: salva.tipo,
+          texto: salva.texto,
+          capitulo: salva.capitulo_ref ?? null,
+          potencial_conteudo: Boolean(salva.content_potential),
+          destilada: Boolean(salva.destilada),
+        });
+      }
+
+      if (args.acao === 'mover') {
+        if (!args.novo_item_id) throw new Error('Informe novo_item_id para mover a anotação.');
+        await fetchItem(session, args.novo_item_id);
+        await writeCompat('mover anotação', {item_id: args.novo_item_id, updated_at: nowIso()}, row =>
+          session.client.from('anotacoes').update(row).eq('id', args.id).eq('user_id', session.userId));
+        return json({movida: true, id: args.id, de_item_id: atual.item_id, para_item_id: args.novo_item_id});
+      }
+
+      if (args.acao === 'vincular_conteudo') {
+        if (!args.conteudo_id) throw new Error('Informe conteudo_id para vincular.');
+        const content = check('conteúdo', await session.client
+          .from('contents')
+          .select('id, title')
+          .eq('user_id', session.userId)
+          .eq('id', args.conteudo_id)
+          .maybeSingle());
+        if (!content) throw new Error(`Conteúdo não encontrado: ${args.conteudo_id}`);
+        const res = await session.client.from('anotacao_conteudos').upsert(
+          {anotacao_id: args.id, content_id: args.conteudo_id, user_id: session.userId},
+          {onConflict: 'anotacao_id,content_id'},
+        );
+        if (res.error) throw new Error(`vincular anotação: ${res.error.message}`);
+        return json({vinculada: true, anotacao_id: args.id, conteudo_id: args.conteudo_id, titulo: content.title});
+      }
+
+      if (args.acao === 'desvincular_conteudo') {
+        if (!args.conteudo_id) throw new Error('Informe conteudo_id para desvincular.');
+        const res = await session.client
+          .from('anotacao_conteudos')
+          .delete()
+          .eq('user_id', session.userId)
+          .eq('anotacao_id', args.id)
+          .eq('content_id', args.conteudo_id);
+        if (res.error) throw new Error(`desvincular anotação: ${res.error.message}`);
+        return json({desvinculada: true, anotacao_id: args.id, conteudo_id: args.conteudo_id});
+      }
+
+      // acao === 'excluir'
+      const soft = await session.client
+        .from('anotacoes')
+        .update({deleted_at: nowIso()})
+        .eq('id', args.id)
+        .eq('user_id', session.userId);
+      if (soft.error) {
+        if (columnAbsence(soft.error)?.column === 'deleted_at') {
+          check('excluir anotação', await session.client.from('anotacoes').delete().eq('id', args.id).eq('user_id', session.userId));
+        } else {
+          throw new Error(`excluir anotação: ${soft.error.message}`);
+        }
+      }
+      return json({excluida: true, id: args.id});
     }),
   );
 }

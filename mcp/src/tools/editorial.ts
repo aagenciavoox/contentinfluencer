@@ -15,9 +15,11 @@ import {
   loadLookups,
   newId,
   nowIso,
+  readCompat,
   resolvePilar,
   resolvePlatform,
   resolveSerie,
+  todaySaoPaulo,
   tool,
   writeCompat,
   type Lookups,
@@ -46,6 +48,17 @@ import {
 } from '../serieEstrutura.ts';
 import {normalizarRedesPostIt} from '../../../src/features/planejamento/lib/redesPostIt.ts';
 import {LIMITE_REGRA_DE_OURO_PADRAO, limiteDaRegraNosAvisos} from '../../../src/features/editorial/lib/regraDeOuro.ts';
+import {
+  MODOS_PARTICIPACAO,
+  SITUACOES_SERIE,
+  conflitosDePausa,
+  modoDaSerie,
+  situacaoDaSerie,
+  situacaoEfetiva,
+  type ModoParticipacao,
+  type SerieComEstado,
+  type SituacaoSerie,
+} from '../../../src/features/editorial/lib/estadoEditorial.ts';
 
 /**
  * Limite por série da Regra de Ouro escolhido no app (Editorial › Rotina de criação),
@@ -302,13 +315,31 @@ const serieFields = {
     'Nome ou id do agrupamento pai: a série de um quadro, ou a família de uma série. null tira do pai (quadro não pode ficar sem série).',
   ),
   usa_temporadas: z.boolean().optional().describe('Só série. Os quadros dela usam as mesmas temporadas'),
+  frequencia_minimo: z.number().int().min(1).max(60).nullable().optional().describe(
+    'Mínimo desejado de episódios no período (opcional, >= 1). null limpa.',
+  ),
   frequencia_vezes: z.number().int().min(1).max(60).nullable().optional().describe(
-    'Meta de episódios por período. null tira a meta. Regra de Ouro: série no máximo o "Limite por série" escolhido no app (Editorial › Rotina de criação; padrão 1 por semana). Janelas maiores na mesma proporção: com limite N, até 2N a cada 14 dias, 4N por mês, 8N por bimestre, 13N por trimestre, 26N por semestre. Quadro não tem meta (sob demanda)',
+    'Meta de episódios por período (anulável quando mínimo/máximo são usados). null tira a meta exata. Regra de Ouro: série no máximo o "Limite por série" escolhido no app (padrão 1 por semana). Família aceita frequência coletiva. Quadro não tem meta (sob demanda).',
+  ),
+  frequencia_maximo: z.number().int().min(1).max(60).nullable().optional().describe(
+    'Máximo desejado de episódios no período (opcional, >= 1). null limpa.',
   ),
   frequencia_unidade: z.enum(UNIDADES_FREQUENCIA).nullable().optional().describe(
-    'semana, quinzena (a cada 14 dias, exige frequencia_a_partir_de), mes, bimestre, trimestre ou semestre (blocos fechados a partir de janeiro); sob-demanda (ou null) tira a meta. Sem unidade e com vezes, o app usa semana',
+    'semana, quinzena (a cada 14 dias, exige frequencia_a_partir_de), mes, bimestre, trimestre ou semestre (blocos fechados a partir de janeiro); sob-demanda (ou null) tira a meta. Sem unidade e com alvo, o app usa semana',
   ),
   frequencia_a_partir_de: dateSchema.nullable().optional().describe('Início da meta (AAAA-MM-DD). Só vale com meta; obrigatório na meta a cada 14 dias, onde marca o início do primeiro ciclo'),
+  remover_frequencia: z.boolean().optional().describe(
+    'true limpa frequência (incluindo frequência coletiva da família) sem apagar a série ou família.',
+  ),
+  modo_participacao: z.enum(MODOS_PARTICIPACAO).optional().describe(
+    'Como a série participa da grade, independente de situacao: recorrente | alternada | sob-demanda.',
+  ),
+  situacao: z.enum(SITUACOES_SERIE).optional().describe(
+    'Situação operacional independente do modo: ativa | pausada | arquivada. Pausada continua aceitando novas ideias e avisa conflitos de agenda sem cancelar nada.',
+  ),
+  retomar_em: dateSchema.nullable().optional().describe(
+    'Data prevista de retomada de uma série pausada (AAAA-MM-DD). null limpa.',
+  ),
   acompanhar_continuidade: z.boolean().optional().describe(
     'Entra na Continuidade da Saúde. Família não entra; sem frequência definida aparece como pendência',
   ),
@@ -351,9 +382,15 @@ type SerieArgs = Partial<Record<keyof typeof serieFields | 'nome', unknown>> & {
   tipo_agrupamento?: TipoAgrupamento;
   parent_id?: string | null;
   usa_temporadas?: boolean;
+  frequencia_minimo?: number | null;
   frequencia_vezes?: number | null;
+  frequencia_maximo?: number | null;
   frequencia_unidade?: (typeof UNIDADES_FREQUENCIA)[number] | null;
   frequencia_a_partir_de?: string | null;
+  remover_frequencia?: boolean;
+  modo_participacao?: ModoParticipacao;
+  situacao?: SituacaoSerie;
+  retomar_em?: string | null;
   acompanhar_continuidade?: boolean;
   legenda_base?: string | null;
   youtube_titulo_base?: string | null;
@@ -408,14 +445,16 @@ function estruturaDaSerie(
   const freqAtual = frequenciaDaLinha(atual ?? {});
   const pedidaFreq = {
     vezes: args.frequencia_vezes,
+    minimo: args.frequencia_minimo,
+    maximo: args.frequencia_maximo,
     unidade: args.frequencia_unidade,
     a_partir_de: args.frequencia_a_partir_de,
+    remover_frequencia: args.remover_frequencia,
   };
-  if (tipo === 'familia' && (pedidaFreq.vezes != null || (pedidaFreq.unidade && pedidaFreq.unidade !== 'sob-demanda'))) {
-    throw new Error('Família é só um agrupamento visual e não tem meta. Defina a meta na série.');
-  }
   const freq = colunasDaFrequencia(pedidaFreq, {
     vezes: freqAtual.vezes,
+    minimo: freqAtual.minimo,
+    maximo: freqAtual.maximo,
     unidade: freqAtual.unidade,
     aPartirDe: freqAtual.a_partir_de,
   }, tipo, limiteDaRegra);
@@ -423,6 +462,17 @@ function estruturaDaSerie(
   if (freq) Object.assign(patch, freq.colunas);
   else if (!atual && tipo === 'quadro' && args.frequencia === undefined) patch.frequencia_recomendada = 'Sob demanda';
   else if (tipo === 'familia' && !atual) Object.assign(patch, {frequencia_recomendada: null});
+
+  if (args.modo_participacao !== undefined) {
+    patch.estado_editorial = args.modo_participacao;
+  }
+  if (args.situacao !== undefined) {
+    patch.status = args.situacao;
+    patch.ativa = args.situacao !== 'arquivada';
+  }
+  if (args.retomar_em !== undefined) {
+    patch.retomar_em = args.retomar_em || null;
+  }
 
   const acompanhar = args.acompanhar_continuidade ?? acompanhaNoGeralDaLinha(atual);
   const definida = frequenciaDaLinha({...(atual ?? {}), ...patch, ...(args.frequencia !== undefined ? {frequencia_recomendada: args.frequencia} : {})}).definida;
@@ -478,12 +528,32 @@ function estruturaView(row: Row, lookups: Lookups) {
   const id = String(row.id);
   const lista = series.some(item => item.id === id) ? series : [...series, serieDaLinha(row)];
   const freq = frequenciaDaLinha(row);
+  const estado: SerieComEstado = {
+    estadoEditorial: typeof row.estado_editorial === 'string' ? row.estado_editorial as SerieComEstado['estadoEditorial'] : null,
+    status: typeof row.status === 'string' ? row.status as SerieComEstado['status'] : null,
+    ativa: row.ativa !== false,
+    retomarEm: typeof row.retomar_em === 'string' && row.retomar_em ? row.retomar_em.slice(0, 10) : null,
+  };
   return {
     tipo: tipoDaSerie(id, lista),
+    modo_participacao: modoDaSerie(estado),
+    situacao: situacaoDaSerie(estado),
+    situacao_efetiva: situacaoEfetiva(estado, todaySaoPaulo()),
+    retomar_em: estado.retomarEm ?? null,
     pai: row.parent_id ? {id: row.parent_id, nome: lookups.serieName(row.parent_id)} : null,
     quadros: arvore<Row>(id, lista, (filhoId, filhos) => ({id: filhoId, nome: lookups.serieName(filhoId), ...(filhos.length ? {quadros: filhos} : {})})).quadros ?? [],
     usa_temporadas: row.usa_temporadas === true,
-    frequencia_detalhada: {vezes: freq.vezes, unidade: freq.unidade, a_partir_de: freq.a_partir_de, resumo: freq.resumo},
+    frequencia_minimo: freq.minimo,
+    frequencia_vezes: freq.vezes,
+    frequencia_maximo: freq.maximo,
+    frequencia_detalhada: {
+      minimo: freq.minimo,
+      vezes: freq.vezes,
+      maximo: freq.maximo,
+      unidade: freq.unidade,
+      a_partir_de: freq.a_partir_de,
+      resumo: freq.resumo,
+    },
     acompanhar_continuidade: acompanhaNoGeralDaLinha(row),
     legenda_base: typeof row.legenda_base === 'string' && row.legenda_base.trim() ? row.legenda_base : null,
     youtube_titulo_base: typeof row.youtube_titulo_base === 'string' && row.youtube_titulo_base.trim()
@@ -493,6 +563,36 @@ function estruturaView(row: Row, lookups: Lookups) {
       ? row.youtube_descricao_base
       : null,
   };
+}
+
+async function verificarConflitosDePausa(session: Session, serieId: string, retomarEm: string | null) {
+  const hoje = todaySaoPaulo();
+  const {data: contentsData} = await readCompat(
+    'conflitos de pausa',
+    'id, title, series_id, publish_date, status, content_plataformas(platform_id, publish_date, status)',
+    columns => session.client
+      .from('contents')
+      .select(columns)
+      .eq('user_id', session.userId)
+      .eq('series_id', serieId)
+      .is('deleted_at', null)
+      .is('archived_at', null),
+  );
+  const contents = ((contentsData ?? []) as Row[]).map(c => ({
+    id: String(c.id),
+    title: typeof c.title === 'string' ? c.title : null,
+    seriesId: typeof c.series_id === 'string' ? c.series_id : null,
+    scheduledDate: typeof c.publish_date === 'string' ? c.publish_date : null,
+    status: typeof c.status === 'string' ? c.status : null,
+    publications: Array.isArray(c.content_plataformas)
+      ? (c.content_plataformas as Row[]).map(p => ({
+        platformId: typeof p.platform_id === 'string' ? p.platform_id : null,
+        scheduledDate: typeof p.publish_date === 'string' ? p.publish_date : null,
+        status: typeof p.status === 'string' ? p.status : null,
+      }))
+      : [],
+  }));
+  return conflitosDePausa(serieId, hoje, retomarEm, contents, []);
 }
 
 const percentualSchema = z.number().int().min(0).max(100).optional();
@@ -686,10 +786,10 @@ export function registerEditorial(server: McpServer) {
       const ignorados = await gravarSerie('criar série', {
         template: '',
         notes: '',
+        ativa: args.situacao === 'arquivada' ? false : true,
         ...row,
         id,
         user_id: session.userId,
-        ativa: true,
       }, payload => session.client.from('series').insert(payload));
       if (args.acompanhar_continuidade !== undefined) await sincronizarAcompanhamentoGeral(session, id, args.acompanhar_continuidade);
       if (args.pilar_principal !== undefined && args.pilares === undefined) {
@@ -749,10 +849,15 @@ export function registerEditorial(server: McpServer) {
       }
       if (args.hashtags?.length) await mergeSerieHashtags(session, lookups, id, atual.serie_plataformas ?? [], args.hashtags);
       invalidateLookups();
+      const atualizada = await fetchSerie(session, id);
+      const conflitosPausa = args.situacao === 'pausada'
+        ? await verificarConflitosDePausa(session, id, (args.retomar_em !== undefined ? args.retomar_em : atualizada.retomar_em) ?? null)
+        : [];
       return json({
-        ...serieView(await fetchSerie(session, id), await loadLookups(session)),
+        ...serieView(atualizada, await loadLookups(session)),
         ...avisos(ignorados),
         ...(estrutura.avisos.length ? {avisos_estrutura: estrutura.avisos} : {}),
+        ...(conflitosPausa.length ? {conflitos_de_pausa: conflitosPausa} : {}),
       });
     }),
   );

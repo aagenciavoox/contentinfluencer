@@ -2,6 +2,7 @@ import type { ContentPlataforma, FormatoEscolhidoNaPublicacao, WritingMode } fro
 import { contasAtivas, redeDaConta, ROTULO_REDE_DO_FILTRO, type ContaRef, type RedeDoFiltro } from '../../contas/lib/contas.ts';
 import { compararExibicaoRede, normalizarRedesPostIt, REDES_DO_POSTIT } from '../../planejamento/lib/redesPostIt.ts';
 import { criarPublicacaoAgendada, destinosPadraoAtivos, publicacoesIniciais } from './destinations.ts';
+import { ehFamiliaNaArvore, ehQuadroNaArvore } from './regraDeOuro.ts';
 
 /** "Instagram · TikTok · YouTube Shorts". */
 export function rotuloDoFoco(redes: readonly RedeDoFiltro[]): string {
@@ -141,11 +142,6 @@ export function publicacoesDosDestinosDaSerie(
   return lista;
 }
 
-function ehQuadro(serie: SerieDosDestinos): boolean {
-  if (serie.tipoAgrupamento) return serie.tipoAgrupamento === 'quadro';
-  return Boolean(serie.parentId);
-}
-
 /**
  * Destinos do episódio novo: a primeira configuração na ordem temporada → quadro → série.
  * Quadro usa o foco de redes; sem ele, as contas próprias. Série usa as contas de destino dela.
@@ -169,8 +165,8 @@ export function destinosDoNovoEpisodio(input: {
   let atual = input.serieId ? porId.get(input.serieId) : undefined;
   while (atual && !vistos.has(atual.id)) {
     vistos.add(atual.id);
-    if (atual.tipoAgrupamento === 'familia') break;
-    if (ehQuadro(atual)) {
+    if (ehFamiliaNaArvore(atual.id, input.series)) break;
+    if (ehQuadroNaArvore(atual.id, input.series)) {
       const foco = normalizarRedesPostIt(atual.focoRedes ?? []);
       const publicacoes = foco.length > 0
         ? criarPublicacoesDasRedes(input.contentId, foco, input.contas)

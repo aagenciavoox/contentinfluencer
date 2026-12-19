@@ -1,3 +1,5 @@
+import { classificarFormatoVisual } from './formatosVisuais.ts';
+
 /**
  * Variedade e concentração (Ritmo & Regras Gerais). Os limites são regras de planejamento,
  * não de desempenho: só avisam, não bloqueiam. Sem limite gravado valem os de antes.
@@ -123,4 +125,93 @@ export function problemaDaExcecao(excecao: Omit<ExcecaoConcentracao, 'id'>): str
   if (!data.test(excecao.inicio) || !data.test(excecao.fim)) return 'Escolha o início e o fim.';
   if (excecao.inicio > excecao.fim) return 'O fim vem depois do início.';
   return null;
+}
+
+// ------------------------------------------------------------------ Variedade de formato visual
+
+export type ItemFormatoVisual = {
+  id: string;
+  data: string;
+  /** Formato visual (ex.: 'Talking Head', 'Esquete', 'Vlog'). */
+  formatoVisual?: string | null;
+  /** Formato de publicação (ex.: 'reels', 'carrossel') — não dispara repetição visual. */
+  formatoPublicacao?: string | null;
+};
+
+export type AvisoFormatoVisual = {
+  formatoVisual: string;
+  quantidade: number;
+  inicio: string;
+  fim: string;
+  itemIds: string[];
+  mensagem: string;
+};
+
+function chaveVisualComparacao(valor: string): string {
+  return valor
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Checagem opcional de variedade de formato visual:
+ * - Dois ou mais Reels com formatos visuais diferentes (ex.: Talking Head e Vlog) NÃO são sinalizados.
+ * - Valores de formato de publicação legados ('reels', 'short', 'carrossel', etc.) são ignorados aqui.
+ * - 3+ conteúdos consecutivos com o mesmo formato visual geram um aviso leve, sem bloqueio.
+ */
+export function concentracaoDeFormatoVisual(
+  itens: readonly ItemFormatoVisual[],
+  opcoes?: { minimoConsecutivos?: number },
+): AvisoFormatoVisual[] {
+  const minimo = Math.max(2, Math.trunc(opcoes?.minimoConsecutivos ?? 3));
+  const ordenados = [...itens].sort(
+    (a, b) => a.data.slice(0, 10).localeCompare(b.data.slice(0, 10)) || a.id.localeCompare(b.id),
+  );
+
+  const avisos: AvisoFormatoVisual[] = [];
+  let chaveAtual: string | null = null;
+  let rotuloAtual = '';
+  let sequencia: ItemFormatoVisual[] = [];
+
+  const fecharSequencia = () => {
+    if (chaveAtual && sequencia.length >= minimo) {
+      const inicio = sequencia[0].data.slice(0, 10);
+      const fim = sequencia[sequencia.length - 1].data.slice(0, 10);
+      avisos.push({
+        formatoVisual: rotuloAtual,
+        quantidade: sequencia.length,
+        inicio,
+        fim,
+        itemIds: sequencia.map(i => i.id),
+        mensagem: `${sequencia.length} conteúdos seguidos em "${rotuloAtual}". Se quiser variar o ritmo, considere alternar o formato visual.`,
+      });
+    }
+    chaveAtual = null;
+    rotuloAtual = '';
+    sequencia = [];
+  };
+
+  for (const item of ordenados) {
+    const classif = classificarFormatoVisual(item.formatoVisual);
+    if (classif.tipo !== 'padrao' && classif.tipo !== 'personalizado') {
+      fecharSequencia();
+      continue;
+    }
+
+    const chave = chaveVisualComparacao(classif.normalizado);
+    if (chave === chaveAtual) {
+      sequencia.push(item);
+    } else {
+      fecharSequencia();
+      chaveAtual = chave;
+      rotuloAtual = classif.normalizado;
+      sequencia = [item];
+    }
+  }
+  fecharSequencia();
+
+  return avisos;
 }

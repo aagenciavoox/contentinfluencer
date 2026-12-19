@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AppButton } from '../../../../components/ui/AppButton';
+import { SelectField } from '../../../../components/ui/SelectField';
 import { Text } from '../../../../components/ui/Text';
 import { ConfirmModal } from '../../../../components/feedback/modals/ConfirmModal';
 import { OverlayRoot } from '../../../../components/overlays/OverlayRoot';
@@ -13,6 +14,7 @@ import {
 import { useIsMobile } from '../../../../hooks/useIsMobile';
 import type { Content } from '../../../../lib/databaseTypes';
 import type { OpcoesDerivacao } from '../../lib/derivarConteudo';
+import { TIPOS_DERIVACAO, type TipoDerivacao } from '../../lib/relacionados';
 
 type CopiarCampos = NonNullable<OpcoesDerivacao['copiar']>;
 
@@ -40,16 +42,28 @@ const PADRAO: CopiarCampos = {
   legendaBase: true,
 };
 
+export type DerivacaoMeta = {
+  tipoDerivacao: TipoDerivacao;
+  dependeDaOrigem: boolean;
+};
+
 type Props = {
   open: boolean;
   content: Content;
-  onConfirm: (copiar: CopiarCampos) => void;
+  onConfirm: (copiar: CopiarCampos, meta?: DerivacaoMeta) => void;
   onCancel: () => void;
 };
+
+const TIPO_DERIVACAO_OPTIONS = (Object.keys(TIPOS_DERIVACAO) as TipoDerivacao[]).map(tipo => ({
+  value: tipo,
+  label: TIPOS_DERIVACAO[tipo].label,
+}));
 
 export function DerivarConteudoDialog({ open, content, onConfirm, onCancel }: Props) {
   const isMobile = useIsMobile();
   const [copiar, setCopiar] = useState<CopiarCampos>(PADRAO);
+  const [tipoDerivacao, setTipoDerivacao] = useState<TipoDerivacao>('derivado');
+  const [dependeDaOrigem, setDependeDaOrigem] = useState(false);
   const temSerie = Boolean(content.seriesId);
 
   const resumo = useMemo(() => {
@@ -82,6 +96,40 @@ export function DerivarConteudoDialog({ open, content, onConfirm, onCancel }: Pr
         </div>
 
         <div className="stack-sm">
+          <div className="stack-xs">
+            <label htmlFor="derivar-tipo" className="t-label text-[var(--text-secondary)]">
+              Tipo de derivação
+            </label>
+            <SelectField
+              id="derivar-tipo"
+              block
+              ariaLabel="Tipo de derivação"
+              value={tipoDerivacao}
+              onChange={value => setTipoDerivacao(value as TipoDerivacao)}
+              options={TIPO_DERIVACAO_OPTIONS}
+            />
+            <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+              {TIPOS_DERIVACAO[tipoDerivacao].descricao}
+            </Text>
+          </div>
+
+          <label className="flex items-start gap-2 t-label text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={dependeDaOrigem}
+              onChange={event => setDependeDaOrigem(event.target.checked)}
+            />
+            <span>
+              <Text variant="bodyStrong" as="span" className="text-inherit">Depende da origem</Text>
+              <span className="block text-[var(--text-secondary)]">
+                O planejador só libera este conteúdo após a publicação da origem.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="stack-sm border-t border-[var(--border-subtle)] pt-3">
           {CAMPOS.map(campo => {
             if (campo.key === 'seriesId' && !temSerie) return null;
             return (
@@ -117,7 +165,7 @@ export function DerivarConteudoDialog({ open, content, onConfirm, onCancel }: Pr
           <AppButton variant="secondary" fullWidth onClick={onCancel}>
             Cancelar
           </AppButton>
-          <AppButton variant="primary" fullWidth onClick={() => onConfirm(copiar)}>
+          <AppButton variant="primary" fullWidth onClick={() => onConfirm(copiar, { tipoDerivacao, dependeDaOrigem })}>
             Criar
           </AppButton>
         </div>

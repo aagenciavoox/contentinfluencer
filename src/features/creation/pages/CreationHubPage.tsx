@@ -22,6 +22,7 @@ import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/AuthContext';
 import { isReviewStageEnabled } from '../../settings/lib/reviewStage';
 import { useIsMobile } from '../../../hooks/useIsMobile';
+import { cn } from '../../../lib/utils';
 import { CreateMenuButton } from '../../../components/ui/CreateMenuButton';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
@@ -85,6 +86,14 @@ import { CreationKanbanView } from '../components/CreationKanbanView';
 import { CreationListView } from '../components/CreationListView';
 import { CreationOverflowMenu } from '../components/CreationOverflowMenu';
 import { CreationSelectionBar } from '../components/CreationSelectionBar';
+import {
+  CreationBatchDryRunDialog,
+  type BatchDryRunKind,
+} from '../components/CreationBatchDryRunDialog';
+import {
+  filtrarConteudosPorPendencia,
+  type FiltroPendencia,
+} from '../../editorial/lib/diagnosticoEditorial';
 import { CreationStorageLinks, type CreationStorageTab } from '../components/CreationStorageLinks';
 import { ScriptComposer } from '../components/ScriptComposer';
 import {
@@ -182,6 +191,8 @@ export function CreationHubPage() {
   const [assignValue, setAssignValue] = useState('');
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [statusValue, setStatusValue] = useState('');
+  const [batchDryRunKind, setBatchDryRunKind] = useState<BatchDryRunKind | null>(null);
+  const [pendenciaFilter, setPendenciaFilter] = useState<FiltroPendencia | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Content | null>(null);
   const [unpublishTarget, setUnpublishTarget] = useState<{content: Content; tab: CreationKanbanTab} | null>(null);
@@ -314,7 +325,7 @@ export function CreationHubPage() {
     [canonicalContents, temFiltroRede, state.platforms, state.postIts],
   );
 
-  const filteredContents = useMemo(
+  const filteredContentsBase = useMemo(
     () => sortCreationContents(
       filterCreationContents(conteudosDoFormato, {
         tab: activeTab,
@@ -337,10 +348,38 @@ export function CreationHubPage() {
     [activeTab, conteudosDoFormato, datas, filtroData, funcaoId, originId, pilarId, redesFilter, redesPorConteudo, reviewStageEnabled, search, seriesId, sort, state.series, state.temas, temaFilter],
   );
 
+  // Diagnóstico progressivo: Ideia nunca é sinalizada como erro/pendência.
+  const pendenciaElegiveis = useMemo(
+    () => filteredContentsBase.filter(c => normalizeContentStatus(c.status) !== CONTENT_STATUS.IDEIA),
+    [filteredContentsBase],
+  );
+
+  const pendenciaCounts = useMemo(() => {
+    const keys: FiltroPendencia[] = [
+      'sem-funcao',
+      'sem-pilar',
+      'sem-formato',
+      'sem-energia',
+      'sem-plataforma',
+      'parados',
+      'data-vencida',
+    ];
+    const counts = {} as Record<FiltroPendencia, number>;
+    for (const key of keys) {
+      counts[key] = filtrarConteudosPorPendencia(pendenciaElegiveis, state.series, key).length;
+    }
+    return counts;
+  }, [pendenciaElegiveis, state.series]);
+
+  const filteredContents = useMemo(() => {
+    if (!pendenciaFilter || activeTab === 'Ideias') return filteredContentsBase;
+    return filtrarConteudosPorPendencia(pendenciaElegiveis, state.series, pendenciaFilter);
+  }, [activeTab, filteredContentsBase, pendenciaElegiveis, pendenciaFilter, state.series]);
+
   // No kanban, as colunas são as etapas; a aba de etapa só destaca a coluna.
   const kanbanContents = useMemo(() => {
     if (viewMode !== 'kanban' || !isCreationKanbanTab(activeTab)) return filteredContents;
-    return sortCreationContents(
+    const base = sortCreationContents(
       filterCreationContents(conteudosDoFormato, {
         tab: 'Todos',
         search,
@@ -358,7 +397,13 @@ export function CreationHubPage() {
       }),
       sort,
     );
-  }, [activeTab, conteudosDoFormato, datas, filteredContents, filtroData, funcaoId, originId, pilarId, redesFilter, redesPorConteudo, search, seriesId, sort, state.series, state.temas, temaFilter, viewMode]);
+    if (!pendenciaFilter) return base;
+    return filtrarConteudosPorPendencia(
+      base.filter(c => normalizeContentStatus(c.status) !== CONTENT_STATUS.IDEIA),
+      state.series,
+      pendenciaFilter,
+    );
+  }, [activeTab, conteudosDoFormato, datas, filteredContents, filtroData, funcaoId, originId, pendenciaFilter, pilarId, redesFilter, redesPorConteudo, search, seriesId, sort, state.series, state.temas, temaFilter, viewMode]);
 
   const pageData = useMemo(
     () => paginateCreationContents(filteredContents, requestedPage, CREATION_PAGE_SIZE),
@@ -498,6 +543,36 @@ export function CreationHubPage() {
     setAssignValue('');
     setAssignField(field);
   }, [selectedExportIds.size]);
+
+  const applyBatchDryRun = useCallback(async (
+    updates: Array<{ id: string; patch: Partial<Content> }>,
+    summary: string,
+  ) => {
+    if (updates.length === 0) return;
+    const ids = updates.map(u => u.id);
+    const patchById = new Map(updates.map(u => [u.id, u.patch]));
+    setSelectedExportIds(new Set());
+    setExportMode(false);
+    notifySaveFeedback({ status: 'saving', message: 'Salvando alterações…' });
+    try {
+      const fetched = user?.id
+        ? await fetchContentsByIds(user.id, ids)
+        : selectedContents.filter(c => patchById.has(c.id));
+      const now = new Date().toISOString();
+      for (const content of fetched) {
+        const patch = patchById.get(content.id);
+        if (!patch) continue;
+        await updateContent({ ...content, ...patch, updatedAt: now }, { silent: true });
+      }
+      notifySaveFeedback({ status: 'success', message: summary });
+    } catch (error) {
+      notifySaveFeedback({
+        status: 'error',
+        message: mensagemDeErro('atualizar a seleção em lote', error),
+        detail: getErrorDetail(error),
+      });
+    }
+  }, [selectedContents, updateContent, user?.id]);
 
   const applyBulkAssign = useCallback(() => {
     if (!assignField || !assignValue || selectedContents.length === 0) return;
@@ -1304,6 +1379,50 @@ export function CreationHubPage() {
     />
   );
 
+  const pendenciaChipsConfig: Array<{ key: FiltroPendencia; label: string }> = [
+    { key: 'sem-funcao', label: 'Sem função' },
+    { key: 'sem-pilar', label: 'Sem pilar' },
+    { key: 'sem-formato', label: 'Sem formato' },
+    { key: 'sem-energia', label: 'Sem energia' },
+    { key: 'sem-plataforma', label: 'Sem plataforma' },
+    { key: 'parados', label: 'Parados' },
+    { key: 'data-vencida', label: 'Data vencida' },
+  ];
+
+  const diagnosticChips = !isStorageTab && activeTab !== 'Ideias' ? (
+    <div
+      role="group"
+      aria-label="Filtros rápidos de diagnóstico"
+      className={cn(
+        'flex items-center gap-1.5',
+        isMobile ? 'mobile-h-scroll scrollbar-none' : 'flex-wrap',
+      )}
+    >
+      {pendenciaChipsConfig.map(({ key, label }) => {
+        const count = pendenciaCounts[key];
+        const active = pendenciaFilter === key;
+        if (count === 0 && !active) return null;
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={active}
+            onClick={() => setPendenciaFilter(current => (current === key ? null : key))}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-pill)] border px-2.5 py-1 t-meta transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+              active
+                ? 'border-[var(--brand-accent-strong)] bg-[var(--brand-accent-soft)] text-[var(--brand-accent-text)]'
+                : 'border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]',
+            )}
+          >
+            <span>{label}</span>
+            <span className="tabular-nums opacity-75">{count}</span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
   const mobileFilters = (
     <div className="stack-sm">
       <MobileSearchBar
@@ -1311,7 +1430,7 @@ export function CreationHubPage() {
         onChange={value => updateSearchParam('q', value)}
         placeholder="Buscar por título, nota ou tema"
         onFilterClick={() => setMobileFiltersOpen(true)}
-        activeFilterCount={filterDefinitions.filter(filter => filter.value).length + Number(temaFilter.length > 0) + Number(temFiltroRede)}
+        activeFilterCount={filterDefinitions.filter(filter => filter.value).length + Number(temaFilter.length > 0) + Number(temFiltroRede) + Number(pendenciaFilter !== null)}
         rounded="tight"
         trailing={selectionMenu ?? undefined}
       />
@@ -1319,6 +1438,7 @@ export function CreationHubPage() {
         {formatoFilter}
         {isStorageTab ? null : <CreationStorageLinks compact counts={storageCounts} onOpen={openStorage} />}
       </div>
+      {diagnosticChips}
     </div>
   );
 
@@ -1380,13 +1500,16 @@ export function CreationHubPage() {
       onChangeStatus={openBulkStatus}
       onChangeSeries={() => openBulkAssign('seriesId')}
       onChangePillar={() => openBulkAssign('pilarId')}
+      onChangeFuncao={() => setBatchDryRunKind('funcao')}
+      onChangeTemas={() => setBatchDryRunKind('temas')}
+      onChangeFormato={() => setBatchDryRunKind('formatoVisual')}
       onExport={() => void handleExportCreations()}
       onDelete={() => setBulkDeleteOpen(true)}
       onCancel={toggleExportMode}
     />
   ) : null;
 
-  const hasFilters = Boolean(search || pilarId || seriesId || temFiltroFormato || temFiltroRede || temaFilter.length > 0 || originId || funcaoId || filtroData);
+  const hasFilters = Boolean(search || pilarId || seriesId || temFiltroFormato || temFiltroRede || temaFilter.length > 0 || originId || funcaoId || filtroData || pendenciaFilter);
 
   return (
     <>
@@ -1420,7 +1543,12 @@ export function CreationHubPage() {
         )}
         navigation={desktopTabs}
         toolbar={(
-          <PageToolbar className="creation-hub-toolbar" filters={filters} view={toolbarView} />
+          <PageToolbar
+            className="creation-hub-toolbar"
+            filters={filters}
+            chips={diagnosticChips}
+            view={toolbarView}
+          />
         )}
         mobileHeader={isStorageTab ? (
           <div className="stack-sm">
@@ -1648,6 +1776,15 @@ export function CreationHubPage() {
           </div>
         </div>
       </Dialog>
+
+      <CreationBatchDryRunDialog
+        kind={batchDryRunKind}
+        selectedContents={selectedContents}
+        series={state.series}
+        temas={state.temas}
+        onClose={() => setBatchDryRunKind(null)}
+        onApply={applyBatchDryRun}
+      />
 
       <ConfirmModal
         open={unpublishTarget !== null}

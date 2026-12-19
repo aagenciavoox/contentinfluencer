@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   distribuirEspacos,
+  distribuirEspacosPorFuncao,
   percentuaisFechamEm100,
   semanasDaContagem,
   totalDaContagem,
@@ -48,8 +49,32 @@ function testSomaIgualAoTotal() {
   assert.equal(percentuaisFechamEm100([]), false);
 }
 
+function testDesempateHistoricoJusto() {
+  // 4 funções com 25% cada, total 5 -> bases [1,1,1,1] e 1 resto empatado.
+  // Sem histórico, cai no índice 0.
+  assert.deepEqual(distribuirEspacos(5, [25, 25, 25, 25]), [2, 1, 1, 1]);
+  // Com histórico onde o índice 2 foi menos publicado, o desempate favorece o índice 2.
+  assert.deepEqual(distribuirEspacos(5, [25, 25, 25, 25], [10, 8, 2, 9]), [1, 1, 2, 1]);
+  // Com déficit negativo (-3 é menor que -1), quem está mais em déficit ganha.
+  assert.deepEqual(distribuirEspacos(5, [25, 25, 25, 25], [0, -1, 0, -3]), [1, 1, 1, 2]);
+
+  // Versão tipada por FuncaoEditorial
+  const porFuncao = distribuirEspacosPorFuncao(
+    5,
+    { atrair: 25, converter: 25, aprofundar: 25, comunidade: 25 },
+    { atrair: 6, converter: 4, aprofundar: 1, comunidade: 5 },
+  );
+  assert.deepEqual(porFuncao, {
+    atrair: 1,
+    converter: 1,
+    aprofundar: 2,
+    comunidade: 1,
+  });
+}
+
 testQuatorzeEspacos();
 testGradePequena();
 testSomaIgualAoTotal();
+testDesempateHistoricoJusto();
 
 console.log('distribuirEspacos tests passed');

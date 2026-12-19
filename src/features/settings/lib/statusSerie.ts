@@ -3,16 +3,17 @@ import { vezesNaRegraDeOuro } from '../../editorial/lib/regraDeOuro.ts';
 
 export type { StatusSerie };
 
-export const STATUS_SERIE: readonly StatusSerie[] = ['rascunho', 'ativa', 'arquivada'];
+export const STATUS_SERIE: readonly StatusSerie[] = ['rascunho', 'ativa', 'pausada', 'arquivada'];
 
 export const ROTULO_STATUS: Record<StatusSerie, string> = {
   rascunho: 'Rascunho',
   ativa: 'Ativa',
+  pausada: 'Pausada',
   arquivada: 'Arquivada',
 };
 
 export function lerStatusSerie(value: unknown): StatusSerie | null {
-  return value === 'rascunho' || value === 'ativa' || value === 'arquivada' ? value : null;
+  return value === 'rascunho' || value === 'ativa' || value === 'pausada' || value === 'arquivada' ? value : null;
 }
 
 /** Status de uma série. Banco antigo sem a coluna: deduz pelo `ativa`. */

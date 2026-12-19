@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { AlertCircle, Check, Clock, MoreVertical } from 'lucide-react';
+import { AlertCircle, Check, Clock, MoreVertical, Pin } from 'lucide-react';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { RedeIcon } from '../../../components/ui/PlatformIcons';
@@ -36,6 +36,9 @@ export interface PlanejamentoContentCardProps {
   onSalvarNoCalendario?: () => void;
   /** "Tirar do calendário": só quando o roteiro já tem data de publicação. */
   onTirarDoCalendario?: () => void;
+  /** Estado fixado do post-it no planejamento (distinto de confirmação no calendário). */
+  fixado?: boolean;
+  onToggleFixado?: () => void;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
   /** Ctrl/Cmd + clique entra e sai da seleção (desktop). */
@@ -112,6 +115,8 @@ export function PlanejamentoContentCard({
   onDelete,
   onSalvarNoCalendario,
   onTirarDoCalendario,
+  fixado = false,
+  onToggleFixado,
   draggable = false,
   onDragStart,
   selected = false,
@@ -205,6 +210,13 @@ export function PlanejamentoContentCard({
             onClick: onMove,
           },
         ]
+      : []),
+    ...(onToggleFixado
+      ? [{
+          id: 'toggle-fixado',
+          label: fixado ? 'Desafixar do plano' : 'Fixar no plano',
+          onClick: onToggleFixado,
+        }]
       : []),
     ...(onSalvarNoCalendario
       ? [{ id: 'salvar-calendario', label: 'Salvar no calendário…', onClick: onSalvarNoCalendario }]
@@ -343,10 +355,30 @@ export function PlanejamentoContentCard({
             {publicacao.titulo}
           </Text>
           <div
-            className="-mr-1 -mt-1 shrink-0"
+            className="-mr-1 -mt-1 flex shrink-0 items-center gap-0.5"
             onClick={e => e.stopPropagation()}
             onDragStart={e => e.stopPropagation()}
           >
+            {onToggleFixado && !posted ? (
+              <button
+                type="button"
+                aria-label={fixado ? 'Desafixar post-it do planejamento' : 'Fixar post-it no planejamento'}
+                aria-pressed={fixado}
+                title={fixado ? 'Fixado no planejamento (clique para desafixar)' : 'Fixar no planejamento (não confirma no calendário)'}
+                onClick={e => {
+                  e.stopPropagation();
+                  onToggleFixado();
+                }}
+                className={cn(
+                  'inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                  fixado
+                    ? 'text-[var(--brand-accent-text)] bg-[var(--brand-accent-soft)]'
+                    : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                )}
+              >
+                <Pin className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            ) : null}
             <MoreMenu
               items={menuItems}
               size="sm"

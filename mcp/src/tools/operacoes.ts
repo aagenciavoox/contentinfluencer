@@ -1,0 +1,599 @@
+import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import {z} from 'zod';
+import {
+  CONTENT_STATUSES,
+  FUNCOES,
+  check,
+  invalidateLookups,
+  json,
+  loadLookups,
+  newId,
+  normalizeStatus,
+  nowIso,
+  readCompat,
+  resolvePilar,
+  resolveSerie,
+  todaySaoPaulo,
+  tool,
+  writeCompat,
+  type Row,
+} from '../lib.ts';
+import type {Session} from '../supabase.ts';
+import {
+  assinaturaRegistros,
+  planejarReversaoSegura,
+  simularAtualizacaoEmLote,
+  type ConteudoLoteLike,
+  type SnapshotAlteracaoLote,
+} from '../../../src/features/editorial/lib/operacoesLote.ts';
+import {
+  sugerirGradeSemana,
+  type ModoPlanejamento,
+} from '../../../src/features/planejamento/lib/sugerirGradeSemana.ts';
+import type {ModoDisponibilidadeSemana} from '../../../src/features/planejamento/lib/capacidadeProducao.ts';
+import {carregarContextoEditorial} from './diagnostico.ts';
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
+
+const CAMPO_PARA_COLUNA: Record<string, string> = {
+  pilarId: 'pilar_id',
+  pilarOrigem: 'pilar_origem',
+  seriesId: 'series_id',
+  formatoVisual: 'formato_visual',
+  energiaNecessaria: 'energia_necessaria',
+  funcao: 'funcao',
+  funcaoOrigem: 'funcao_origem',
+  contaNaGrade: 'conta_na_grade',
+  contaNaGradeOrigem: 'conta_na_grade_origem',
+  temporadaId: 'temporada_id',
+  dependeDaOrigem: 'depende_da_origem',
+  versaoVigente: 'versao_vigente',
+  status: 'status',
+};
+
+const COLUNAS_LOTE = [
+  'id',
+  'title',
+  'status',
+  'pilar_id',
+  'pilar_origem',
+  'series_id',
+  'formato_visual',
+  'energia_necessaria',
+  'funcao',
+  'funcao_origem',
+  'conta_na_grade',
+  'conta_na_grade_origem',
+  'temporada_id',
+  'depende_da_origem',
+  'versao_vigente',
+  'classificacao_congelada_em',
+  'deleted_at',
+  'updated_at',
+].join(', ');
+
+function addDaysIso(date: string, days: number): string {
+  const value = new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function rowParaConteudoLote(row: Row): ConteudoLoteLike & Record<string, unknown> {
+  return {
+    id: String(row.id),
+    title: typeof row.title === 'string' ? row.title : '',
+    status: normalizeStatus(row.status),
+    pilarId: typeof row.pilar_id === 'string' ? row.pilar_id : null,
+    pilarOrigem: typeof row.pilar_origem === 'string' ? row.pilar_origem : null,
+    seriesId: typeof row.series_id === 'string' ? row.series_id : null,
+    formatoVisual: typeof row.formato_visual === 'string' ? row.formato_visual : null,
+    energiaNecessaria: typeof row.energia_necessaria === 'string' ? row.energia_necessaria : null,
+    funcao: typeof row.funcao === 'string' ? row.funcao : null,
+    funcaoOrigem: typeof row.funcao_origem === 'string' ? row.funcao_origem : null,
+    contaNaGrade: row.conta_na_grade !== false,
+    contaNaGradeOrigem: typeof row.conta_na_grade_origem === 'string' ? row.conta_na_grade_origem : null,
+    temporadaId: typeof row.temporada_id === 'string' ? row.temporada_id : null,
+    dependeDaOrigem: row.depende_da_origem === true,
+    versaoVigente: row.versao_vigente !== false,
+    classificacaoCongeladaEm: typeof row.classificacao_congelada_em === 'string' ? row.classificacao_congelada_em : null,
+    deletedAt: typeof row.deleted_at === 'string' ? row.deleted_at : null,
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
+  };
+}
+
+function patchCamelParaDb(patch: Record<string, unknown>): Row {
+  const out: Row = {};
+  for (const [chave, valor] of Object.entries(patch)) {
+    const coluna = CAMPO_PARA_COLUNA[chave];
+    if (coluna) out[coluna] = valor;
+  }
+  return out;
+}
+
+async function gravarOperacaoLog(
+  session: Session,
+  input: {tipo: string; resumo: string; snapshotAntes: unknown; afetadosCount: number},
+): Promise<string | null> {
+  const id = newId();
+  const res = await session.client.from('editorial_operacoes_log').insert({
+    id,
+    user_id: session.userId,
+    tipo: input.tipo,
+    origem: 'mcp',
+    resumo: input.resumo,
+    snapshot_antes: input.snapshotAntes,
+    afetados_count: input.afetadosCount,
+  });
+  if (res.error) {
+    if (/editorial_operacoes_log|does not exist|schema cache|could not find/i.test(res.error.message ?? '')) {
+      return null;
+    }
+    throw new Error(`editorial_operacoes_log: ${res.error.message}`);
+  }
+  return id;
+}
+
+export function registerOperacoes(server: McpServer) {
+  server.registerTool(
+    'atualizar_conteudos_em_lote',
+    {
+      title: 'Atualizar conteúdos em lote',
+      description:
+        'Atualiza metadados de vários conteúdos de forma segura com simulação prévia (simular=true por padrão) e assinatura de versão. ' +
+        'Nunca altera texto/HTML de roteiros. Ao aplicar (simular=false), exige a assinatura retornada na simulação para bloquear aplicação defasada, ' +
+        'grava apenas os campos alterados e registra a operação em editorial_operacoes_log (origem="mcp").',
+      inputSchema: {
+        ids: z.array(z.string().min(1)).min(1).max(100),
+        patch: z.object({
+          pilar: z.string().nullable().optional().describe('Nome ou id do pilar (null limpa)'),
+          serie: z.string().nullable().optional().describe('Nome ou id da série (null limpa)'),
+          formato: z.string().nullable().optional(),
+          energia: z.enum(['baixa', 'média', 'alta']).nullable().optional(),
+          funcao: z.enum([...FUNCOES, 'da_serie', 'nenhuma']).nullable().optional(),
+          conta_na_grade: z.boolean().optional(),
+          temporada_id: z.string().nullable().optional(),
+          depende_da_origem: z.boolean().optional(),
+          versao_vigente: z.boolean().optional(),
+          status: z.enum(CONTENT_STATUSES).optional(),
+        }),
+        simular: z.boolean().default(true).describe('true = apenas simula e devolve assinatura; false = aplica'),
+        assinatura: z.string().optional().describe('Assinatura retornada por simular=true (obrigatória quando simular=false)'),
+      },
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const patchCamel: Record<string, unknown> = {};
+
+      if (args.patch.pilar !== undefined) {
+        const pilarId = args.patch.pilar === null || args.patch.pilar === '' ? null : (resolvePilar(lookups, args.patch.pilar) ?? null);
+        patchCamel.pilarId = pilarId;
+        patchCamel.pilarOrigem = pilarId ? 'escolhida' : 'nenhuma';
+      }
+      if (args.patch.serie !== undefined) {
+        patchCamel.seriesId = args.patch.serie === null || args.patch.serie === '' ? null : (resolveSerie(lookups, args.patch.serie) ?? null);
+      }
+      if (args.patch.formato !== undefined) patchCamel.formatoVisual = args.patch.formato || null;
+      if (args.patch.energia !== undefined) patchCamel.energiaNecessaria = args.patch.energia;
+      if (args.patch.funcao !== undefined) {
+        if (args.patch.funcao === null) {
+          patchCamel.funcao = null;
+          patchCamel.funcaoOrigem = null;
+        } else if (args.patch.funcao === 'da_serie') {
+          patchCamel.funcao = null;
+          patchCamel.funcaoOrigem = 'herdada';
+        } else if (args.patch.funcao === 'nenhuma') {
+          patchCamel.funcao = null;
+          patchCamel.funcaoOrigem = 'nenhuma';
+        } else {
+          patchCamel.funcao = args.patch.funcao;
+          patchCamel.funcaoOrigem = 'escolhida';
+        }
+      }
+      if (args.patch.conta_na_grade !== undefined) {
+        patchCamel.contaNaGrade = args.patch.conta_na_grade;
+        patchCamel.contaNaGradeOrigem = 'manual';
+      }
+      if (args.patch.temporada_id !== undefined) patchCamel.temporadaId = args.patch.temporada_id || null;
+      if (args.patch.depende_da_origem !== undefined) patchCamel.dependeDaOrigem = args.patch.depende_da_origem;
+      if (args.patch.versao_vigente !== undefined) patchCamel.versaoVigente = args.patch.versao_vigente;
+      if (args.patch.status !== undefined) patchCamel.status = args.patch.status;
+
+      if (Object.keys(patchCamel).length === 0) throw new Error('Nenhum campo de metadados informado em patch.');
+
+      const loaded = await readCompat('lote de conteúdos', COLUNAS_LOTE, cols =>
+        session.client.from('contents').select(cols).eq('user_id', session.userId).in('id', args.ids));
+      const contents = ((loaded.data ?? []) as Row[]).map(rowParaConteudoLote);
+      const seriesLote = lookups.series.map(s => ({
+        id: String(s.id),
+        name: typeof s.name === 'string' ? s.name : '',
+        deletedAt: typeof s.deleted_at === 'string' ? s.deleted_at : null,
+      }));
+
+      const simulacao = simularAtualizacaoEmLote({
+        contents,
+        ids: args.ids,
+        patch: patchCamel,
+        series: seriesLote,
+      });
+
+      if (args.simular) {
+        return json({
+          simulado: true,
+          afetados_count: simulacao.afetadosCount,
+          alteracoes: simulacao.alteracoes,
+          conflitos: simulacao.conflitos,
+          assinatura: simulacao.assinatura,
+        });
+      }
+
+      if (!args.assinatura) {
+        throw new Error(
+          'Para aplicar (simular=false), informe a assinatura obtida em simular=true. ' +
+          `Assinatura atual: ${simulacao.assinatura}`,
+        );
+      }
+      const assinaturaAtual = assinaturaRegistros(contents.filter(c => c.deletedAt == null));
+      if (args.assinatura !== simulacao.assinatura || args.assinatura !== assinaturaAtual) {
+        throw new Error(
+          'Os conteúdos foram alterados desde a simulação (assinatura defasada). ' +
+          `Esperada: ${args.assinatura}; atual: ${simulacao.assinatura}. Execute simular=true novamente.`,
+        );
+      }
+
+      const now = nowIso();
+      const omitidas = new Set<string>();
+      for (const alt of simulacao.alteracoes) {
+        const dbPatch = patchCamelParaDb(alt.depois);
+        if (Object.keys(dbPatch).length === 0) continue;
+        const dropped = await writeCompat('aplicar lote', {...dbPatch, updated_at: now}, row =>
+          session.client.from('contents').update(row).eq('id', alt.id).eq('user_id', session.userId));
+        for (const col of dropped) omitidas.add(col);
+      }
+
+      const operacaoId = await gravarOperacaoLog(session, {
+        tipo: 'atualizar_conteudos_em_lote',
+        resumo: `Atualizou em lote ${simulacao.afetadosCount} conteúdo(s): ${Object.keys(patchCamel).join(', ')}`,
+        snapshotAntes: simulacao.alteracoes,
+        afetadosCount: simulacao.afetadosCount,
+      });
+
+      return json({
+        aplicado: true,
+        operacao_id: operacaoId,
+        afetados_count: simulacao.afetadosCount,
+        conflitos: simulacao.conflitos,
+        ...(omitidas.size > 0 ? {colunas_omitidas: [...omitidas]} : {}),
+      });
+    }),
+  );
+
+  server.registerTool(
+    'mesclar_series',
+    {
+      title: 'Mesclar séries',
+      description:
+        'Reaponta conteúdos, temporadas, séries filhas e post-its de uma série de origem para uma série de destino e opcionalmente arquiva a origem. ' +
+        'simular=true (padrão) retorna a prévia de quantos itens serão afetados sem alterar o banco; simular=false chama a RPC transacional mesclar_series e registra no log.',
+      inputSchema: {
+        origem: z.string().min(1).describe('Nome ou id da série de origem'),
+        destino: z.string().min(1).describe('Nome ou id da série de destino'),
+        arquivar_origem: z.boolean().default(true).describe('Arquiva a série de origem após mesclar'),
+        simular: z.boolean().default(true).describe('true = apenas prévia; false = executa RPC mesclar_series'),
+      },
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const origemId = resolveSerie(lookups, args.origem);
+      const destinoId = resolveSerie(lookups, args.destino);
+      if (!origemId) throw new Error(`Série de origem não encontrada: ${args.origem}`);
+      if (!destinoId) throw new Error(`Série de destino não encontrada: ${args.destino}`);
+      if (origemId === destinoId) throw new Error('Origem e destino devem ser séries distintas.');
+
+      const origemNome = lookups.serieName(origemId);
+      const destinoNome = lookups.serieName(destinoId);
+
+      const [contentsRes, temporadasRes, filhasRes, postitsRes] = await Promise.all([
+        session.client.from('contents').select('id', {count: 'exact', head: true}).eq('user_id', session.userId).eq('series_id', origemId),
+        session.client.from('temporadas').select('id', {count: 'exact', head: true}).eq('user_id', session.userId).eq('serie_id', origemId),
+        session.client.from('series').select('id', {count: 'exact', head: true}).eq('user_id', session.userId).eq('parent_id', origemId).neq('id', destinoId),
+        session.client.from('planejamento_postits').select('id', {count: 'exact', head: true}).eq('user_id', session.userId).eq('serie_id', origemId),
+      ]);
+
+      const contagem = {
+        contents: contentsRes.count ?? 0,
+        temporadas: temporadasRes.error ? 0 : (temporadasRes.count ?? 0),
+        series_filhas: filhasRes.count ?? 0,
+        postits: postitsRes.error ? 0 : (postitsRes.count ?? 0),
+      };
+
+      if (args.simular) {
+        return json({
+          simulado: true,
+          origem: {id: origemId, nome: origemNome},
+          destino: {id: destinoId, nome: destinoNome},
+          arquivar_origem: args.arquivar_origem,
+          afetados_previstos: contagem,
+          aviso: 'Nenhuma alteração feita. Chame novamente com simular=false para executar.',
+        });
+      }
+
+      const rpcRes = await session.client.rpc('mesclar_series', {
+        p_origem_id: origemId,
+        p_destino_id: destinoId,
+        p_arquivar_origem: args.arquivar_origem,
+      });
+      if (rpcRes.error) {
+        throw new Error(`mesclar_series: ${rpcRes.error.message}`);
+      }
+      invalidateLookups();
+
+      const totalAfetados = contagem.contents + contagem.temporadas + contagem.series_filhas + contagem.postits;
+      const operacaoId = await gravarOperacaoLog(session, {
+        tipo: 'mesclar_series',
+        resumo: `Mesclou série "${origemNome}" em "${destinoNome}"`,
+        snapshotAntes: {
+          origem: {id: origemId, nome: origemNome},
+          destino: {id: destinoId, nome: destinoNome},
+          arquivar_origem: args.arquivar_origem,
+          contagem,
+        },
+        afetadosCount: totalAfetados,
+      });
+
+      return json({
+        mesclado: true,
+        origem: {id: origemId, nome: origemNome},
+        destino: {id: destinoId, nome: destinoNome},
+        resultado: rpcRes.data ?? contagem,
+        operacao_id: operacaoId,
+      });
+    }),
+  );
+
+  server.registerTool(
+    'propor_planejamento',
+    {
+      title: 'Propor planejamento semanal',
+      description:
+        'Usa o planejador determinístico do app (sugerirGradeSemana) para propor a grade da semana respeitando regras duras ' +
+        '(publicações confirmadas, compromissos, post-its fixados, pausas e dependências). ' +
+        'Com aplicar=false (padrão), retorna a prévia explicada. Com aplicar=true, grava apenas post-its preliminares em planejamento_postits (nunca altera datas oficiais do calendário nem post-its fixados).',
+      inputSchema: {
+        semana_inicio: dateSchema.describe('Segunda-feira (ou primeiro dia) da semana (AAAA-MM-DD)'),
+        modo: z.enum(['organizar-estoque', 'planejar-semana', 'reorganizar']).default('planejar-semana'),
+        disponibilidade: z.enum(['normal', 'reduzida', 'ampliada', 'pausa-gravacao']).default('normal'),
+        aplicar: z.boolean().default(false).describe('false = só prévia explicada; true = grava post-its preliminares'),
+      },
+    },
+    tool(async (args, session) => {
+      const semana = {
+        inicio: args.semana_inicio,
+        fim: addDaysIso(args.semana_inicio, 6),
+      };
+      const hoje = todaySaoPaulo();
+      const ctx = await carregarContextoEditorial(session);
+
+      const proposta = sugerirGradeSemana({
+        modo: args.modo as ModoPlanejamento,
+        semana,
+        contents: ctx.contents,
+        series: ctx.series,
+        postIts: ctx.postIts,
+        compromissosAgenda: ctx.agenda.map(a => ({
+          id: String(a.id),
+          date: String(a.date).slice(0, 10),
+          titulo: typeof a.title === 'string' ? a.title : null,
+        })),
+        settings: ctx.settings,
+        pausas: ctx.pausas,
+        disponibilidade: args.disponibilidade as ModoDisponibilidadeSemana,
+        hoje,
+      });
+
+      if (!args.aplicar) {
+        return json({
+          aplicado: false,
+          semana,
+          modo: args.modo,
+          disponibilidade: args.disponibilidade,
+          itensPreservados: proposta.itensPreservados,
+          itensSugeridos: proposta.itensSugeridos,
+          lacunas: proposta.lacunas,
+          alertasAlternancia: proposta.alertasAlternancia,
+          conflitos: proposta.conflitos,
+          resumoCapacidade: proposta.resumoCapacidade,
+        });
+      }
+
+      // Nunca altera contents.publish_date nem post-its fixados: só cria/atualiza post-its preliminares.
+      const now = nowIso();
+      const postItsSemana = ctx.postIts.filter(p => p.date && p.date >= semana.inicio && p.date <= semana.fim);
+      const criados: Row[] = [];
+      const atualizados: Row[] = [];
+
+      for (const item of proposta.itensSugeridos) {
+        const existente = item.contentId
+          ? postItsSemana.find(p => p.contentId === item.contentId && !p.fixado)
+          : null;
+        if (existente) {
+          const patch: Row = {
+            date: item.data,
+            texto: item.titulo,
+            serie_id: item.serieId,
+            pilar_id: item.pilarId,
+            objetivo: item.funcao,
+            updated_at: now,
+          };
+          check('atualizar post-it do planejamento', await session.client
+            .from('planejamento_postits')
+            .update(patch)
+            .eq('id', existente.id)
+            .eq('user_id', session.userId));
+          atualizados.push({id: existente.id, data: item.data, titulo: item.titulo, content_id: item.contentId});
+        } else {
+          const id = newId();
+          const row: Row = {
+            id,
+            user_id: session.userId,
+            date: item.data,
+            texto: item.titulo,
+            content_id: item.contentId,
+            serie_id: item.serieId,
+            pilar_id: item.pilarId,
+            objetivo: item.funcao,
+            fixado: false,
+            updated_at: now,
+          };
+          await writeCompat('criar post-it do planejamento', row, payload =>
+            session.client.from('planejamento_postits').insert(payload));
+          criados.push({id, data: item.data, titulo: item.titulo, content_id: item.contentId});
+        }
+      }
+
+      for (const lacuna of proposta.lacunas) {
+        const id = newId();
+        const textoLacuna = lacuna.serieNome ? `Sugestão: ${lacuna.serieNome}` : 'Sugestão de pauta';
+        const row: Row = {
+          id,
+          user_id: session.userId,
+          date: lacuna.data,
+          texto: textoLacuna,
+          content_id: null,
+          serie_id: lacuna.serieId,
+          pilar_id: lacuna.pilarId,
+          objetivo: lacuna.funcao,
+          fixado: false,
+          updated_at: now,
+        };
+        await writeCompat('criar post-it de lacuna', row, payload =>
+          session.client.from('planejamento_postits').insert(payload));
+        criados.push({id, data: lacuna.data, titulo: textoLacuna, content_id: null});
+      }
+
+      const operacaoId = await gravarOperacaoLog(session, {
+        tipo: 'propor_planejamento',
+        resumo: `Aplicou rascunho de planejamento (${args.modo}) para ${semana.inicio} a ${semana.fim}`,
+        snapshotAntes: {
+          semana,
+          modo: args.modo,
+          postits_criados: criados.map(c => c.id),
+          postits_atualizados: atualizados.map(a => a.id),
+        },
+        afetadosCount: criados.length + atualizados.length,
+      });
+
+      return json({
+        aplicado: true,
+        operacao_id: operacaoId,
+        semana,
+        modo: args.modo,
+        postits_criados: criados,
+        postits_atualizados: atualizados,
+        itensPreservados: proposta.itensPreservados,
+        alertasAlternancia: proposta.alertasAlternancia,
+        conflitos: proposta.conflitos,
+        resumoCapacidade: proposta.resumoCapacidade,
+      });
+    }),
+  );
+
+  server.registerTool(
+    'historico_operacoes',
+    {
+      title: 'Histórico e reversão segura de operações',
+      description:
+        'Lista as operações registradas em editorial_operacoes_log ou reverte uma operação em lote usando planejarReversaoSegura ' +
+        '(nunca sobrescreve silenciosamente campos que sofreram edição posterior). simular=true (padrão) mostra o plano antes de aplicar.',
+      inputSchema: {
+        acao: z.enum(['listar', 'reverter']),
+        limite: z.number().int().min(1).max(50).default(20).describe('Para acao=listar'),
+        operacao_id: z.string().uuid().optional().describe('Id da operação em editorial_operacoes_log (para acao=reverter)'),
+        simular: z.boolean().default(true).describe('Para acao=reverter: true = prévia segura; false = executa reversão'),
+      },
+    },
+    tool(async (args, session) => {
+      if (args.acao === 'listar') {
+        const res = await session.client
+          .from('editorial_operacoes_log')
+          .select('id, tipo, origem, resumo, afetados_count, revertida_em, created_at')
+          .eq('user_id', session.userId)
+          .order('created_at', {ascending: false})
+          .limit(args.limite);
+        if (res.error) {
+          if (/editorial_operacoes_log|does not exist|schema cache|could not find/i.test(res.error.message ?? '')) {
+            return json({itens: [], aviso: 'Tabela editorial_operacoes_log ainda não aplicada no banco.'});
+          }
+          throw new Error(`editorial_operacoes_log: ${res.error.message}`);
+        }
+        return json({itens: res.data ?? []});
+      }
+
+      // acao === 'reverter'
+      if (!args.operacao_id) throw new Error('Informe operacao_id para reverter.');
+      const logRow = check('operação', await session.client
+        .from('editorial_operacoes_log')
+        .select('*')
+        .eq('user_id', session.userId)
+        .eq('id', args.operacao_id)
+        .maybeSingle()) as Row | null;
+      if (!logRow) throw new Error(`Operação não encontrada: ${args.operacao_id}`);
+      if (logRow.revertida_em) {
+        throw new Error(`Esta operação já foi revertida em ${logRow.revertida_em}.`);
+      }
+      if (!Array.isArray(logRow.snapshot_antes)) {
+        throw new Error(`A operação "${logRow.tipo}" não possui snapshot reversível por registro.`);
+      }
+
+      const snapshotAntes = logRow.snapshot_antes as SnapshotAlteracaoLote[];
+      const ids = [...new Set(snapshotAntes.map(item => item.id).filter(Boolean))];
+      const loaded = await readCompat('conteúdos para reversão', COLUNAS_LOTE, cols =>
+        session.client.from('contents').select(cols).eq('user_id', session.userId).in('id', ids));
+      const registrosAtuais = ((loaded.data ?? []) as Row[]).map(rowParaConteudoLote);
+
+      const plano = planejarReversaoSegura({
+        logEntry: {
+          id: String(logRow.id),
+          operacao: String(logRow.tipo),
+          executadoEm: String(logRow.created_at),
+          snapshotAntes,
+        },
+        registrosAtuais,
+      });
+
+      if (args.simular) {
+        return json({
+          simulado: true,
+          operacao_id: logRow.id,
+          tipo: logRow.tipo,
+          resumo: logRow.resumo,
+          revertidos: plano.revertidos,
+          ignorados_por_edicao_posterior: plano.ignoradosPorEdicaoPosterior,
+          conflitos: plano.conflitos,
+          assinatura_atual: plano.assinaturaAtual,
+        });
+      }
+
+      const now = nowIso();
+      for (const item of plano.revertidos) {
+        const dbPatch = patchCamelParaDb(item.patch);
+        if (Object.keys(dbPatch).length === 0) continue;
+        await writeCompat('reverter operação', {...dbPatch, updated_at: now}, row =>
+          session.client.from('contents').update(row).eq('id', item.id).eq('user_id', session.userId));
+      }
+
+      check('marcar operação revertida', await session.client
+        .from('editorial_operacoes_log')
+        .update({revertida_em: now})
+        .eq('id', logRow.id)
+        .eq('user_id', session.userId));
+
+      return json({
+        revertida: true,
+        operacao_id: logRow.id,
+        registros_revertidos: plano.revertidos.length,
+        ignorados_por_edicao_posterior: plano.ignoradosPorEdicaoPosterior,
+        conflitos: plano.conflitos,
+      });
+    }),
+  );
+}

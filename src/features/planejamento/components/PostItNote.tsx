@@ -1,5 +1,5 @@
 import type {CSSProperties} from 'react';
-import {BookOpen, GripVertical, Tag} from 'lucide-react';
+import {BookOpen, GripVertical, Pin, Tag} from 'lucide-react';
 import {Badge} from '../../../components/ui/Badge';
 import {cn, tintedTextColor} from '../../../lib/utils';
 import type {Content, RedeSocial} from '../../../lib/databaseTypes';
@@ -46,6 +46,7 @@ export function PostItNote({
   dimmed = false,
   draggable = true,
   selo = null,
+  onToggleFixado,
   className,
 }: {
   postIt: PlanejamentoPostIt;
@@ -66,6 +67,7 @@ export function PostItNote({
   draggable?: boolean;
   /** Selo opcional (ex.: "Só no plano"). */
   selo?: string | null;
+  onToggleFixado?: () => void;
   className?: string;
 }) {
   const kind = postItKind(postIt, content);
@@ -149,13 +151,35 @@ export function PostItNote({
         <GripVertical className="mt-0.5 hidden h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] @[10rem]:block" aria-hidden />
       ) : null}
       <span className="min-w-0 flex-1 stack-xs">
-        <span
-          className={cn(
-            'block min-w-0 whitespace-normal break-words leading-snug text-[var(--text-primary)]',
-            compact ? 't-label' : 't-body-strong',
-          )}
-        >
-          {postItTitle(postIt, content)}
+        <span className="flex items-start justify-between gap-1">
+          <span
+            className={cn(
+              'block min-w-0 flex-1 whitespace-normal break-words leading-snug text-[var(--text-primary)]',
+              compact ? 't-label' : 't-body-strong',
+            )}
+          >
+            {postItTitle(postIt, content)}
+          </span>
+          {onToggleFixado ? (
+            <button
+              type="button"
+              aria-label={postIt.fixado ? 'Desafixar post-it do planejamento' : 'Fixar post-it no planejamento'}
+              aria-pressed={Boolean(postIt.fixado)}
+              title={postIt.fixado ? 'Fixado no planejamento (clique para desafixar)' : 'Fixar no planejamento'}
+              onClick={event => {
+                event.stopPropagation();
+                onToggleFixado();
+              }}
+              className={cn(
+                'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                postIt.fixado
+                  ? 'text-[var(--brand-accent-text)] bg-[var(--brand-accent-soft)]'
+                  : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <Pin className="h-3 w-3" aria-hidden />
+            </button>
+          ) : null}
         </span>
         {quadro ? (
           <span

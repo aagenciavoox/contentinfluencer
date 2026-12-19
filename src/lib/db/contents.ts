@@ -26,6 +26,7 @@ import {
   CONTENT_AGRUPAMENTO_COLUMNS,
   CONTENT_CLUBE_COLUMN,
   CONTENT_CONTAGEM_ORIGEM_COLUMNS,
+  CONTENT_DERIVACAO_COLUMNS,
   CONTENT_ORDEM_EPISODIO_COLUMN,
   isMissingCarouselColumns,
   isMissingCreationColumn,
@@ -85,6 +86,9 @@ export async function saveContent(
     tags: content.tags,
     notes: content.notes, referencias: content.referencias,
     ...('origemConteudoId' in content ? {origem_conteudo_id: content.origemConteudoId ?? null} : {}),
+    ...(content.tipoDerivacao !== undefined ? {tipo_derivacao: content.tipoDerivacao ?? null} : {}),
+    ...(content.dependeDaOrigem !== undefined ? {depende_da_origem: content.dependeDaOrigem === true} : {}),
+    ...(content.versaoVigente !== undefined ? {versao_vigente: content.versaoVigente !== false} : {}),
     ...('temporadaId' in content ? {temporada_id: content.temporadaId ?? null} : {}),
     ...('clubeId' in content ? {clube_id: content.seriesId ? null : (content.clubeId ?? null)} : {}),
     ...(content.ordemEpisodio !== undefined ? {ordem_episodio: content.ordemEpisodio} : {}),
@@ -220,6 +224,15 @@ export async function saveContent(
     if (missingAgrupamento) {
       const {[missingAgrupamento]: _removed, ...rowWithoutAgrupamento} = row;
       row = rowWithoutAgrupamento;
+      continue;
+    }
+
+    const missingDerivacao = CONTENT_DERIVACAO_COLUMNS.find(column =>
+      column in row && !!error.message && isMissingNamedColumn(error.message, column),
+    );
+    if (missingDerivacao) {
+      const {[missingDerivacao]: _removed, ...rowWithoutDerivacao} = row;
+      row = rowWithoutDerivacao;
       continue;
     }
 

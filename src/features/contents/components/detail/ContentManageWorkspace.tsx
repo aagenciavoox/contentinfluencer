@@ -29,11 +29,20 @@ import {escopoTemporadas, temporadaNoEscopo, temporadasDoEscopo} from '../../../
 import {tipoDaSerie} from '../../../settings/lib/serieAgrupamento';
 import {FuncaoEditorialFields} from './ContentOperationalPanel';
 import {AvisoTrocaSerieModal} from './DerivarConteudoDialog';
+import {
+  FormatoVisualField,
+  HerancaOrigemBadge,
+  ProntoParaPublicarToggle,
+  resolverOrigemFuncaoBadge,
+  resolverOrigemPilarBadge,
+} from './EditorialStatusControls';
 import {LivroMultiSelect} from './LivroMultiSelect';
 import {PlatformCopyEditor} from './PlatformCopyEditor';
 import {PublishScheduleField} from './PublishScheduleField';
+import {RelacionadosSection} from './RelacionadosSection';
 import {TemaField} from './TemaField';
 import {YoutubeReferenciasColumn} from './YoutubeReferenciasColumn';
+import {objetivoDoConteudo} from '../../../editorial/lib/herancaSerie';
 import type {ScriptDraft} from './sections/RoteiroSection';
 
 interface ContentManageWorkspaceProps {
@@ -183,6 +192,17 @@ export function ContentManageWorkspace({
   const reviewStageEnabled = isReviewStageEnabled(state.preferences);
   const currentStatus = statusWithReviewStage(draft.status, reviewStageEnabled);
   const pilarExibidoId = pilarDoConteudo(draft, series);
+  const funcaoEfetiva = objetivoDoConteudo(draft, series);
+  const pilarOrigemBadge = resolverOrigemPilarBadge(draft, pilarExibidoId);
+  const funcaoOrigemBadge = resolverOrigemFuncaoBadge(draft, funcaoEfetiva);
+  const linkedObraIds = useMemo(
+    () => Array.from(new Set([...(draft.bibliotecaItemId ? [draft.bibliotecaItemId] : []), ...(draft.livroIds ?? [])])),
+    [draft.bibliotecaItemId, draft.livroIds],
+  );
+  const seriesFormatosExtra = useMemo(
+    () => series.flatMap(item => item.formatoVisualPadrao ?? []).filter(Boolean),
+    [series],
+  );
   const etapas = getStatusOptions(draft.status, reviewStageEnabled);
   const [seriePendenteId, setSeriePendenteId] = useState<string | null | undefined>(undefined);
 
@@ -393,8 +413,15 @@ export function ContentManageWorkspace({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block min-w-0">
-                <FieldLabel>Pilar</FieldLabel>
+              <div className="min-w-0 stack-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <FieldLabel>Pilar</FieldLabel>
+                  <HerancaOrigemBadge
+                    origem={pilarOrigemBadge}
+                    canRestore={Boolean(draft.seriesId && !draft.classificacaoCongeladaEm)}
+                    onRestore={() => onChange({pilarId: null, pilarOrigem: 'herdada'})}
+                  />
+                </div>
                 <ManageSelect
                   ariaLabel="Pilar"
                   value={pilarExibidoId ?? ''}
@@ -407,23 +434,46 @@ export function ContentManageWorkspace({
                       <option key={item.id} value={item.id}>{item.nome}</option>
                     ))}
                 </ManageSelect>
-              </label>
-              <div className="min-w-0">
+              </div>
+              <div className="min-w-0 stack-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <FieldLabel>Objetivo</FieldLabel>
+                  <HerancaOrigemBadge
+                    origem={funcaoOrigemBadge}
+                    canRestore={Boolean(draft.seriesId && !draft.classificacaoCongeladaEm)}
+                    onRestore={() => onChange({funcao: null, funcaoOrigem: 'herdada'})}
+                  />
+                </div>
                 <FuncaoEditorialFields
                   draft={draft}
                   serie={linkedSerie}
                   onChange={onChange}
                   variant="form"
                   formPart="funcao"
-                  formLabel={<FieldLabel>Objetivo</FieldLabel>}
+                  formLabel={<span className="sr-only">Objetivo</span>}
                 />
               </div>
             </div>
+
+            <FormatoVisualField
+              id={`manage-formato-visual-${contentId || 'novo'}`}
+              value={draft.formatoVisual}
+              extraOptions={seriesFormatosExtra}
+              disabled={disabled}
+              onChange={formatoVisual => onChange({formatoVisual})}
+            />
+
+            <ProntoParaPublicarToggle
+              draft={draft}
+              disabled={disabled}
+              onChange={onChange}
+            />
 
             <div>
               <FieldLabel>Temas</FieldLabel>
               <TemaField
                 temaIds={draft.temaIds}
+                linkedObraIds={linkedObraIds}
                 onChange={temaIds => onChange({temaIds})}
                 selectProps={{
                   hideLabel: true,
@@ -556,6 +606,20 @@ export function ContentManageWorkspace({
             />
           </div>
         </Surface>
+
+        {contentId ? (
+          <Surface variant="outlined" padding="lg" className="bg-[var(--bg-elevated)] lg:col-span-2">
+            <Text variant="sectionTitle" as="h3">Conteúdos relacionados</Text>
+            <div className="mt-3">
+              <RelacionadosSection
+                contentId={contentId}
+                draft={draft}
+                disabled={disabled}
+                onChange={onChange}
+              />
+            </div>
+          </Surface>
+        ) : null}
 
         {postProduction && !carrossel ? (
           <Surface variant="outlined" padding="lg" className="bg-[var(--bg-elevated)] lg:col-span-2">

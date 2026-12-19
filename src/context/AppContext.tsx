@@ -437,8 +437,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patchSeriesInDomainCaches(userId, stateRef.current.series);
     }
 
-    if (userId && actionType === 'ADD_TEMA') {
+    if (
+      userId
+      && (
+        actionType === 'ADD_TEMA'
+        || actionType === 'UPDATE_TEMA'
+        || actionType === 'DELETE_TEMA'
+        || actionType === 'MERGE_TEMA'
+      )
+    ) {
       patchTemasInDomainCaches(userId, stateRef.current.temas);
+      if (actionType === 'DELETE_TEMA' || actionType === 'MERGE_TEMA') {
+        patchContentsInDomainCaches(userId, stateRef.current.contents);
+      }
     }
   }, [invalidateListCaches, userId]);
 

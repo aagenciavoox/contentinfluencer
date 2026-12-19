@@ -50,6 +50,9 @@ export type PersistenceApi = Pick<DatabaseModule,
   | 'saveSerieMetas'
   | 'deleteSerie'
   | 'saveTema'
+  | 'updateTema'
+  | 'deleteTema'
+  | 'mergeTemas'
   | 'saveTemporada'
   | 'deleteTemporada'
   | 'saveClube'
@@ -367,6 +370,18 @@ export async function persistAction({ action, userId, state, api }: PersistActio
 
     case 'ADD_TEMA':
       await persistenceApi.saveTema({ ...action.payload, userId });
+      return;
+
+    case 'UPDATE_TEMA':
+      await persistenceApi.updateTema({ ...action.payload, userId });
+      return;
+
+    case 'DELETE_TEMA':
+      await persistenceApi.deleteTema(action.payload);
+      return;
+
+    case 'MERGE_TEMA':
+      await persistenceApi.mergeTemas(action.payload.origemId, action.payload.destinoId);
       return;
 
     case 'ADD_TEMPORADA':

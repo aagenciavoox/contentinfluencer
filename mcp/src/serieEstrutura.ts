@@ -67,11 +67,21 @@ export type SerieNoMcp = {
   tipoAgrupamento: TipoAgrupamento | null;
   usaTemporadas: boolean;
   ativa: boolean;
+  status: string | null;
+  estadoEditorial: string | null;
+  retomarEm: string | null;
+  frequenciaMinimo: number | null;
+  frequenciaMaximo: number | null;
   funcaoPadrao: string | null;
   pilarPrincipalId: string | null;
   pilarIds: string[];
   semPilar: boolean;
   focoRedes: ReturnType<typeof normalizarRedesPostIt>;
+};
+
+export type TemporadaMcp = Temporada & {
+  frequenciaMinimo?: number | null;
+  frequenciaMaximo?: number | null;
 };
 
 function texto(value: unknown): string | null {
@@ -91,6 +101,11 @@ export function serieDaLinha(row: Row): SerieNoMcp {
     tipoAgrupamento: tipoValido(row.tipo_agrupamento),
     usaTemporadas: row.usa_temporadas === true,
     ativa: row.ativa !== false,
+    status: texto(row.status),
+    estadoEditorial: texto(row.estado_editorial),
+    retomarEm: typeof row.retomar_em === 'string' && row.retomar_em ? row.retomar_em.slice(0, 10) : null,
+    frequenciaMinimo: typeof row.frequencia_minimo === 'number' ? row.frequencia_minimo : null,
+    frequenciaMaximo: typeof row.frequencia_maximo === 'number' ? row.frequencia_maximo : null,
     funcaoPadrao: texto(row.funcao_padrao),
     pilarPrincipalId: texto(row.pilar_principal_id),
     pilarIds: Array.isArray(row.serie_pilares)
@@ -101,7 +116,7 @@ export function serieDaLinha(row: Row): SerieNoMcp {
   };
 }
 
-export function temporadaDaLinha(row: Row): Temporada {
+export function temporadaDaLinha(row: Row): TemporadaMcp {
   return {
     id: String(row.id),
     userId: String(row.user_id ?? ''),
@@ -110,6 +125,8 @@ export function temporadaDaLinha(row: Row): Temporada {
     descricao: texto(row.descricao),
     focoRedes: normalizarRedesPostIt(row.foco_redes),
     frequenciaVezes: typeof row.frequencia_vezes === 'number' ? row.frequencia_vezes : null,
+    frequenciaMinimo: typeof row.frequencia_minimo === 'number' ? row.frequencia_minimo : null,
+    frequenciaMaximo: typeof row.frequencia_maximo === 'number' ? row.frequencia_maximo : null,
     frequenciaUnidade: typeof row.frequencia_unidade === 'string' ? row.frequencia_unidade : null,
     frequenciaAPartirDe: typeof row.frequencia_a_partir_de === 'string' ? row.frequencia_a_partir_de.slice(0, 10) : null,
     acompanhar: row.acompanhar === true,
@@ -187,42 +204,85 @@ export function frequenciaRecomendada(vezes: number | null, unidade: string): st
 
 export type FrequenciaPedida = {
   vezes?: number | null;
+  minimo?: number | null;
+  maximo?: number | null;
   unidade?: UnidadeFrequencia | null;
   a_partir_de?: string | null;
+  remover_frequencia?: boolean;
 };
 
 /**
  * Colunas da frequência como o formulário do app grava (buildPayload em SerieEditForm.tsx):
- * com meta, vezes (mínimo 1), unidade (padrão semana), data de início e a frase de
- * frequencia_recomendada; sem meta, tudo nulo e o quadro fica "Sob demanda".
- * unidade `sob-demanda` (ou null) tira a meta. Devolve null quando nenhum campo da frequência veio.
- * Como no app: quadro é sob demanda (não grava meta) e a série segue a Regra de Ouro
- * (no máximo o "Limite por série" da Rotina de criação por semana, padrão 1; janelas maiores na mesma proporção:
- * erroDaRegraDeOuro com `limitePorSemana`).
+ * suporta faixa (frequencia_minimo / frequencia_vezes / frequencia_maximo) com vezes anulável,
+ * além de frequência coletiva em família e `remover_frequencia: true` para limpar sem apagar a família.
+ * Quadro é sob demanda (não grava meta). Série segue a Regra de Ouro.
  */
 export function colunasDaFrequencia(
   pedido: FrequenciaPedida,
-  atual: {vezes: number | null; unidade: string | null; aPartirDe: string | null},
+  atual: {vezes: number | null; minimo?: number | null; maximo?: number | null; unidade: string | null; aPartirDe: string | null},
   tipo: TipoAgrupamento,
   /** Limite por série da Regra de Ouro (episódios por semana), lido de editorial_conta.avisos. Padrão 1. */
   limitePorSemana = 1,
 ): {colunas: Row} | {erro: string} | null {
-  if (pedido.vezes === undefined && pedido.unidade === undefined && pedido.a_partir_de === undefined) return null;
-  const tiraMeta = pedido.unidade === null || pedido.unidade === 'sob-demanda'
-    || (pedido.unidade === undefined && pedido.vezes === null);
+  const mexeu = pedido.vezes !== undefined
+    || pedido.minimo !== undefined
+    || pedido.maximo !== undefined
+    || pedido.unidade !== undefined
+    || pedido.a_partir_de !== undefined
+    || pedido.remover_frequencia === true;
+  if (!mexeu) return null;
+
+  const tiraMeta = pedido.remover_frequencia === true
+    || pedido.unidade === null
+    || pedido.unidade === 'sob-demanda';
   if (tiraMeta) {
-    return {colunas: {
+    const colunas: Row = {
       frequencia_vezes: null,
       frequencia_unidade: null,
       frequencia_a_partir_de: null,
       frequencia_recomendada: tipo === 'quadro' || pedido.unidade === 'sob-demanda' ? 'Sob demanda' : null,
-    }};
+    };
+    if (pedido.remover_frequencia === true || pedido.minimo !== undefined || atual.minimo != null) {
+      colunas.frequencia_minimo = null;
+    }
+    if (pedido.remover_frequencia === true || pedido.maximo !== undefined || atual.maximo != null) {
+      colunas.frequencia_maximo = null;
+    }
+    return {colunas};
   }
+
+  const vezes = pedido.vezes !== undefined ? pedido.vezes : atual.vezes;
+  const minimo = pedido.minimo !== undefined ? pedido.minimo : (atual.minimo ?? null);
+  const maximo = pedido.maximo !== undefined ? pedido.maximo : (atual.maximo ?? null);
+
+  if (vezes === null && minimo === null && maximo === null && pedido.unidade === undefined && !pedido.a_partir_de) {
+    const colunas: Row = {
+      frequencia_vezes: null,
+      frequencia_unidade: null,
+      frequencia_a_partir_de: null,
+      frequencia_recomendada: tipo === 'quadro' ? 'Sob demanda' : null,
+    };
+    if (pedido.minimo !== undefined || atual.minimo != null) colunas.frequencia_minimo = null;
+    if (pedido.maximo !== undefined || atual.maximo != null) colunas.frequencia_maximo = null;
+    return {colunas};
+  }
+
+  if (minimo !== null && maximo !== null && minimo > maximo) {
+    return {erro: 'frequencia_minimo não pode ser maior que frequencia_maximo.'};
+  }
+  if (minimo !== null && vezes !== null && minimo > vezes) {
+    return {erro: 'frequencia_minimo não pode ser maior que frequencia_vezes.'};
+  }
+  if (maximo !== null && vezes !== null && vezes > maximo) {
+    return {erro: 'frequencia_vezes não pode ser maior que frequencia_maximo.'};
+  }
+
   const unidadeAtual = atual.unidade && atual.unidade !== 'sob-demanda' ? atual.unidade : null;
-  const unidade = pedido.unidade ?? unidadeAtual ?? (pedido.vezes != null ? 'semana' : null);
-  if (!unidade) return {erro: 'A data de início só vale com uma meta: informe frequencia_vezes e frequencia_unidade.'};
-  const vezesPedidas = pedido.vezes !== undefined ? pedido.vezes : atual.vezes;
-  const vezes = vezesPedidas && vezesPedidas > 0 ? vezesPedidas : 1;
+  const temAlgumAlvo = vezes != null || minimo != null || maximo != null;
+  const unidade = pedido.unidade ?? unidadeAtual ?? (temAlgumAlvo ? 'semana' : null);
+  if (!unidade) return {erro: 'A data de início só vale com uma meta: informe frequencia_vezes (ou frequencia_minimo/frequencia_maximo) e frequencia_unidade.'};
+
+  const vezesFinal = temAlgumAlvo ? vezes : 1;
   const aPartirDe = pedido.a_partir_de !== undefined ? pedido.a_partir_de : atual.aPartirDe;
   // Como no formulário do app: ciclo de 14 dias só existe com a data em que o primeiro ciclo começa.
   if (unidade === 'quinzena' && !aPartirDe) {
@@ -231,33 +291,39 @@ export function colunasDaFrequencia(
   if (tipo === 'quadro') {
     return {erro: 'Quadro é sob demanda e não tem meta. Use frequencia_unidade=sob-demanda (ou null) ou defina a meta na série.'};
   }
-  if (tipo === 'familia') {
-    return {erro: 'Família é só um agrupamento visual e não tem meta. Defina a meta na série.'};
-  }
   if (tipo === 'serie') {
-    const regraDeOuro = erroDaRegraDeOuro(vezes, unidade, limitePorSemana);
+    const referenciaRegra = vezesFinal ?? maximo ?? minimo ?? 1;
+    const regraDeOuro = erroDaRegraDeOuro(referenciaRegra, unidade, limitePorSemana);
     if (regraDeOuro) return {erro: regraDeOuro};
   }
-  return {colunas: {
-    frequencia_vezes: vezes,
+  const alvoResumo = vezesFinal ?? minimo ?? maximo ?? 1;
+  const colunas: Row = {
+    frequencia_vezes: vezesFinal,
     frequencia_unidade: unidade,
     frequencia_a_partir_de: aPartirDe || null,
-    frequencia_recomendada: frequenciaRecomendada(vezes, unidade),
-  }};
+    frequencia_recomendada: frequenciaRecomendada(alvoResumo, unidade),
+  };
+  if (pedido.minimo !== undefined || minimo !== null) colunas.frequencia_minimo = minimo;
+  if (pedido.maximo !== undefined || maximo !== null) colunas.frequencia_maximo = maximo;
+  return {colunas};
 }
 
-/** Frequência legível, como a Saúde lê (vezes + unidade; senão a frase antiga). */
+/** Frequência legível, como a Saúde lê (vezes/minimo/maximo + unidade; senão a frase antiga). */
 export function frequenciaDaLinha(row: Row) {
   const vezes = typeof row.frequencia_vezes === 'number' ? row.frequencia_vezes : null;
+  const minimo = typeof row.frequencia_minimo === 'number' ? row.frequencia_minimo : null;
+  const maximo = typeof row.frequencia_maximo === 'number' ? row.frequencia_maximo : null;
   const unidade = texto(row.frequencia_unidade);
   const recomendada = texto(row.frequencia_recomendada);
   const sobDemanda = !unidade && (recomendada ?? '').toLowerCase() === 'sob demanda';
   return {
     vezes,
+    minimo,
+    maximo,
     unidade: sobDemanda ? 'sob-demanda' : unidade,
     a_partir_de: texto(row.frequencia_a_partir_de),
     resumo: recomendada,
-    definida: Boolean(unidade) || Boolean(recomendada && !sobDemanda),
+    definida: Boolean(unidade) || vezes != null || minimo != null || maximo != null || Boolean(recomendada && !sobDemanda),
   };
 }
 

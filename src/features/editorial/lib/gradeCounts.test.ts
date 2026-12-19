@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { GradeEntry } from './gradeEntries.ts';
 import { buildGradeEntries, type GradeContent, type GradeSerie } from './gradeEntries.ts';
-import { countGrade, metodoDoPeriodo, type PilarContagem, type PostItContagem } from './gradeCounts.ts';
+import { countGrade, distribuicaoJanelaMovel, metodoDoPeriodo, type PilarContagem, type PostItContagem } from './gradeCounts.ts';
 import { limiteDoIntervalo } from './periodoEditorial.ts';
 import { FUNCOES } from './funcoes.ts';
 import { apurarSerie } from './apuracaoSerie.ts';
@@ -638,6 +638,60 @@ function testStoriesNaoEntramNaMetaGeral() {
   assert.equal(resultado.metodoCalculo, 'conteudos-v1', 'o método gravado é ignorado');
 }
 
+function testDistribuicaoJanelaMovel28Dias() {
+  const proporcaoOriginal = { atrair: 40, converter: 30, aprofundar: 20, comunidade: 10 };
+  const copiaProporcao = { ...proporcaoOriginal };
+
+  const res = distribuicaoJanelaMovel({
+    hoje: '2026-05-28',
+    dias: 28,
+    series: [{ id: 's1', funcaoPadrao: 'aprofundar' }],
+    settings: { proporcaoFuncoes: proporcaoOriginal, redeReferenciaId: null },
+    contents: [
+      // Dentro da janela [2026-05-01, 2026-05-28], publicados
+      { id: 'c1', status: 'Publicado', postedAt: '2026-05-05T10:00:00Z', funcao: 'atrair' },
+      { id: 'c2', status: 'Publicado', postedAt: '2026-05-10T10:00:00Z', funcao: 'atrair' },
+      { id: 'c3', status: 'Publicado', postedAt: '2026-05-15T10:00:00Z', funcao: 'atrair' },
+      // Herda aprofundar da série s1
+      { id: 'c4', status: 'Publicado', postedAt: '2026-05-20T10:00:00Z', seriesId: 's1' },
+      // Planejado ainda não publicado na janela
+      { id: 'c5', status: 'Edição', publishDate: '2026-05-27', funcao: 'converter' },
+      // Sem classificação na janela
+      { id: 'c6', status: 'Publicado', postedAt: '2026-05-22T10:00:00Z', funcao: null },
+      // Fora da janela (antes de 2026-05-01)
+      { id: 'c7', status: 'Publicado', postedAt: '2026-04-20T10:00:00Z', funcao: 'comunidade' },
+      // Versão antiga ignorada
+      { id: 'c8', status: 'Publicado', postedAt: '2026-05-25T10:00:00Z', funcao: 'converter', versaoVigente: false },
+    ],
+  });
+
+  assert.equal(res.periodo.inicio, '2026-05-01');
+  assert.equal(res.periodo.fim, '2026-05-28');
+  assert.equal(res.periodo.dias, 28);
+  // 4 classificados realizados: 3 atrair (75%), 1 aprofundar (25%), 0 converter (0%)
+  assert.equal(res.realizado.total, 4);
+  assert.equal(res.realizado.porFuncao.atrair.quantidade, 3);
+  assert.equal(res.realizado.porFuncao.atrair.percentual, 75);
+  assert.equal(res.realizado.porFuncao.aprofundar.quantidade, 1);
+  assert.equal(res.realizado.porFuncao.aprofundar.percentual, 25);
+  assert.equal(res.planejado.total, 5);
+  assert.equal(res.planejado.porFuncao.converter.quantidade, 1);
+  assert.equal(res.semClassificacao.realizado, 1);
+  assert.equal(res.semClassificacao.planejado, 1);
+
+  const atrair = res.tendencia28d.find(t => t.funcao === 'atrair');
+  assert.equal(atrair?.status, 'acima');
+  assert.equal(atrair?.desvioPercentual, 35);
+  const converter = res.tendencia28d.find(t => t.funcao === 'converter');
+  assert.equal(converter?.status, 'abaixo');
+  assert.equal(converter?.desvioPercentual, -30);
+  const aprofundar = res.tendencia28d.find(t => t.funcao === 'aprofundar');
+  assert.equal(aprofundar?.status, 'equilibrado');
+
+  // Nunca altera os percentuais configurados
+  assert.deepEqual(proporcaoOriginal, copiaProporcao);
+}
+
 testContaCicloDeRepostEIgnoraFora();
 testPercentualAntigoNaoViraLimite();
 testSemanaParcialUsaLimiteDoIntervalo();
@@ -652,5 +706,6 @@ testMetodoGravadoNaoMudaMetaGeral();
 testMetodoDoPeriodoSegueODecidido();
 testMetodoGravadoNaoPuxaPublicacaoDeOutroMes();
 testStoriesNaoEntramNaMetaGeral();
+testDistribuicaoJanelaMovel28Dias();
 
 console.log('gradeCounts tests passed');

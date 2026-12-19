@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { AlertTriangle, Link2, MoreVertical, Pencil } from 'lucide-react';
+import { AlertTriangle, Link2, MoreVertical, Pencil, Pin } from 'lucide-react';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { RedeIcon } from '../../../components/ui/PlatformIcons';
 import { Badge } from '../../../components/ui/Badge';
@@ -26,6 +26,8 @@ export interface PlanejamentoReservaCardProps {
   onDelete?: () => void;
   /** "Salvar no calendário…" do item (o mesmo da seleção múltipla do computador). */
   onSalvarNoCalendario?: () => void;
+  /** Alterna o estado `fixado` do post-it no planejamento (não confirma no calendário). */
+  onToggleFixado?: () => void;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
   /** Ctrl/Cmd + clique entra e sai da seleção (desktop). */
@@ -53,6 +55,7 @@ export function PlanejamentoReservaCard({
   onMove,
   onDelete,
   onSalvarNoCalendario,
+  onToggleFixado,
   draggable = false,
   onDragStart,
   selected = false,
@@ -91,6 +94,13 @@ export function PlanejamentoReservaCard({
             onClick: onMove,
           },
         ]
+      : []),
+    ...(onToggleFixado
+      ? [{
+          id: 'toggle-fixado',
+          label: postIt.fixado ? 'Desafixar do plano' : 'Fixar no plano',
+          onClick: onToggleFixado,
+        }]
       : []),
     ...(onSalvarNoCalendario
       ? [{ id: 'salvar-calendario', label: 'Salvar no calendário…', onClick: onSalvarNoCalendario }]
@@ -185,6 +195,17 @@ export function PlanejamentoReservaCard({
                 Livre
               </Badge>
             )}
+            {postIt.fixado ? (
+              <span title="Fixado no planejamento — protegido ao reorganizar (não confirma no calendário)">
+                <Badge
+                  variant="tag"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0"
+                >
+                  <Pin className="h-2.5 w-2.5 shrink-0" aria-hidden />
+                  Fixado
+                </Badge>
+              </span>
+            ) : null}
             {pendente && pausada ? (
               <Badge variant="neutral" className="px-1.5 py-0">
                 Pausa
@@ -193,10 +214,30 @@ export function PlanejamentoReservaCard({
           </div>
 
           <div
-            className="-mr-1 -mt-1 shrink-0"
+            className="-mr-1 -mt-1 flex shrink-0 items-center gap-0.5"
             onClick={e => e.stopPropagation()}
             onDragStart={e => e.stopPropagation()}
           >
+            {onToggleFixado ? (
+              <button
+                type="button"
+                aria-label={postIt.fixado ? 'Desafixar post-it do planejamento' : 'Fixar post-it no planejamento'}
+                aria-pressed={Boolean(postIt.fixado)}
+                title={postIt.fixado ? 'Fixado no planejamento (clique para desafixar)' : 'Fixar no planejamento (protege ao reorganizar, sem confirmar no calendário)'}
+                onClick={e => {
+                  e.stopPropagation();
+                  onToggleFixado();
+                }}
+                className={cn(
+                  'inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                  postIt.fixado
+                    ? 'text-[var(--brand-accent-text)] bg-[var(--brand-accent-soft)]'
+                    : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                )}
+              >
+                <Pin className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            ) : null}
             <MoreMenu
               items={menuItems}
               size="sm"

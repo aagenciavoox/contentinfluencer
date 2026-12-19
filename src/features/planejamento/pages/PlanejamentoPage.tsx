@@ -1,7 +1,7 @@
 import {INICIO_DA_SEMANA} from '../../../lib/semana.ts';
 import {useEffect, useMemo, useState, type DragEvent as ReactDragEvent} from 'react';
 import {useLocation, useNavigate} from 'react-router-dom';
-import {addMonths, addWeeks, format} from 'date-fns';
+import {addMonths, addWeeks, endOfWeek, format, startOfWeek} from 'date-fns';
 import {type GradeEntry} from '../../editorial/lib/gradeEntries';
 import {orientacaoDoPlanejamento} from '../lib/saudeActions';
 import {ptBR} from 'date-fns/locale';
@@ -11,6 +11,7 @@ import {
   Clapperboard,
   Pencil,
   Plus,
+  Sparkles,
   StickyNote,
   Trash2,
   ExternalLink,
@@ -62,6 +63,10 @@ import {
 import {executarSalvarNoCalendario, tirarRoteiroDoCalendario} from '../lib/salvarNoCalendario';
 import {PlanejamentoMobileView} from '../components/PlanejamentoMobileView';
 import {SemDataPanel} from '../components/SemDataPanel';
+import {EstoqueECapacidadePanel} from '../components/EstoqueECapacidadePanel';
+import {SugerirGradeDialog, type SugestaoParaAplicar} from '../components/SugerirGradeDialog';
+import type {ModoDisponibilidadeSemana} from '../lib/capacidadeProducao';
+import {createEmptyPostIt} from '../lib/postIt';
 import {PlatformIcons} from '../../../components/ui/PlatformIcons';
 import {RedeChips} from '../components/RedeChips';
 import {redesDoCartao} from '../lib/redesDoCartao';
@@ -139,6 +144,70 @@ export function PlanejamentoPage() {
   } = useContextoPlanejamento();
   const seriePlanejando = seriePlanejandoId ? state.series.find(s => s.id === seriePlanejandoId) ?? null : null;
   const [salvarCalendarioIds, setSalvarCalendarioIds] = useState<string[] | null>(null);
+  const [disponibilidadeSemana, setDisponibilidadeSemana] = useState<ModoDisponibilidadeSemana>('normal');
+  const [sugerirGradeOpen, setSugerirGradeOpen] = useState(false);
+
+  const semanaEmFoco = useMemo(() => ({
+    inicio: format(startOfWeek(month, {weekStartsOn: INICIO_DA_SEMANA}), 'yyyy-MM-dd'),
+    fim: format(endOfWeek(month, {weekStartsOn: INICIO_DA_SEMANA}), 'yyyy-MM-dd'),
+  }), [month]);
+
+  const toggleFixadoPostIt = (postIt: PlanejamentoPostIt) => {
+    void dispatch({
+      type: 'UPDATE_POST_IT',
+      payload: {
+        ...postIt,
+        fixado: !postIt.fixado,
+      },
+    });
+  };
+
+  const aplicarSugestaoAosPostIts = async (selecao: SugestaoParaAplicar) => {
+    if (selecao.modo === 'reorganizar') {
+      // Preserva sempre post-its fixados e conteúdos com data confirmada no calendário.
+      const removiveis = postIts.filter(p => {
+        if (p.fixado) return false;
+        if (!p.date || p.date < semanaEmFoco.inicio || p.date > semanaEmFoco.fim) return false;
+        if (p.contentId) {
+          const content = contentById(contents, p.contentId);
+          if (content && (content.publishDate || content.postedAt)) return false;
+        }
+        return true;
+      });
+      for (const item of removiveis) {
+        await dispatch({type: 'DELETE_POST_IT', payload: item.id});
+      }
+    }
+
+    for (const item of selecao.itens) {
+      const novo: PlanejamentoPostIt = {
+        ...createEmptyPostIt({date: item.data}),
+        contentId: item.contentId,
+        texto: item.titulo,
+        serieId: item.serieId,
+        pilarId: item.pilarId,
+        objetivo: item.funcao,
+      };
+      await dispatch({type: 'ADD_POST_IT', payload: novo});
+    }
+
+    for (const lacuna of selecao.lacunas) {
+      const novo: PlanejamentoPostIt = {
+        ...createEmptyPostIt({date: lacuna.data}),
+        contentId: null,
+        texto: lacuna.serieNome ? `Reserva · ${lacuna.serieNome}` : 'Reserva editorial sugerida',
+        serieId: lacuna.serieId,
+        pilarId: lacuna.pilarId,
+        objetivo: lacuna.funcao,
+      };
+      await dispatch({type: 'ADD_POST_IT', payload: novo});
+    }
+
+    notifySaveFeedback({
+      status: 'success',
+      message: `${selecao.itens.length + selecao.lacunas.length} post-its aplicados ao planejamento`,
+    });
+  };
 
   const contents = state.contents;
   const episodioPorId = useMemo(() => rotulosDeEpisodio(contents), [contents]);
@@ -277,6 +346,7 @@ export function PlanejamentoPage() {
         selected={!isMobile && selectedIds.has(postIt.id)}
         dragIds={!isMobile && selectedIds.has(postIt.id) ? [...selectedIds] : undefined}
         onToggleSelect={isMobile ? undefined : () => toggleSelected(postIt.id)}
+        onToggleFixado={() => toggleFixadoPostIt(postIt)}
         onOpen={() => {
           setEditing(false);
           setOpenId(postIt.id);
@@ -502,6 +572,13 @@ export function PlanejamentoPage() {
               </AppButton>
               <AppButton
                 variant="secondary"
+                leftIcon={<Sparkles className="h-4 w-4" />}
+                onClick={() => setSugerirGradeOpen(true)}
+              >
+                Sugerir grade
+              </AppButton>
+              <AppButton
+                variant="secondary"
                 leftIcon={<ArrowDownToLine className="h-4 w-4" />}
                 onClick={() => {
                   setPullDate(null);
@@ -691,6 +768,8 @@ export function PlanejamentoPage() {
                 onRemoveFromDate={() => removePostItById(postIt.id)}
                 onDelete={() => removePostItById(postIt.id)}
                 onSalvarNoCalendario={!publicado && postIt.date ? () => abrirSalvarNoCalendario([postIt.id]) : undefined}
+                fixado={Boolean(postIt.fixado)}
+                onToggleFixado={!publicado ? () => toggleFixadoPostIt(postIt) : undefined}
                 onTirarDoCalendario={
                   !publicado && (content.publishDate || content.plataformas.some(plataforma => plataforma.publishDate))
                     ? () => tirarDoCalendario(content.id)
@@ -743,6 +822,7 @@ export function PlanejamentoPage() {
               onMove={() => abrirMover(postIt)}
               onDelete={() => removePostItById(postIt.id)}
               onSalvarNoCalendario={postIt.date ? () => abrirSalvarNoCalendario([postIt.id]) : undefined}
+              onToggleFixado={() => toggleFixadoPostIt(postIt)}
               selected={!isMobile && selectedIds.has(postIt.id)}
               onToggleSelect={isMobile ? undefined : () => toggleSelected(postIt.id)}
               selo={textoSeloSoNoPlano({semRoteiro: !postIt.contentId, vistaTemRoteiro})}
@@ -758,6 +838,28 @@ export function PlanejamentoPage() {
           return (
             <div className="stack-md">
               {orientacaoCalendario}
+              <div className="flex items-center justify-end">
+                <AppButton
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Sparkles className="h-4 w-4" />}
+                  onClick={() => setSugerirGradeOpen(true)}
+                >
+                  Sugerir grade
+                </AppButton>
+              </div>
+              <EstoqueECapacidadePanel
+                semana={semanaEmFoco}
+                contents={contents}
+                series={state.series}
+                pilares={state.pilares}
+                platforms={state.platforms}
+                postIts={postIts}
+                settings={state.editorial}
+                pausas={state.editorial.pausas ?? []}
+                disponibilidade={disponibilidadeSemana}
+                onDisponibilidadeChange={setDisponibilidadeSemana}
+              />
               <PlanejamentoMobileView
                 intervalo={intervaloEmFoco}
                 month={month}
@@ -817,6 +919,19 @@ export function PlanejamentoPage() {
             />
 
             {orientacaoCalendario}
+
+            <EstoqueECapacidadePanel
+              semana={semanaEmFoco}
+              contents={contents}
+              series={state.series}
+              pilares={state.pilares}
+              platforms={state.platforms}
+              postIts={postIts}
+              settings={state.editorial}
+              pausas={state.editorial.pausas ?? []}
+              disponibilidade={disponibilidadeSemana}
+              onDisponibilidadeChange={setDisponibilidadeSemana}
+            />
 
             {selectedIds.size > 0 ? (
               <Surface variant="outlined" padding="sm" className="flex flex-wrap items-center justify-between gap-3">
@@ -1410,6 +1525,20 @@ export function PlanejamentoPage() {
         candidatos={pullable}
         onClose={() => setPullOpen(false)}
         onPuxar={content => pullOnto(content, pullDate)}
+      />
+
+      <SugerirGradeDialog
+        open={sugerirGradeOpen}
+        onClose={() => setSugerirGradeOpen(false)}
+        semana={semanaEmFoco}
+        contents={contents}
+        series={state.series}
+        postIts={postIts}
+        settings={state.editorial}
+        pausas={state.editorial.pausas ?? []}
+        disponibilidade={disponibilidadeSemana}
+        onDisponibilidadeChange={setDisponibilidadeSemana}
+        onAplicarPostIts={aplicarSugestaoAosPostIts}
       />
     </PageLayout>
   );

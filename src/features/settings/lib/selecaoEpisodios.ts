@@ -1,4 +1,5 @@
 import type { Content, Serie, Temporada } from '../../../lib/databaseTypes.ts';
+import { aceitaNovasIdeias } from '../../editorial/lib/estadoEditorial.ts';
 import { filhosDaSerie } from '../../editorial/lib/serieArvore.ts';
 import { escopoTemporadas, temporadasDoEscopo } from '../../editorial/lib/temporadas.ts';
 import { moverConteudo } from './seriesGrupos.ts';
@@ -35,15 +36,18 @@ export function depoisDoEnvio(ok: boolean, selecionados: ReadonlySet<string>): {
 
 export const ROTULO_SEM_QUADRO = 'Sem quadro — diretamente na série';
 
-/** Destinos de "Definir quadro": a própria série (sem quadro) e os quadros ativos dela. */
+/** Destinos de "Definir quadro": a própria série (sem quadro) e os quadros que aceitam novas ideias (ativos ou pausados). */
 export function destinosDeQuadro(
   serieId: string,
-  series: readonly Pick<Serie, 'id' | 'parentId' | 'name' | 'ativa'>[],
+  series: readonly Pick<Serie, 'id' | 'parentId' | 'name' | 'ativa' | 'status' | 'estadoEditorial'>[],
 ): Array<{ id: string; label: string }> {
-  const ativos = filhosDaSerie(serieId, series)
-    .filter(filho => series.find(item => item.id === filho.id)?.ativa !== false)
+  const elegiveis = filhosDaSerie(serieId, series)
+    .filter(filho => {
+      const encontrado = series.find(item => item.id === filho.id);
+      return encontrado ? aceitaNovasIdeias(encontrado) : false;
+    })
     .map(filho => ({ id: filho.id, label: filho.name?.trim() || 'Sem nome' }));
-  return [{ id: serieId, label: ROTULO_SEM_QUADRO }, ...ativos];
+  return [{ id: serieId, label: ROTULO_SEM_QUADRO }, ...elegiveis];
 }
 
 export type PlanoDefinirQuadro = {

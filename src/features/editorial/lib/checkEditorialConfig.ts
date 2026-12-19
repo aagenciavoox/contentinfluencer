@@ -1,6 +1,5 @@
 import type { FuncaoEditorial, FuncaoPadraoSerie } from '../../../lib/databaseTypes.ts';
-import { percentuaisNaOrdem } from './distribuirEspacos.ts';
-import { distribuicaoFecha } from './gradeCounts.ts';
+import { FUNCOES } from './funcaoEditorial.ts';
 
 export type ConfigNota = {
   chave: string;
@@ -29,24 +28,32 @@ export type EditorialConfigInput = {
   series: readonly SerieConfig[];
   settings: {
     redeReferenciaId: string | null;
-    distribuicaoFuncoes: Partial<Record<FuncaoEditorial, number>> | null;
+    proporcaoFuncoes?: Partial<Record<FuncaoEditorial, number>> | null;
+    /** @deprecated Legado: usado só como fallback quando `proporcaoFuncoes` não é enviado. */
+    distribuicaoFuncoes?: Partial<Record<FuncaoEditorial, number>> | null;
   };
   plataformas?: ReadonlyArray<{ id: string; ativo?: boolean }>;
 };
 
+function somaDasFuncoes(mapa: Partial<Record<FuncaoEditorial, number>>): number {
+  return FUNCOES.reduce((total, funcao) => total + (Number(mapa[funcao]) || 0), 0);
+}
+
 /**
  * Incompatibilidades da configuração, sem olhar a semana.
- * Rede ausente continua avisando.
+ * Valida `proporcaoFuncoes` (todas as 6 funções, incluindo Reter) e rede de referência.
  */
 export function checkEditorialConfig(input: EditorialConfigInput): ConfigNota[] {
   const notas: ConfigNota[] = [];
-  const distribuicao = input.settings.distribuicaoFuncoes;
-  if (distribuicao && !distribuicaoFecha(distribuicao)) {
-    const soma = percentuaisNaOrdem(distribuicao).reduce((total, valor) => total + valor, 0);
-    notas.push({
-      chave: 'distribuicao',
-      mensagem: `A distribuição por função soma ${soma}. Ela fecha em 100.`,
-    });
+  const proporcao = input.settings.proporcaoFuncoes ?? input.settings.distribuicaoFuncoes ?? null;
+  if (proporcao) {
+    const soma = somaDasFuncoes(proporcao);
+    if (soma !== 100) {
+      notas.push({
+        chave: 'distribuicao',
+        mensagem: `A distribuição por função soma ${soma}%. Ela fecha em 100%.`,
+      });
+    }
   }
 
   const redeId = input.settings.redeReferenciaId?.trim() || null;

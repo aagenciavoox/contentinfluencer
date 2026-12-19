@@ -15,6 +15,15 @@ import { exclusaoDeMetaPropria } from '../../editorial/lib/metaPropria.ts';
 import { ehFamiliaNaArvore, tipoNaArvore, unidadesDaRegraDeOuro } from '../../editorial/lib/regraDeOuro.ts';
 import { acompanhamentoGeral, acompanhaNoGeral, coberturaNoGeral, idsComAncestrais, serieAcompanhada } from '../../editorial/lib/acompanhamento.ts';
 import {
+  ROTULO_ESTADO,
+  chaveDoRodizio,
+  estadoDaSerie,
+  estadoNaGrade,
+  membrosDoRodizio,
+  recortarPeloEstado,
+  serieNaGrade,
+} from '../../editorial/lib/estadoEditorial.ts';
+import {
   diasSeguidosDosItens,
   distanciasExcessivas,
   type DiasSeguidos,
@@ -234,7 +243,7 @@ export type PendenciaFrequencia = {
 export type NaoAvaliada = {
   serieId: string;
   nome: string;
-  motivo: 'sob-demanda' | 'inicio-futuro' | 'encerrado';
+  motivo: 'sob-demanda' | 'inicio-futuro' | 'encerrado' | 'estado';
   texto: string;
 };
 
@@ -283,7 +292,7 @@ export type TemporadaDaSaude = {
   frequenciaAPartirDe?: string | null;
   frequenciaAncora?: string | null;
   /** Rascunho não vira linha. Arquivada só nos períodos antes do dia do arquivo. */
-  status?: 'rascunho' | 'ativa' | 'arquivada';
+  status?: 'rascunho' | 'ativa' | 'pausada' | 'arquivada';
   /** Dia do arquivo: a linha da wave termina na véspera; sem data, arquivada não vira linha. */
   arquivadaEm?: string | null;
   /** Janela e regras do acompanhamento da wave. */
@@ -322,10 +331,26 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
 
   let acompanhadas = 0;
   for (const serie of series) {
-    // Rascunho organiza sem cobrar; arquivada já saiu.
-    if (serie.ativa === false || serie.status === 'rascunho') continue;
+    // O estado editorial decide a cobrança: encerrada já saiu; as outras fora da grade não viram pendência.
+    const estado = estadoDaSerie(serie);
+    if (estado === 'encerrada') continue;
     // Quadro é sob demanda; família é pasta visual: sem meta, sem linha e sem pendência.
     if (tipoNaArvore(serie.id, series) === 'quadro' || ehFamiliaNaArvore(serie.id, series)) continue;
+    if (!estadoNaGrade(estado)) {
+      if (acompanhaNoGeral(serie)) {
+        naoAvaliadas.push({ serieId: serie.id, nome: serie.name?.trim() || 'Série', motivo: 'estado', texto: `${ROTULO_ESTADO[estado]}: não cobrada` });
+      }
+      continue;
+    }
+    // Rodízio: as alternadas do mesmo grupo viram uma linha só, com a meta da primeira acompanhada.
+    const rodizio = estado === 'alternada'
+      ? membrosDoRodizio(serie, series).filter(item => tipoNaArvore(item.id, series) !== 'quadro')
+      : [serie];
+    const representante = rodizio.find(item => acompanhaNoGeral(item)) ?? null;
+    if (estado === 'alternada' && representante && representante.id !== serie.id) {
+      acompanhadas += 1;
+      continue;
+    }
     // Só entra quem foi marcado para acompanhar; as outras nem aparecem como pendência.
     if (!acompanhaNoGeral(serie)) {
       // Acompanhada só por conta ou formato: conta como acompanhada; a linha vem da continuidade por escopo.
@@ -334,15 +359,25 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
     }
     acompanhadas += 1;
     const tipo = tipoDe(serie);
-    const nome = serie.name?.trim() || (tipo === 'quadro' ? 'Quadro' : 'Série');
-    // Início e término do acompanhamento geral: antes do início não há cobrança nem pendência.
-    const geral = acompanhamentoGeral(serie);
+    const emRodizio = rodizio.length > 1;
+    const nome = emRodizio
+      ? `Rodízio: ${rodizio.map(item => item.name?.trim() || 'Série').join(' / ')}`
+      : serie.name?.trim() || (tipo === 'quadro' ? 'Quadro' : 'Série');
+    // Início e término do acompanhamento geral, recortados pelo período da série em temporada.
+    const geral = recortarPeloEstado(serie, acompanhamentoGeral(serie));
+    const emTemporada = estado === 'em-temporada';
     if (geral?.inicio && geral.inicio > periodo.fim) {
-      naoAvaliadas.push({ serieId: serie.id, nome, motivo: 'inicio-futuro', texto: `Acompanhamento começa em ${format(parseISO(geral.inicio), 'dd/MM/yyyy')}: ainda não avaliado` });
+      const texto = emTemporada
+        ? `Temporada começa em ${format(parseISO(geral.inicio), 'dd/MM/yyyy')}: ainda não avaliada`
+        : `Acompanhamento começa em ${format(parseISO(geral.inicio), 'dd/MM/yyyy')}: ainda não avaliado`;
+      naoAvaliadas.push({ serieId: serie.id, nome, motivo: 'inicio-futuro', texto });
       continue;
     }
     if (geral?.termino && geral.termino < periodo.inicio) {
-      naoAvaliadas.push({ serieId: serie.id, nome, motivo: 'encerrado', texto: `Acompanhamento terminou em ${format(parseISO(geral.termino), 'dd/MM/yyyy')}: não avaliado` });
+      const texto = emTemporada
+        ? `Temporada terminou em ${format(parseISO(geral.termino), 'dd/MM/yyyy')}: não avaliada`
+        : `Acompanhamento terminou em ${format(parseISO(geral.termino), 'dd/MM/yyyy')}: não avaliado`;
+      naoAvaliadas.push({ serieId: serie.id, nome, motivo: 'encerrado', texto });
       continue;
     }
     const tipoLinha = tipo === 'quadro' ? 'quadro' : 'serie';
@@ -367,12 +402,23 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
       continue;
     }
 
+    // Rodízio: uma série sintética recebe os episódios de todas as alternadas do grupo.
+    const chaveRodizio = emRodizio ? chaveDoRodizio(serie) : null;
+    const sinteticaDoRodizio: SerieDaSaude | null = chaveRodizio
+      ? { ...serie, id: chaveRodizio, name: nome, parentId: null, tipoAgrupamento: 'serie' }
+      : null;
+    const idsDoRodizio = new Set(rodizio.map(item => item.id));
+    const itensDaApuracao = sinteticaDoRodizio
+      ? itens.map(item => (item.serieId && [...idsComAncestrais(item.serieId, series)].some(id => idsDoRodizio.has(id))
+        ? { ...item, serieId: sinteticaDoRodizio.id }
+        : item))
+      : itens;
     const apuracao = apurarSerie({
-      serie,
-      series,
-      itens,
+      serie: sinteticaDoRodizio ?? serie,
+      series: sinteticaDoRodizio ? [...series, sinteticaDoRodizio] : series,
+      itens: itensDaApuracao,
       periodo,
-      excluir: exclusaoDeMetaPropria(serie, series, input.temporadas ?? []),
+      excluir: sinteticaDoRodizio ? undefined : exclusaoDeMetaPropria(serie, series, input.temporadas ?? []),
       limitePorSemana: input.limitePorSemana,
     });
     if (apuracao.inicioFuturo) {
@@ -387,7 +433,7 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
 
     // Mesma regra dos escopos: fora do acompanhamento não entra; parcial e pausada não viram falta.
     const pausas = input.pausas ?? [];
-    const serieIds = idsComAncestrais(serie.id, series);
+    const serieIds = new Set(rodizio.flatMap(item => [...idsComAncestrais(item.id, series)]));
     const intervalos = apuracao.janelas.flatMap(janela => {
       const cobertura = coberturaNoGeral(janela, geral, pausas, serieIds);
       if (cobertura === 'fora') return [];
@@ -450,7 +496,7 @@ export function continuidadeDasSeries<T extends ItemSaude>(input: {
     const fimDoArquivo = temporada.status === 'arquivada' ? vesperaDoArquivo(temporada.arquivadaEm) : null;
     if (temporada.status === 'arquivada' && (!fimDoArquivo || fimDoArquivo < periodo.inicio)) continue;
     const dona = porId.get(temporada.serieId);
-    if (!dona || dona.ativa === false || dona.status === 'rascunho') continue;
+    if (!dona || !serieNaGrade(dona)) continue;
     const nome = temporada.nome.trim() || 'Temporada';
     const sintetica: SerieDaSaude = {
       ...dona,

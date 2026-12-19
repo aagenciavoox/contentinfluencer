@@ -90,6 +90,9 @@ export type ScriptDraft = {
   tags: string[];
   temporadaId?: string | null;
   origemConteudoId?: string | null;
+  tipoDerivacao?: Content['tipoDerivacao'];
+  dependeDaOrigem?: Content['dependeDaOrigem'];
+  versaoVigente?: Content['versaoVigente'];
 };
 
 interface RoteiroSectionProps {
@@ -321,6 +324,10 @@ export function RoteiroSection({
       scrollTop={draftScrollTop}
       onScrollTopChange={setDraftScrollTop}
       documentId={contentId}
+      linkedObraIds={[
+        ...(draft.bibliotecaItemId ? [draft.bibliotecaItemId] : []),
+        ...(draft.livroIds ?? []),
+      ]}
     />
   );
 
@@ -652,6 +659,7 @@ export function RoteiroSection({
         </div>
         <div className="sticky top-4 min-w-0">
           <ContentOperationalPanel
+            contentId={contentId}
             draft={draft}
             series={series}
             pilares={pilares}
@@ -760,6 +768,7 @@ export function RoteiroSection({
   return (
     <div className="grid gap-4">
       <ContentOperationalPanel
+        contentId={contentId}
         draft={draft}
         series={series}
         pilares={pilares}

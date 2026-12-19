@@ -34,10 +34,11 @@ import {
   tipoDaSerie,
   type EpisodioMcp,
   type SerieNoMcp,
-  type Temporada,
+  type TemporadaMcp,
 } from '../serieEstrutura.ts';
 import {idsDaSubarvore} from '../../../src/features/editorial/lib/serieArvore.ts';
-import {frequenciaParaGravar, linhasDaOnda, ondaDasLinhas, ritmoProprioDaOnda, VALORES_UNIDADE, type UnidadeDaMeta} from '../../../src/features/editorial/lib/metaDaOnda.ts';
+import {ehUnidadeDaMeta, frequenciaParaGravar, linhasDaOnda, ondaDasLinhas, ritmoProprioDaOnda, VALORES_UNIDADE, type UnidadeDaMeta} from '../../../src/features/editorial/lib/metaDaOnda.ts';
+import {erroDaRegraDeOuro} from '../../../src/features/editorial/lib/regraDeOuro.ts';
 import {normalizarRedesPostIt} from '../../../src/features/planejamento/lib/redesPostIt.ts';
 import type {Session} from '../supabase.ts';
 import {limiteDaRegraDeOuroDoUsuario} from './editorial.ts';
@@ -65,7 +66,7 @@ function tabelaAusente(error: {message?: string; code?: string} | null, nome: st
 }
 
 /** Temporadas da conta. `ausente` quando o banco ainda não tem a tabela. */
-export async function carregarTemporadas(session: Session): Promise<{itens: Temporada[]; ausente: boolean}> {
+export async function carregarTemporadas(session: Session): Promise<{itens: TemporadaMcp[]; ausente: boolean}> {
   try {
     const {data} = await readCompat('temporadas', 'id, user_id, serie_id, nome, descricao, foco_redes, created_at', columns =>
       session.client.from('temporadas').select(columns).eq('user_id', session.userId));
@@ -73,19 +74,29 @@ export async function carregarTemporadas(session: Session): Promise<{itens: Temp
     // A wave (meta e acompanhamento) fica nas tabelas da série, como no app (database.ts comOndas).
     const [acompanhamentos, metas] = linhas.length === 0 ? [null, null] : await Promise.all([
       session.client.from('serie_acompanhamento').select('temporada_id, escopo, ativo, ritmo_proprio').eq('user_id', session.userId).eq('escopo', 'temporada'),
-      session.client.from('serie_meta').select('temporada_id, vezes, unidade, a_partir_de').eq('user_id', session.userId).not('temporada_id', 'is', null),
+      readCompat('serie_meta', 'temporada_id, vezes, minimo, maximo, unidade, a_partir_de', columns =>
+        session.client.from('serie_meta').select(columns).eq('user_id', session.userId).not('temporada_id', 'is', null))
+        .then(r => ({data: r.data, error: null}))
+        .catch(() => ({data: [] as Row[], error: {message: 'indisponivel'}})),
     ]);
     const acomp = !acompanhamentos || acompanhamentos.error ? [] : (acompanhamentos.data ?? []) as Row[];
     const meta = !metas || metas.error ? [] : (metas.data ?? []) as Row[];
     const itens = linhas.map(row => {
       const onda = ondaDasLinhas(String(row.id), acomp, meta);
+      const metaRow = meta.find(m => m.temporada_id != null && String(m.temporada_id) === String(row.id));
+      const minimo = typeof metaRow?.minimo === 'number' && metaRow.minimo > 0 ? metaRow.minimo : null;
+      const maximo = typeof metaRow?.maximo === 'number' && metaRow.maximo > 0 ? metaRow.maximo : null;
+      const unidade = onda.frequenciaUnidade ?? (ehUnidadeDaMeta(metaRow?.unidade) ? metaRow.unidade : null);
+      const aPartirDe = onda.frequenciaAPartirDe ?? (typeof metaRow?.a_partir_de === 'string' && metaRow.a_partir_de ? metaRow.a_partir_de.slice(0, 10) : null);
       return temporadaDaLinha({
         ...row,
         acompanhar: onda.acompanhar,
         ritmo_proprio: onda.ritmoProprio,
         frequencia_vezes: onda.frequenciaVezes,
-        frequencia_unidade: onda.frequenciaUnidade,
-        frequencia_a_partir_de: onda.frequenciaAPartirDe,
+        frequencia_minimo: minimo,
+        frequencia_maximo: maximo,
+        frequencia_unidade: unidade,
+        frequencia_a_partir_de: aPartirDe,
       });
     });
     return {itens, ausente: false};
@@ -153,7 +164,7 @@ async function chamarMoverEpisodios(session: Session, itens: EpisodioMcp[], orde
   throw new Error(`mover episódios: ${error.message}. Nada foi alterado (a operação é tudo ou nada).`);
 }
 
-function temporadaView(temporada: Temporada, episodios: number | null) {
+function temporadaView(temporada: TemporadaMcp, episodios: number | null) {
   return {
     id: temporada.id,
     nome: temporada.nome,
@@ -162,7 +173,9 @@ function temporadaView(temporada: Temporada, episodios: number | null) {
     serie_id: temporada.serieId,
     acompanhar: temporada.acompanhar === true,
     ritmo_proprio: ritmoProprioDaOnda(temporada),
+    frequencia_minimo: temporada.frequenciaMinimo ?? null,
     frequencia_vezes: temporada.frequenciaVezes ?? null,
+    frequencia_maximo: temporada.frequenciaMaximo ?? null,
     frequencia_unidade: temporada.frequenciaUnidade ?? null,
     frequencia_a_partir_de: temporada.frequenciaAPartirDe ?? null,
     ...(episodios === null ? {} : {episodios}),
@@ -188,32 +201,84 @@ const MIGRACAO_ONDA = '20261104200000_temporada_acompanhamento';
 const camposDaOnda = {
   acompanhar: z.boolean().optional().describe('Liga o acompanhamento isolado desta temporada na Saúde.'),
   ritmo_proprio: z.boolean().optional().describe('Com meta, a wave anda no próprio ritmo e os episódios dela saem da conta da série (padrão: ligado). false mantém os episódios contando também na série.'),
+  frequencia_minimo: z.number().int().min(1).max(60).nullable().optional().describe('Mínimo desejado de episódios no período (opcional, >= 1). null limpa.'),
   frequencia_vezes: z.number().int().min(1).max(60).nullable().optional().describe(
-    'Quantidade da meta. null tira a meta. Regra de Ouro: a wave segue o "Limite por série" escolhido no app (Editorial › Rotina de criação; padrão 1 por semana). Janelas maiores na mesma proporção: com limite N, até 2N a cada 14 dias, 4N por mês, 8N por bimestre, 13N por trimestre, 26N por semestre',
+    'Quantidade alvo da meta (anulável quando mínimo/máximo são usados). null tira a meta exata. Regra de Ouro: a wave segue o "Limite por série" escolhido no app (padrão 1 por semana).',
   ),
-  frequencia_unidade: z.enum(VALORES_UNIDADE).nullable().optional().describe('Período da meta. quinzena = ciclo de 14 dias e exige frequencia_a_partir_de. bimestre, trimestre e semestre são blocos fechados a partir de janeiro'),
+  frequencia_maximo: z.number().int().min(1).max(60).nullable().optional().describe('Máximo desejado de episódios no período (opcional, >= 1). null limpa.'),
+  frequencia_unidade: z.enum(VALORES_UNIDADE).nullable().optional().describe('Período da meta. quinzena = ciclo de 14 dias. bimestre, trimestre e semestre são blocos fechados a partir de janeiro'),
   frequencia_a_partir_de: z.string().nullable().optional().describe('Data de início da meta, yyyy-MM-dd'),
 };
 
 function metaDaOnda(args: {
   acompanhar?: boolean;
   ritmo_proprio?: boolean;
+  frequencia_minimo?: number | null;
   frequencia_vezes?: number | null;
+  frequencia_maximo?: number | null;
   frequencia_unidade?: UnidadeDaMeta | null;
   frequencia_a_partir_de?: string | null;
-}, atual: Temporada | undefined, limiteDaRegra: number): {acompanhar: boolean; ritmo_proprio: boolean; frequencia_vezes: number | null; frequencia_unidade: string | null; frequencia_a_partir_de: string | null} {
+}, atual: TemporadaMcp | undefined, limiteDaRegra: number): {
+  acompanhar: boolean;
+  ritmo_proprio: boolean;
+  frequencia_minimo: number | null;
+  frequencia_vezes: number | null;
+  frequencia_maximo: number | null;
+  frequencia_unidade: string | null;
+  frequencia_a_partir_de: string | null;
+} {
+  const minimo = args.frequencia_minimo === undefined ? atual?.frequenciaMinimo ?? null : args.frequencia_minimo;
   const vezes = args.frequencia_vezes === undefined ? atual?.frequenciaVezes ?? null : args.frequencia_vezes;
+  const maximo = args.frequencia_maximo === undefined ? atual?.frequenciaMaximo ?? null : args.frequencia_maximo;
   const unidade = args.frequencia_unidade === undefined ? atual?.frequenciaUnidade ?? null : args.frequencia_unidade;
   const inicio = args.frequencia_a_partir_de === undefined ? atual?.frequenciaAPartirDe ?? null : args.frequencia_a_partir_de;
-  // Regra de Ouro: o limite por série vem das configurações do app (editorial_conta.avisos).
-  const gravada = frequenciaParaGravar({vezes, unidade, aPartirDe: inicio, tipo: 'temporada', unidadesDaRegra: limiteDaRegra});
-  if ('erro' in gravada) throw new Error(gravada.erro);
+
+  if (minimo !== null && maximo !== null && minimo > maximo) {
+    throw new Error('frequencia_minimo não pode ser maior que frequencia_maximo.');
+  }
+  if (minimo !== null && vezes !== null && minimo > vezes) {
+    throw new Error('frequencia_minimo não pode ser maior que frequencia_vezes.');
+  }
+  if (maximo !== null && vezes !== null && vezes > maximo) {
+    throw new Error('frequencia_vezes não pode ser maior que frequencia_maximo.');
+  }
+
+  const temFaixaSemVezes = vezes === null && (minimo !== null || maximo !== null);
+  let gravadaVezes: number | null;
+  let gravadaUnidade: string | null;
+  let gravadaAPartirDe: string | null;
+
+  if (temFaixaSemVezes) {
+    const unidadeValida = ehUnidadeDaMeta(unidade) ? unidade : null;
+    if (!unidadeValida) throw new Error('Escolha o período da meta (frequencia_unidade).');
+    const refRegra = maximo ?? minimo ?? 1;
+    const erroRegra = erroDaRegraDeOuro(refRegra, unidadeValida, limiteDaRegra);
+    if (erroRegra) throw new Error(erroRegra);
+    gravadaVezes = null;
+    gravadaUnidade = unidadeValida;
+    gravadaAPartirDe = inicio && /^\d{4}-\d{2}-\d{2}$/.test(inicio) ? inicio : null;
+  } else {
+    // Regra de Ouro: o limite por série vem das configurações do app (editorial_conta.avisos).
+    const gravada = frequenciaParaGravar({vezes, unidade, aPartirDe: inicio, tipo: 'temporada', unidadesDaRegra: limiteDaRegra});
+    if ('erro' in gravada) throw new Error(gravada.erro);
+    if (gravada.vezes !== null && maximo !== null && gravada.unidade) {
+      const erroRegraMax = erroDaRegraDeOuro(maximo, gravada.unidade, limiteDaRegra);
+      if (erroRegraMax) throw new Error(erroRegraMax);
+    }
+    gravadaVezes = gravada.vezes;
+    gravadaUnidade = gravada.unidade;
+    gravadaAPartirDe = gravada.aPartirDe;
+  }
+
+  const semMeta = gravadaVezes === null && minimo === null && maximo === null;
   return {
     acompanhar: args.acompanhar === undefined ? atual?.acompanhar === true : args.acompanhar,
     ritmo_proprio: args.ritmo_proprio === undefined ? atual?.ritmoProprio !== false : args.ritmo_proprio,
-    frequencia_vezes: gravada.vezes,
-    frequencia_unidade: gravada.unidade,
-    frequencia_a_partir_de: gravada.aPartirDe,
+    frequencia_minimo: semMeta ? null : minimo,
+    frequencia_vezes: gravadaVezes,
+    frequencia_maximo: semMeta ? null : maximo,
+    frequencia_unidade: semMeta ? null : gravadaUnidade,
+    frequencia_a_partir_de: semMeta ? null : gravadaAPartirDe,
   };
 }
 
@@ -221,7 +286,7 @@ type OndaDoMcp = ReturnType<typeof metaDaOnda>;
 
 /** Grava a wave nas tabelas da série (espelho de gravarOnda em src/lib/database.ts). */
 async function gravarOnda(session: Session, temporadaId: string, serieId: string, onda: OndaDoMcp): Promise<void> {
-  const {acompanhamento, meta} = linhasDaOnda({
+  const {acompanhamento: acompBase, meta: metaBase} = linhasDaOnda({
     id: temporadaId,
     userId: session.userId,
     serieId,
@@ -231,6 +296,39 @@ async function gravarOnda(session: Session, temporadaId: string, serieId: string
     frequenciaUnidade: onda.frequencia_unidade,
     frequenciaAPartirDe: onda.frequencia_a_partir_de,
   });
+  const temAlvo = onda.frequencia_vezes != null || onda.frequencia_minimo != null || onda.frequencia_maximo != null;
+  const meta = metaBase
+    ? {
+      ...metaBase,
+      ...(onda.frequencia_minimo != null ? {minimo: onda.frequencia_minimo} : {}),
+      ...(onda.frequencia_maximo != null ? {maximo: onda.frequencia_maximo} : {}),
+    }
+    : (temAlvo && onda.frequencia_unidade
+      ? {
+        user_id: session.userId,
+        serie_id: serieId,
+        temporada_id: temporadaId,
+        platform_id: null,
+        formato: null,
+        vezes: onda.frequencia_vezes,
+        minimo: onda.frequencia_minimo,
+        maximo: onda.frequencia_maximo,
+        unidade: onda.frequencia_unidade,
+        a_partir_de: onda.frequencia_a_partir_de || null,
+      }
+      : null);
+  const acompanhamento = acompBase ?? (meta
+    ? {
+      user_id: session.userId,
+      serie_id: serieId,
+      escopo: 'temporada',
+      temporada_id: temporadaId,
+      platform_id: null,
+      formato: null,
+      ativo: onda.acompanhar === true,
+      ritmo_proprio: onda.ritmo_proprio !== false,
+    }
+    : null);
   const pediu = Boolean(acompanhamento || meta);
   const semColuna = (message = '') => /temporada_id|ritmo_proprio/.test(message) && /does not exist|schema cache|could not find/i.test(message);
   const migracao = () => new Error(`Para acompanhar a temporada à parte, aplique a migração ${MIGRACAO_ONDA}.`);
@@ -249,8 +347,7 @@ async function gravarOnda(session: Session, temporadaId: string, serieId: string
     if (error) throw semColuna(error.message) ? migracao() : new Error(`serie_acompanhamento: ${error.message}`);
   }
   if (meta) {
-    const {error} = await session.client.from('serie_meta').insert(meta);
-    if (error) throw semColuna(error.message) ? migracao() : new Error(`serie_meta: ${error.message}`);
+    await writeCompat('serie_meta', meta, row => session.client.from('serie_meta').insert(row));
   }
 }
 
@@ -328,7 +425,9 @@ export function registerTemporadas(server: McpServer) {
           focoRedes: gravados.includes('foco_redes') ? [] : focoRedes,
           acompanhar: onda.acompanhar,
           ritmoProprio: onda.ritmo_proprio,
+          frequenciaMinimo: onda.frequencia_minimo,
           frequenciaVezes: onda.frequencia_vezes,
+          frequenciaMaximo: onda.frequencia_maximo,
           frequenciaUnidade: onda.frequencia_unidade,
           frequenciaAPartirDe: onda.frequencia_a_partir_de,
           createdAt: nowIso(),
@@ -360,7 +459,7 @@ export function registerTemporadas(server: McpServer) {
       const escopoId = args.serie ? serieDasTemporadas(resolveSerie(lookups, args.serie)!, seriesNo(lookups)).id : null;
       const atual = resolverTemporada(args.temporada, escopoId, temporadas.itens);
       if (!atual) throw new Error(`Temporada não encontrada: ${args.temporada}`);
-      const mexeNaOnda = args.acompanhar !== undefined || args.ritmo_proprio !== undefined || args.frequencia_vezes !== undefined || args.frequencia_unidade !== undefined || args.frequencia_a_partir_de !== undefined;
+      const mexeNaOnda = args.acompanhar !== undefined || args.ritmo_proprio !== undefined || args.frequencia_minimo !== undefined || args.frequencia_vezes !== undefined || args.frequencia_maximo !== undefined || args.frequencia_unidade !== undefined || args.frequencia_a_partir_de !== undefined;
       if (args.nome === undefined && args.descricao === undefined && args.foco_redes === undefined && !mexeNaOnda) throw new Error('Nenhum campo para atualizar.');
       const nome = args.nome?.trim() ?? atual.nome;
       const repetida = acharTemporadaPorNome(atual.serieId, nome, temporadas.itens);
@@ -379,7 +478,9 @@ export function registerTemporadas(server: McpServer) {
         ...(onda ? {
           acompanhar: onda.acompanhar,
           ritmoProprio: onda.ritmo_proprio,
+          frequenciaMinimo: onda.frequencia_minimo,
           frequenciaVezes: onda.frequencia_vezes,
+          frequenciaMaximo: onda.frequencia_maximo,
           frequenciaUnidade: onda.frequencia_unidade,
           frequenciaAPartirDe: onda.frequencia_a_partir_de,
         } : {}),
@@ -409,7 +510,7 @@ export function registerTemporadas(server: McpServer) {
       const escopoId = args.serie ? serieDasTemporadas(resolveSerie(lookups, args.serie)!, seriesNo(lookups)).id : null;
       const alvo = resolverTemporada(args.temporada, escopoId, temporadas.itens);
       if (!alvo) throw new Error(`Temporada não encontrada: ${args.temporada}`);
-      let destino: Temporada | null = null;
+      let destino: TemporadaMcp | null = null;
       if (args.mover_para) {
         destino = resolverTemporada(args.mover_para, alvo.serieId, temporadas.itens);
         // destinosAoExcluirTemporada: outras temporadas do mesmo escopo, ou "Sem temporada".
@@ -485,7 +586,7 @@ export function registerTemporadas(server: McpServer) {
       }
 
       // A lista de temporadas também confere se a temporada atual continua valendo no quadro de destino.
-      const temporadas = mexeEstrutura ? await carregarTemporadas(session) : {itens: [] as Temporada[], ausente: false};
+      const temporadas = mexeEstrutura ? await carregarTemporadas(session) : {itens: [] as TemporadaMcp[], ausente: false};
       if (args.temporada !== undefined && !carregados.temporadaDisponivel) {
         throw new Error('O banco ainda não tem a coluna de temporada nos conteúdos (migration pendente).');
       }

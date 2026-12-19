@@ -48,6 +48,12 @@ function createMockApi(contentsById: Content[] = []) {
     saveSerieMetas: record('saveSerieMetas'),
     deleteSerie: record('deleteSerie'),
     saveTema: record('saveTema'),
+    updateTema: record('updateTema'),
+    deleteTema: record('deleteTema'),
+    mergeTemas: async (...args: unknown[]) => {
+      calls.push({ name: 'mergeTemas', args });
+      return 0;
+    },
     saveTemporada: record('saveTemporada'),
     deleteTemporada: record('deleteTemporada'),
     saveClube: record('saveClube'),

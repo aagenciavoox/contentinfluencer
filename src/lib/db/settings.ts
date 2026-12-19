@@ -417,18 +417,23 @@ export function acompanhamentoDaLinha(row: Row): AcompanhamentoSerie[] {
 }
 
 /** serie_meta → frequência da série numa conta ou formato. */
-export function metaDaSerieDaLinha(row: Row): MetaDaSerieNoEscopo[] {
+export function metaDaSerieDaLinha(row: Row): (MetaDaSerieNoEscopo & { minimo?: number | null; maximo?: number | null })[] {
   const vezes = inteiroOpcional(row.vezes);
+  const minimo = inteiroOpcional(row.minimo);
+  const maximo = inteiroOpcional(row.maximo);
+  const vezesEfetivo = vezes ?? minimo ?? maximo;
   const unidade = row.unidade === 'semana' || row.unidade === 'quinzena' || row.unidade === 'mes'
     || row.unidade === 'bimestre' || row.unidade === 'trimestre' || row.unidade === 'semestre'
     ? row.unidade : null;
   // A meta da wave (temporada_id) é lida com a temporada.
-  if (typeof row.serie_id !== 'string' || !vezes || !unidade || row.temporada_id != null) return [];
+  if (typeof row.serie_id !== 'string' || !vezesEfetivo || !unidade || row.temporada_id != null) return [];
   return [{
     serieId: row.serie_id,
     platformId: textoOuNull(row.platform_id),
     formato: textoOuNull(row.formato),
-    vezes,
+    vezes: vezesEfetivo,
+    ...('minimo' in row ? { minimo } : {}),
+    ...('maximo' in row ? { maximo } : {}),
     unidade,
     aPartirDe: diaDaLinha(row.a_partir_de),
     ancora: diaDaLinha(row.ancora),

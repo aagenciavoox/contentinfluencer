@@ -10,7 +10,7 @@ export type OndaDaExclusao = {
   ritmoProprio?: boolean | null;
   frequenciaVezes?: number | null;
   /** Wave em rascunho não conta na série. */
-  status?: 'rascunho' | 'ativa' | 'arquivada';
+  status?: 'rascunho' | 'ativa' | 'pausada' | 'arquivada';
   /** Dia do arquivo: do dia em diante, os episódios voltam para a série. */
   arquivadaEm?: string | null;
 };

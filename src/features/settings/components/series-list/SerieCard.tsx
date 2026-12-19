@@ -17,6 +17,7 @@ import { useAppContext } from '../../../../context/AppContext';
 import type { Platform } from '../../../../lib/databaseTypes';
 import { cn } from '../../../../lib/utils';
 import { REDE_ROTULO, redeBaseDoFiltro, redeDaConta } from '../../../contas/lib/contas';
+import { situacaoEfetiva } from '../../../editorial/lib/estadoEditorial';
 import { fraseDaFrequencia } from '../../../editorial/lib/metaDaOnda';
 import {
   TIPO_AGRUPAMENTO_LABEL,
@@ -28,6 +29,13 @@ import { useAbrirRitmoDaSerie } from '../SerieRitmoDrawer';
 
 export const ARRASTO_SERIE = 'application/x-criaki-serie';
 
+function formatarDataCurtaPausa(dia: string | null | undefined): string | null {
+  if (!dia) return null;
+  const partes = dia.slice(0, 10).split('-');
+  if (partes.length !== 3) return null;
+  return `${partes[2]}/${partes[1]}`;
+}
+
 /** Menu do agrupamento, igual no card, na linha e no cabeçalho da família. */
 export function itensDoMenuDaSerie(
   item: Pick<ItemLista, 'serie' | 'tipo'>,
@@ -36,17 +44,18 @@ export function itensDoMenuDaSerie(
     onEditRitmo?: (serieId: string) => void;
     onToggleAtiva: (serieId: string) => void;
     onMudarStatus?: (serieId: string, status: StatusSerie) => void;
+    onPausar?: (serieId: string) => void;
+    onRetomar?: (serieId: string) => void;
+    onArquivar?: (serieId: string) => void;
+    onRestaurar?: (serieId: string) => void;
     onCriarFilho?: (item: Pick<ItemLista, 'serie' | 'tipo'>) => void;
     onMoverParaFamilia?: (serieId: string) => void;
   },
 ): MoreMenuItem[] {
   const status = statusDaSerie(item.serie);
-  const rotuloAlternar = status === 'ativa' ? 'Arquivar' : status === 'rascunho' ? 'Ativar' : 'Reativar';
+  const situacao = situacaoEfetiva(item.serie);
   const editarRitmo = acoes.onEditRitmo && item.tipo === 'serie'
     ? [{ label: 'Editar ritmo', onClick: () => acoes.onEditRitmo?.(item.serie.id) }]
-    : [];
-  const voltarParaRascunho = acoes.onMudarStatus && status === 'ativa' && podeSerRascunho(item.serie)
-    ? [{ label: 'Voltar para rascunho', onClick: () => acoes.onMudarStatus?.(item.serie.id, 'rascunho') }]
     : [];
   const criarFilho = acoes.onCriarFilho && item.tipo !== 'quadro'
     ? [{
@@ -60,13 +69,43 @@ export function itensDoMenuDaSerie(
       onClick: () => acoes.onMoverParaFamilia?.(item.serie.id),
     }]
     : [];
+
+  const acoesSituacao: MoreMenuItem[] = [];
+  if (situacao === 'ativa') {
+    if (acoes.onPausar) {
+      acoesSituacao.push({ label: 'Pausar série', onClick: () => acoes.onPausar?.(item.serie.id) });
+    }
+    if (acoes.onArquivar) {
+      acoesSituacao.push({ label: 'Arquivar série', onClick: () => acoes.onArquivar?.(item.serie.id) });
+    } else {
+      acoesSituacao.push({ label: 'Arquivar', onClick: () => acoes.onToggleAtiva(item.serie.id) });
+    }
+    if (acoes.onMudarStatus && status === 'ativa' && podeSerRascunho(item.serie)) {
+      acoesSituacao.push({ label: 'Voltar para rascunho', onClick: () => acoes.onMudarStatus?.(item.serie.id, 'rascunho') });
+    }
+  } else if (situacao === 'pausada') {
+    if (acoes.onRetomar) {
+      acoesSituacao.push({ label: 'Retomar série', onClick: () => acoes.onRetomar?.(item.serie.id) });
+    } else {
+      acoesSituacao.push({ label: 'Retomar série', onClick: () => acoes.onToggleAtiva(item.serie.id) });
+    }
+    if (acoes.onArquivar) {
+      acoesSituacao.push({ label: 'Arquivar série', onClick: () => acoes.onArquivar?.(item.serie.id) });
+    }
+  } else {
+    if (acoes.onRestaurar) {
+      acoesSituacao.push({ label: 'Restaurar série', onClick: () => acoes.onRestaurar?.(item.serie.id) });
+    } else {
+      acoesSituacao.push({ label: 'Restaurar série', onClick: () => acoes.onToggleAtiva(item.serie.id) });
+    }
+  }
+
   return [
     ...editarRitmo,
     ...criarFilho,
     ...mover,
     { label: 'Configurar', onClick: () => acoes.onEdit(item.serie.id) },
-    { label: rotuloAlternar, onClick: () => acoes.onToggleAtiva(item.serie.id) },
-    ...voltarParaRascunho,
+    ...acoesSituacao,
   ];
 }
 
@@ -130,6 +169,10 @@ type SerieCardProps = {
   onEditRitmo?: (serieId: string) => void;
   onToggleAtiva?: (serieId: string) => void;
   onMudarStatus?: (serieId: string, status: StatusSerie) => void;
+  onPausar?: (serieId: string) => void;
+  onRetomar?: (serieId: string) => void;
+  onArquivar?: (serieId: string) => void;
+  onRestaurar?: (serieId: string) => void;
   onCriarFilho?: (item: Pick<ItemLista, 'serie' | 'tipo'>) => void;
   onMoverParaFamilia?: (serieId: string) => void;
   /** No celular o arrasto atrapalha a rolagem; lá a mudança fica no menu. */
@@ -171,6 +214,10 @@ function SerieCardDesktop({
   onEditRitmo,
   onToggleAtiva,
   onMudarStatus,
+  onPausar,
+  onRetomar,
+  onArquivar,
+  onRestaurar,
   onCriarFilho,
   onMoverParaFamilia,
   arrastavel = false,
@@ -182,6 +229,8 @@ function SerieCardDesktop({
   const { serie } = item;
   const nome = serie.name.trim() || 'Sem nome';
   const status = statusDaSerie(serie);
+  const situacao = situacaoEfetiva(serie);
+  const dataPausa = situacao === 'pausada' ? formatarDataCurtaPausa(serie.retomarEm) : null;
   const ritmo = resumoDeRitmo(item);
   const redes = useMemo(() => resumoDeRedes(serie, state.platforms), [serie, state.platforms]);
   const rotuloAcao = ROTULO_ACAO_DIRETA[item.tipo];
@@ -197,6 +246,10 @@ function SerieCardDesktop({
       onEditRitmo: onEditRitmoEfetivo,
       onToggleAtiva,
       onMudarStatus,
+      onPausar,
+      onRetomar,
+      onArquivar,
+      onRestaurar,
       onCriarFilho,
       onMoverParaFamilia,
     })
@@ -275,13 +328,17 @@ function SerieCardDesktop({
             </Text>
           </button>
 
-          {status !== 'ativa' ? (
-            <Badge variant={status === 'rascunho' ? 'warning' : 'neutral'} className="shrink-0">
-              {status === 'rascunho'
-                ? ROTULO_STATUS.rascunho
-                : item.tipo === 'quadro'
-                  ? 'Arquivado'
-                  : ROTULO_STATUS.arquivada}
+          {situacao === 'pausada' ? (
+            <Badge variant="warning" className="shrink-0 tabular-nums">
+              {dataPausa ? `Pausada até ${dataPausa}` : 'Pausada'}
+            </Badge>
+          ) : situacao === 'arquivada' ? (
+            <Badge variant="neutral" className="shrink-0">
+              {item.tipo === 'quadro' ? 'Arquivado' : ROTULO_STATUS.arquivada}
+            </Badge>
+          ) : status === 'rascunho' ? (
+            <Badge variant="warning" className="shrink-0">
+              {ROTULO_STATUS.rascunho}
             </Badge>
           ) : null}
 
@@ -347,6 +404,10 @@ function SerieCardMobile({
   onEditRitmo,
   onToggleAtiva,
   onMudarStatus,
+  onPausar,
+  onRetomar,
+  onArquivar,
+  onRestaurar,
   onCriarFilho,
   onMoverParaFamilia,
   arrastavel = false,
@@ -355,6 +416,8 @@ function SerieCardMobile({
   const onEditRitmoEfetivo = onEditRitmo ?? abrirRitmoContexto ?? undefined;
   const { serie } = item;
   const nome = serie.name.trim() || 'Sem nome';
+  const situacaoMobile = situacaoEfetiva(serie);
+  const dataPausaMobile = situacaoMobile === 'pausada' ? formatarDataCurtaPausa(serie.retomarEm) : null;
   // "Série · Ativa", "Quadro · Sob demanda": o tipo e o status numa etiqueta só.
   const etiqueta = etiquetaDoCard(item, TIPO_AGRUPAMENTO_LABEL);
   // Quadro não tem meta semanal: aparece quando a série precisa dele.
@@ -475,13 +538,19 @@ function SerieCardMobile({
             </Badge>
 
             <span className="flex items-center gap-1 shrink-0">
-              <span
-                className={cn(
-                  'h-2 w-2 rounded-full',
-                  serie.ativa ? 'bg-emerald-500' : statusDaSerie(serie) === 'rascunho' ? 'bg-amber-400' : 'bg-zinc-400',
-                )}
-                aria-hidden="true"
-              />
+              {situacaoMobile === 'pausada' ? (
+                <Badge variant="warning" className="tabular-nums">
+                  {dataPausaMobile ? `Pausada até ${dataPausaMobile}` : 'Pausada'}
+                </Badge>
+              ) : (
+                <span
+                  className={cn(
+                    'h-2 w-2 rounded-full',
+                    serie.ativa ? 'bg-emerald-500' : statusDaSerie(serie) === 'rascunho' ? 'bg-amber-400' : 'bg-zinc-400',
+                  )}
+                  aria-hidden="true"
+                />
+              )}
               {onEdit && onToggleAtiva ? (
                 <span
                   className="relative z-10"
@@ -496,6 +565,10 @@ function SerieCardMobile({
                       onEditRitmo: onEditRitmoEfetivo,
                       onToggleAtiva,
                       onMudarStatus,
+                      onPausar,
+                      onRetomar,
+                      onArquivar,
+                      onRestaurar,
                       onCriarFilho,
                       onMoverParaFamilia,
                     })}

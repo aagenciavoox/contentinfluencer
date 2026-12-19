@@ -17,6 +17,7 @@ import {IdeaQuickCapture} from '../../ideas/components/IdeaQuickCapture';
 import {contasAtivas} from '../../contas/lib/contas';
 import {getActivePilares} from '../../settings/lib/activePilares';
 import {seriesParaFiltro} from '../../settings/lib/serieAgrupamento';
+import {aceitaNovasIdeias} from '../../editorial/lib/estadoEditorial';
 
 export interface CreationIdeaInput {
   title: string;
@@ -57,9 +58,15 @@ export function CreationComposer({
     [state.platforms],
   );
   const pilaresAtivos = useMemo(() => getActivePilares(state.pilares), [state.pilares]);
-  const seriesDisponiveis = useMemo(() => seriesParaFiltro(state.series, seriesId), [state.series, seriesId]);
-  const obrasConsumindo = useMemo(
-    () => state.bibliotecaItems.filter(item => ['Consumindo', 'Lendo', 'Assistindo'].includes(item.status)),
+  const seriesDisponiveis = useMemo(
+    () => seriesParaFiltro(state.series, seriesId).filter(serie => serie.id === seriesId || aceitaNovasIdeias(serie)),
+    [state.series, seriesId],
+  );
+  const obrasDisponiveis = useMemo(
+    () =>
+      state.bibliotecaItems
+        .filter(item => !item.deletedAt)
+        .sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR')),
     [state.bibliotecaItems],
   );
 
@@ -221,7 +228,7 @@ export function CreationComposer({
                   </div>
                 ) : null}
 
-                {obrasConsumindo.length > 0 ? (
+                {obrasDisponiveis.length > 0 ? (
                   <div className="stack-xs">
                     <label htmlFor="mobile-idea-origem" className="t-label text-[var(--text-secondary)]">
                       Origem
@@ -234,7 +241,7 @@ export function CreationComposer({
                       onChange={value => setOriginId(value === 'nenhuma' ? '' : value)}
                       options={[
                         {value: 'nenhuma', label: 'Sem origem'},
-                        ...obrasConsumindo.map(item => ({value: item.id, label: item.titulo})),
+                        ...obrasDisponiveis.map(item => ({value: item.id, label: item.titulo})),
                       ]}
                     />
                   </div>

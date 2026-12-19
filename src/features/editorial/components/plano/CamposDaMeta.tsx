@@ -21,12 +21,16 @@ function Marca({ obrigatoria }: { obrigatoria: boolean }) {
   return <span className="text-[var(--brand-accent-text)]"> *</span>;
 }
 
-/** Quantidade, período e início da meta: Continuidade e chip de frequência. */
+/** Quantidade (ou faixa mínimo/meta/máximo), período e início da meta: Continuidade, séries e chip de frequência. */
 export function CamposDaMeta({
+  minimo,
   vezes,
+  maximo,
   unidade,
   inicio,
+  onMinimo,
   onVezes,
+  onMaximo,
   onUnidade,
   onInicio,
   idPrefix,
@@ -34,15 +38,19 @@ export function CamposDaMeta({
   mostrarLegenda = false,
   linkDaRegraDeOuro = false,
 }: {
+  minimo?: string;
   vezes: string;
+  maximo?: string;
   unidade: UnidadeDaMeta;
   inicio: string;
+  onMinimo?: (valor: string) => void;
   onVezes: (valor: string) => void;
+  onMaximo?: (valor: string) => void;
   onUnidade: (valor: UnidadeDaMeta) => void;
   onInicio: (valor: string) => void;
   /** Prefixo dos ids, para o salvar focar o primeiro campo com erro. */
   idPrefix?: string;
-  erros?: { quantidade?: string; periodo?: string; inicio?: string };
+  erros?: { minimo?: string; quantidade?: string; maximo?: string; periodo?: string; inicio?: string };
   /** Mostra "* Campo obrigatório" quando a data de início é exigida. */
   mostrarLegenda?: boolean;
   /** No “?” do erro da Regra de Ouro, mostra o link para a Rotina de criação. */
@@ -50,32 +58,66 @@ export function CamposDaMeta({
 }) {
   const gerado = useId();
   const base = idPrefix ?? gerado;
+  const minimoId = `${base}-minimo`;
   const quantidadeId = `${base}-quantidade`;
+  const maximoId = `${base}-maximo`;
   const periodoId = `${base}-periodo`;
   const inicioId = `${base}-inicio`;
   const dica = dicaDaUnidade(unidade);
+  const usaFaixa = Boolean(onMinimo || onMaximo);
+  const temAlgumValor = Boolean((minimo?.trim() ?? '') || vezes.trim() || (maximo?.trim() ?? ''));
   return (
     <div className="stack-xs">
       <div className="grid-form">
+        {onMinimo ? (
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1" htmlFor={minimoId}>
+              <Text variant="meta" as="span">
+                Mínimo
+                <span className="font-normal text-[var(--text-tertiary)]"> (opcional)</span>
+              </Text>
+              <input
+                id={minimoId}
+                type="text"
+                inputMode="numeric"
+                aria-label="Mínimo"
+                aria-invalid={erros?.minimo ? true : undefined}
+                aria-describedby={erros?.minimo ? `${minimoId}-erro` : undefined}
+                className={CAMPO}
+                style={erros?.minimo ? { borderColor: 'var(--danger)' } : undefined}
+                value={minimo ?? ''}
+                onChange={event => onMinimo(event.target.value.slice(0, 4))}
+              />
+            </label>
+            {erros?.minimo ? (
+              <span className="flex items-center gap-1">
+                <Text id={`${minimoId}-erro`} variant="meta" as="span" className="texto-erro">{erros.minimo}</Text>
+                {ehErroDaRegraDeOuro(erros.minimo) ? <AjudaDaRegraDeOuro comLink={linkDaRegraDeOuro} /> : null}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-1">
-        <label className="flex flex-col gap-1" htmlFor={quantidadeId}>
-          <Text variant="meta" as="span">
-            Quantidade
-            {vezes.trim() !== '' ? <Marca obrigatoria /> : null}
-          </Text>
-          <input
-            id={quantidadeId}
-            type="text"
-            inputMode="numeric"
-            aria-label="Quantidade"
-            aria-invalid={erros?.quantidade ? true : undefined}
-            aria-describedby={erros?.quantidade ? `${quantidadeId}-erro` : undefined}
-            className={CAMPO}
-            style={erros?.quantidade ? { borderColor: 'var(--danger)' } : undefined}
-            value={vezes}
-            onChange={event => onVezes(event.target.value.slice(0, 4))}
-          />
-        </label>
+          <label className="flex flex-col gap-1" htmlFor={quantidadeId}>
+            <Text variant="meta" as="span">
+              {usaFaixa ? 'Meta' : 'Quantidade'}
+              {!usaFaixa && vezes.trim() !== '' ? <Marca obrigatoria /> : null}
+              {usaFaixa ? <span className="font-normal text-[var(--text-tertiary)]"> (opcional)</span> : null}
+            </Text>
+            <input
+              id={quantidadeId}
+              type="text"
+              inputMode="numeric"
+              aria-label={usaFaixa ? 'Meta' : 'Quantidade'}
+              aria-invalid={erros?.quantidade ? true : undefined}
+              aria-describedby={erros?.quantidade ? `${quantidadeId}-erro` : undefined}
+              className={CAMPO}
+              style={erros?.quantidade ? { borderColor: 'var(--danger)' } : undefined}
+              value={vezes}
+              onChange={event => onVezes(event.target.value.slice(0, 4))}
+            />
+          </label>
           {erros?.quantidade ? (
             <span className="flex items-center gap-1">
               <Text id={`${quantidadeId}-erro`} variant="meta" as="span" className="texto-erro">{erros.quantidade}</Text>
@@ -83,11 +125,38 @@ export function CamposDaMeta({
             </span>
           ) : null}
         </div>
+
+        {onMaximo ? (
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1" htmlFor={maximoId}>
+              <Text variant="meta" as="span">
+                Máximo
+                <span className="font-normal text-[var(--text-tertiary)]"> (opcional)</span>
+              </Text>
+              <input
+                id={maximoId}
+                type="text"
+                inputMode="numeric"
+                aria-label="Máximo"
+                aria-invalid={erros?.maximo ? true : undefined}
+                aria-describedby={erros?.maximo ? `${maximoId}-erro` : undefined}
+                className={CAMPO}
+                style={erros?.maximo ? { borderColor: 'var(--danger)' } : undefined}
+                value={maximo ?? ''}
+                onChange={event => onMaximo(event.target.value.slice(0, 4))}
+              />
+            </label>
+            {erros?.maximo ? (
+              <Text id={`${maximoId}-erro`} variant="meta" as="span" className="texto-erro">{erros.maximo}</Text>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-1">
           <label htmlFor={periodoId}>
             <Text variant="meta" as="span">
               Período
-              {vezes.trim() !== '' ? <Marca obrigatoria /> : null}
+              {temAlgumValor ? <Marca obrigatoria /> : null}
             </Text>
           </label>
           <SelectField
@@ -122,7 +191,7 @@ export function CamposDaMeta({
           {erros?.inicio ? <Text id={`${inicioId}-erro`} variant="meta" as="span" className="texto-erro">{erros.inicio}</Text> : null}
         </label>
       </div>
-      {mostrarLegenda && vezes.trim() !== '' ? (
+      {mostrarLegenda && temAlgumValor ? (
         <Text variant="meta" as="p">
           <span className="text-[var(--brand-accent-text)]">*</span> Campo obrigatório
         </Text>

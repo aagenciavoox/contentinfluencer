@@ -7,6 +7,7 @@ import type {DecisaoPeriodo, EditorialSettings} from '../../editorial/lib/editor
 import {contarSerieAgrupada} from '../../editorial/lib/frequenciaAgrupada.ts';
 import {resolveFuncao} from '../../editorial/lib/funcoes.ts';
 import {pilarHerdadoDaSerie} from '../../editorial/lib/herancaSerie.ts';
+import {geraPendencia} from '../../editorial/lib/estadoEditorial.ts';
 import type {DestinoPlataforma} from '../../editorial/lib/destinations.ts';
 import type {PlanejamentoPostIt} from './postIt.ts';
 
@@ -354,7 +355,7 @@ export function saudeDoMes({
 /** Usa os mesmos espaços conciliados da ocupação, inclusive a árvore de séries. */
 export function frequenciasDoMes(counts: GradeCounts, series: readonly Serie[], limitePorSemana?: number) {
   const itens = counts.itens.map(item => ({serieId: item.serieId, espacoId: item.id, contentId: item.contentId}));
-  return series.filter(serie => serie.ativa !== false).map(serie => contarSerieAgrupada({
+  return series.filter(serie => geraPendencia(serie, counts.periodo)).map(serie => contarSerieAgrupada({
     serie, series, itens, inicio: counts.periodo.inicio, fim: counts.periodo.fim, limitePorSemana,
   })).filter(item => item.expectativa != null && item.expectativa > 0);
 }

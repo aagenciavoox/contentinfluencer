@@ -35,9 +35,15 @@ import {
   temporadasDoEscopo,
   tipoDaSerie,
   type SerieNoMcp,
-  type Temporada,
+  type TemporadaMcp,
 } from '../serieEstrutura.ts';
 import {carregarTemas} from '../temas.ts';
+import {
+  modoDaSerie,
+  situacaoDaSerie,
+  situacaoEfetiva,
+  type SerieComEstado,
+} from '../../../src/features/editorial/lib/estadoEditorial.ts';
 
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
@@ -96,12 +102,22 @@ function descreverFaixas(vigente: Row | null, metas: readonly Row[], lookups: Lo
 }
 
 
+function serieComEstadoDaLinha(row: Row): SerieComEstado {
+  return {
+    estadoEditorial: typeof row.estado_editorial === 'string' ? row.estado_editorial as SerieComEstado['estadoEditorial'] : null,
+    status: typeof row.status === 'string' ? row.status as SerieComEstado['status'] : null,
+    ativa: row.ativa !== false,
+    retomarEm: typeof row.retomar_em === 'string' && row.retomar_em ? row.retomar_em.slice(0, 10) : null,
+  };
+}
+
 /** Tipo, pai, quadros (árvore), temporadas, frequência detalhada, continuidade e legenda de uma série. */
-function estruturaDaSerieView(row: Row, series: SerieNoMcp[], temporadas: Temporada[], lookups: Lookups) {
+function estruturaDaSerieView(row: Row, series: SerieNoMcp[], temporadas: TemporadaMcp[], lookups: Lookups, hoje: string) {
   const id = String(row.id);
   const tipo = tipoDaSerie(id, series);
   const freq = frequenciaDaLinha(row);
   const escopo = escopoDe(id, series);
+  const estado = serieComEstadoDaLinha(row);
   const quadros = arvore<Row>(id, series, (filhoId, filhos) => ({
     id: filhoId,
     nome: lookups.serieName(filhoId),
@@ -113,23 +129,39 @@ function estruturaDaSerieView(row: Row, series: SerieNoMcp[], temporadas: Tempor
   })).quadros ?? [];
   return {
     tipo,
+    modo_participacao: modoDaSerie(estado),
+    situacao: situacaoDaSerie(estado),
+    situacao_efetiva: situacaoEfetiva(estado, hoje),
+    retomar_em: estado.retomarEm ?? null,
     pai: row.parent_id ? {id: row.parent_id, nome: lookups.serieName(row.parent_id)} : null,
     quadros,
     usa_temporadas: row.usa_temporadas === true,
     temporadas: escopo
-      ? temporadasDoEscopo(escopo.id, temporadas).map(item => ({
+      ? (temporadasDoEscopo(escopo.id, temporadas) as TemporadaMcp[]).map(item => ({
         id: item.id,
         nome: item.nome,
         descricao: item.descricao ?? null,
         foco_redes: item.focoRedes ?? [],
         acompanhar: item.acompanhar === true,
+        frequencia_minimo: item.frequenciaMinimo ?? null,
         frequencia_vezes: item.frequenciaVezes ?? null,
+        frequencia_maximo: item.frequenciaMaximo ?? null,
         frequencia_unidade: item.frequenciaUnidade ?? null,
         frequencia_a_partir_de: item.frequenciaAPartirDe ?? null,
         ...(escopo.id !== id ? {da_serie: escopo.name} : {}),
       }))
       : [],
-    frequencia_detalhada: {vezes: freq.vezes, unidade: freq.unidade, a_partir_de: freq.a_partir_de, resumo: freq.resumo},
+    frequencia_minimo: freq.minimo,
+    frequencia_vezes: freq.vezes,
+    frequencia_maximo: freq.maximo,
+    frequencia_detalhada: {
+      minimo: freq.minimo,
+      vezes: freq.vezes,
+      maximo: freq.maximo,
+      unidade: freq.unidade,
+      a_partir_de: freq.a_partir_de,
+      resumo: freq.resumo,
+    },
     acompanhar_continuidade: acompanhaNoGeralDaLinha(row),
     legenda_base: typeof row.legenda_base === 'string' && row.legenda_base.trim() ? row.legenda_base : null,
     youtube_titulo_base: typeof row.youtube_titulo_base === 'string' && row.youtube_titulo_base.trim()
@@ -155,7 +187,9 @@ export function registerEstrutura(server: McpServer) {
         'Leia antes de escrever roteiros para manter a voz e o formato do perfil.',
       inputSchema: {
         secoes: z.array(z.enum(['voz', 'pilares', 'series', 'temas', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes'])).optional().describe('Vazio = tudo'),
-        incluir_inativos: z.boolean().default(false).describe('Mostra também pilares e séries desligados'),
+        incluir_inativos: z.boolean().default(false).describe('Mostra também pilares desligados e séries arquivadas'),
+        incluir_pausadas: z.boolean().default(true).describe('Inclui séries pausadas (padrão: true)'),
+        incluir_arquivadas: z.boolean().optional().describe('Inclui séries arquivadas (padrão: segue incluir_inativos)'),
       },
       annotations: {readOnlyHint: true},
     },
@@ -187,10 +221,18 @@ export function registerEstrutura(server: McpServer) {
         }));
       }
       if (want.has('series')) {
+        const hoje = today();
+        const incluirPausadas = args.incluir_pausadas ?? true;
+        const incluirArquivadas = args.incluir_arquivadas ?? args.incluir_inativos;
         const arvoreSeries = lookups.series.map(serieDaLinha);
         const temporadas = await carregarTemporadas(session);
         if (temporadas.ausente) result.temporadas_ausentes_no_banco = true;
-        result.series = lookups.series.filter(s => args.incluir_inativos || s.ativa !== false).map(s => ({
+        result.series = lookups.series.filter(s => {
+          const sit = situacaoDaSerie(serieComEstadoDaLinha(s));
+          if (sit === 'pausada') return incluirPausadas || args.incluir_inativos;
+          if (sit === 'arquivada') return incluirArquivadas;
+          return true;
+        }).map(s => ({
           id: s.id,
           nome: s.name,
           ativa: s.ativa !== false,
@@ -211,7 +253,7 @@ export function registerEstrutura(server: McpServer) {
             hashtags: sp.hashtags,
             legenda: typeof sp.legenda === 'string' && sp.legenda.trim() ? sp.legenda : null,
           })),
-          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups),
+          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups, hoje),
         }));
       }
       if (want.has('temas')) {
@@ -252,25 +294,48 @@ export function registerEstrutura(server: McpServer) {
         const faixasColunas = 'limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal';
         const contaLida = await readCompat(
           'ajustes editoriais',
-          `rede_referencia_id, reserva_prontos, publico_linguagem, hashtags_fora_series, ${faixasColunas}`,
+          `rede_referencia_id, reserva_prontos, reserva_fora_series_semanal, publico_linguagem, hashtags_fora_series, perfil_editorial, concentracao, avisos, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, ${faixasColunas}`,
           columns => client.from('editorial_conta').select(columns).eq('user_id', userId).maybeSingle(),
         );
         const conta = (contaLida.data ?? null) as Row | null;
-        const vigencias = await lerComColunasOpcionais('vigências editoriais', `vigente_desde, ${faixasColunas}`, columns =>
-          client.from('editorial_vigencia').select(columns).eq('user_id', userId).order('vigente_desde'));
-        const metas = await lerComColunasOpcionais(
-          'metas das contas',
-          'platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato',
-          columns => client.from('editorial_conta_meta').select(columns).eq('user_id', userId).order('vigente_desde'),
-        );
-        const destinos = check('destinos padrão', await client.from('editorial_destino_padrao')
-          .select('platform_id')
-          .eq('user_id', userId)) ?? [];
+        const [vigencias, metas, pausas, excecoes, periodos, destinosResult] = await Promise.all([
+          lerComColunasOpcionais('vigências editoriais', `vigente_desde, proporcao_funcoes, ${faixasColunas}`, columns =>
+            client.from('editorial_vigencia').select(columns).eq('user_id', userId).order('vigente_desde')),
+          lerComColunasOpcionais(
+            'metas das contas',
+            'platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato',
+            columns => client.from('editorial_conta_meta').select(columns).eq('user_id', userId).order('vigente_desde'),
+          ),
+          lerComColunasOpcionais(
+            'pausas editoriais',
+            'id, inicio, fim, escopo, platform_id, serie_id, nota',
+            columns => client.from('editorial_pausa').select(columns).eq('user_id', userId).order('inicio'),
+          ),
+          lerComColunasOpcionais(
+            'exceções de concentração',
+            'id, tipo, alvo_id, platform_id, inicio, fim, nota',
+            columns => client.from('concentracao_excecao').select(columns).eq('user_id', userId).order('inicio'),
+          ),
+          lerComColunasOpcionais(
+            'períodos editoriais',
+            'id, inicio, fim, limite_semanal, nota',
+            columns => client.from('decisao_periodo').select(columns).eq('user_id', userId).order('inicio'),
+          ),
+          client.from('editorial_destino_padrao').select('platform_id').eq('user_id', userId),
+        ]);
+        const destinos = check('destinos padrão', destinosResult) ?? [];
         const hoje = today();
         const vigente = (vigencias.linhas ?? [])
           .filter(row => typeof row.vigente_desde === 'string' && row.vigente_desde <= hoje)
           .at(-1) ?? conta;
-        const omitidas = [...contaLida.omitidas, ...vigencias.omitidas, ...metas.omitidas];
+        const omitidas = [
+          ...contaLida.omitidas,
+          ...vigencias.omitidas,
+          ...metas.omitidas,
+          ...pausas.omitidas,
+          ...excecoes.omitidas,
+          ...periodos.omitidas,
+        ];
         result.ajustes = {
           rede_de_referencia: typeof conta?.rede_referencia_id === 'string' && conta.rede_referencia_id
             ? lookups.platformName(conta.rede_referencia_id)
@@ -278,12 +343,58 @@ export function registerEstrutura(server: McpServer) {
           destinos_padrao: destinos.map((row: Row) => lookups.platformName(row.platform_id)),
           distribuicao_funcoes: (await distribuicaoView(session)).distribuicao,
           estoque_desejado: typeof conta?.reserva_prontos === 'number' ? conta.reserva_prontos : null,
+          reserva_fora_series_semanal: typeof conta?.reserva_fora_series_semanal === 'number' ? conta.reserva_fora_series_semanal : null,
           publico_linguagem: typeof conta?.publico_linguagem === 'string' && conta.publico_linguagem.trim()
             ? conta.publico_linguagem.trim()
             : null,
           hashtags_fora_series: typeof conta?.hashtags_fora_series === 'string' && conta.hashtags_fora_series.trim()
             ? conta.hashtags_fora_series.trim()
             : null,
+          perfil_editorial: conta?.perfil_editorial ?? null,
+          gravacao: {
+            dias_gravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
+            limite_gravacoes_dia: typeof conta?.limite_gravacoes_dia === 'number' ? conta.limite_gravacoes_dia : null,
+            antecedencia_postagem_dias: typeof conta?.antecedencia_postagem_dias === 'number' ? conta.antecedencia_postagem_dias : null,
+          },
+          concentracao: {
+            regras: conta?.concentracao ?? null,
+            excecoes: (excecoes.linhas ?? []).map(row => ({
+              id: row.id,
+              tipo: row.tipo,
+              alvo_id: row.alvo_id ?? null,
+              plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
+              inicio: row.inicio,
+              fim: row.fim,
+              nota: row.nota ?? null,
+            })),
+          },
+          avisos: conta?.avisos ?? null,
+          pausas: (pausas.linhas ?? []).map(row => ({
+            id: row.id,
+            inicio: row.inicio,
+            fim: row.fim,
+            escopo: row.escopo,
+            plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
+            serie: row.serie_id ? lookups.serieName(String(row.serie_id)) : null,
+            nota: row.nota ?? null,
+          })),
+          vigencias: (vigencias.linhas ?? []).map(row => ({
+            vigente_desde: row.vigente_desde,
+            minimo_semanal: numeroDaFaixa(row, 'minimo_semanal'),
+            limite_semanal: numeroDaFaixa(row, 'limite_semanal'),
+            maximo_semanal: numeroDaFaixa(row, 'maximo_semanal'),
+            gravacao_minimo_semanal: numeroDaFaixa(row, 'gravacao_minimo_semanal'),
+            gravacao_meta_semanal: numeroDaFaixa(row, 'gravacao_meta_semanal'),
+            gravacao_maximo_semanal: numeroDaFaixa(row, 'gravacao_maximo_semanal'),
+            proporcao_funcoes: row.proporcao_funcoes ?? null,
+          })),
+          periodos: (periodos.linhas ?? []).map(row => ({
+            id: row.id,
+            inicio: row.inicio ?? null,
+            fim: row.fim ?? null,
+            limite_semanal: numeroDaFaixa(row, 'limite_semanal'),
+            nota: row.nota ?? null,
+          })),
           faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, hoje),
           ...(omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}),
         };

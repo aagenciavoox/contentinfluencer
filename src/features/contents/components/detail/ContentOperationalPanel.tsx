@@ -49,6 +49,15 @@ import {SelectField} from '../../../../components/ui/SelectField';
 import {SelectMenu, selectChangeEvent, selectOptionsFromChildren} from '../../../../components/ui/SelectMenu';
 import {TagSelect} from '../../../../components/ui/TagSelect';
 import {TemaField} from './TemaField';
+import {FORMATOS_VISUAIS_PADRAO} from '../../../editorial/lib/formatosVisuais';
+import {objetivoDoConteudo} from '../../../editorial/lib/herancaSerie';
+import {
+  HerancaOrigemBadge,
+  ProntoParaPublicarToggle,
+  resolverOrigemFuncaoBadge,
+  resolverOrigemPilarBadge,
+} from './EditorialStatusControls';
+import {RelacionadosSection} from './RelacionadosSection';
 
 const NOTES_MAX = 500;
 type AsideSectionId = 'properties' | 'schedule' | 'notes';
@@ -82,9 +91,24 @@ type OperationalDraft = Pick<
   | 'publishDate'
   | 'publishTime'
   | 'status'
-> & Partial<Pick<Content, 'postedAt' | 'energiaNecessaria' | 'origemConteudoId' | 'plataformas' | 'publishDateEnabled'>>;
+> & Partial<Pick<
+  Content,
+  | 'postedAt'
+  | 'recordedAt'
+  | 'edicaoConcluidaEm'
+  | 'edicaoDispensada'
+  | 'writingMode'
+  | 'energiaNecessaria'
+  | 'origemConteudoId'
+  | 'tipoDerivacao'
+  | 'dependeDaOrigem'
+  | 'versaoVigente'
+  | 'plataformas'
+  | 'publishDateEnabled'
+>>;
 
 interface ContentOperationalPanelProps {
+  contentId?: string;
   draft: OperationalDraft;
   series: Serie[];
   pilares: Pilar[];
@@ -574,6 +598,7 @@ export function FuncaoEditorialFields({
 }
 
 export function ContentOperationalPanel({
+  contentId,
   draft,
   series,
   pilares,
@@ -630,12 +655,20 @@ export function ContentOperationalPanel({
     .map(pilar => ({value: pilar.id, label: pilar.nome}));
   const visualFormats = useMemo(
     () => Array.from(new Set([
+      ...FORMATOS_VISUAIS_PADRAO,
       ...VISUAL_FORMATS,
       ...series.flatMap(serie => serie.formatoVisualPadrao ?? []).filter(Boolean),
       ...(draft.formatoVisual ? [draft.formatoVisual] : []),
     ])),
     [draft.formatoVisual, series],
   );
+  const linkedObraIds = useMemo(
+    () => Array.from(new Set([...(draft.bibliotecaItemId ? [draft.bibliotecaItemId] : []), ...(draft.livroIds ?? [])])),
+    [draft.bibliotecaItemId, draft.livroIds],
+  );
+  const funcaoEfetiva = objetivoDoConteudo(draft, series);
+  const pilarOrigemBadge = resolverOrigemPilarBadge(draft, pilarEfetivoId);
+  const funcaoOrigemBadge = resolverOrigemFuncaoBadge(draft, funcaoEfetiva);
   const postingWindow = getPostingWindowFromTime(draft.publishTime);
   const allowedStatuses = getAllowedStatuses(draft.status, isReviewStageEnabled(state.preferences));
   const publishWeekday = useMemo(() => {
@@ -658,6 +691,7 @@ export function ContentOperationalPanel({
   const temasField = (
     <TemaField
       temaIds={draft.temaIds}
+      linkedObraIds={linkedObraIds}
       onChange={temaIds => onChange({temaIds})}
     />
   );
@@ -1240,7 +1274,35 @@ export function ContentOperationalPanel({
   const fichaRestante = (
     <>
       {propertiesSection}
+      <ProntoParaPublicarToggle
+        draft={{
+          status: draft.status,
+          recordedAt: draft.recordedAt ?? null,
+          postedAt: draft.postedAt ?? null,
+          edicaoConcluidaEm: draft.edicaoConcluidaEm ?? null,
+          edicaoDispensada: draft.edicaoDispensada,
+          writingMode: draft.writingMode,
+          formatoVisual: draft.formatoVisual,
+          versaoVigente: draft.versaoVigente,
+        }}
+        onChange={onChange}
+      />
       {herancaSection}
+      {contentId ? (
+        <PropertySection label="Conteúdos relacionados">
+          <RelacionadosSection
+            contentId={contentId}
+            draft={{
+              title: draft.title,
+              origemConteudoId: draft.origemConteudoId ?? null,
+              tipoDerivacao: draft.tipoDerivacao ?? null,
+              dependeDaOrigem: draft.dependeDaOrigem ?? false,
+            }}
+            onChange={onChange}
+            compact
+          />
+        </PropertySection>
+      ) : null}
       {scheduleSection}
 
       {publishDateOnly && !hidePublishSchedule ? (
@@ -1490,6 +1552,7 @@ export function ContentOperationalPanel({
                 <Text variant="meta" as="span" className="text-[var(--text-secondary)]">Temas</Text>
                 <TemaField
                   temaIds={draft.temaIds ?? []}
+                  linkedObraIds={linkedObraIds}
                   onChange={temaIds => onChange({temaIds})}
                   selectProps={{
                     hideLabel: true,
@@ -1515,20 +1578,31 @@ export function ContentOperationalPanel({
           </InspectorGroup>
 
           <InspectorGroup title="Estratégia de conteúdo" defaultOpen={false}>
-            <InspectorRow label="Pilar" icon={<Palette />}>
-              <InspectorSelect
-                ariaLabel="Pilar"
-                value={pilarEfetivoId ?? ''}
-                onChange={val => onChange(marcarEscolhaManual(draft, 'pilar', val || null))}
-              >
-                <option value="">{rotuloSemPilar}</option>
-                {opcoesDePilar.map(pilar => (
-                  <option key={pilar.id} value={pilar.id}>
-                    {pilar.ativo ? pilar.nome : `${pilar.nome} (inativo)`}
-                  </option>
-                ))}
-              </InspectorSelect>
-            </InspectorRow>
+            <div className="stack-xs">
+              <InspectorRow label="Pilar" icon={<Palette />}>
+                <InspectorSelect
+                  ariaLabel="Pilar"
+                  value={pilarEfetivoId ?? ''}
+                  onChange={val => onChange(marcarEscolhaManual(draft, 'pilar', val || null))}
+                >
+                  <option value="">{rotuloSemPilar}</option>
+                  {opcoesDePilar.map(pilar => (
+                    <option key={pilar.id} value={pilar.id}>
+                      {pilar.ativo ? pilar.nome : `${pilar.nome} (inativo)`}
+                    </option>
+                  ))}
+                </InspectorSelect>
+              </InspectorRow>
+              {pilarOrigemBadge ? (
+                <div className="pl-[7.75rem]">
+                  <HerancaOrigemBadge
+                    origem={pilarOrigemBadge}
+                    canRestore={Boolean(draft.seriesId && !draft.classificacaoCongeladaEm)}
+                    onRestore={() => onChange({pilarId: null, pilarOrigem: 'herdada'})}
+                  />
+                </div>
+              ) : null}
+            </div>
 
             <InspectorRow label="Formato visual" icon={<ImageIcon />}>
               <InspectorSelect
@@ -1556,24 +1630,35 @@ export function ContentOperationalPanel({
               </InspectorSelect>
             </InspectorRow>
 
-            <InspectorRow label="Objetivo" icon={<Target />}>
-              <InspectorSelect
-                ariaLabel="Objetivo"
-                value={funcaoAtual.funcao ?? ''}
-                onChange={val => {
-                  const chosen = isFuncaoEditorial(val) ? val : null;
-                  onChange({
-                    funcao: chosen,
-                    funcaoOrigem: chosen ? 'escolhida' : null,
-                  });
-                }}
-              >
-                <option value="">Não definido</option>
-                {FUNCOES.map(f => (
-                  <option key={f} value={f}>{FUNCAO_LABELS[f]}</option>
-                ))}
-              </InspectorSelect>
-            </InspectorRow>
+            <div className="stack-xs">
+              <InspectorRow label="Objetivo" icon={<Target />}>
+                <InspectorSelect
+                  ariaLabel="Objetivo"
+                  value={funcaoAtual.funcao ?? ''}
+                  onChange={val => {
+                    const chosen = isFuncaoEditorial(val) ? val : null;
+                    onChange({
+                      funcao: chosen,
+                      funcaoOrigem: chosen ? 'escolhida' : null,
+                    });
+                  }}
+                >
+                  <option value="">Não definido</option>
+                  {FUNCOES.map(f => (
+                    <option key={f} value={f}>{FUNCAO_LABELS[f]}</option>
+                  ))}
+                </InspectorSelect>
+              </InspectorRow>
+              {funcaoOrigemBadge ? (
+                <div className="pl-[7.75rem]">
+                  <HerancaOrigemBadge
+                    origem={funcaoOrigemBadge}
+                    canRestore={Boolean(draft.seriesId && !draft.classificacaoCongeladaEm)}
+                    onRestore={() => onChange({funcao: null, funcaoOrigem: 'herdada'})}
+                  />
+                </div>
+              ) : null}
+            </div>
 
             <InspectorRow label="Metas" icon={<Check />}>
               <label className="inline-flex cursor-pointer items-center gap-2 t-secondary text-[var(--text-primary)]">
@@ -1638,6 +1723,20 @@ export function ContentOperationalPanel({
           </InspectorGroup>
 
           <InspectorGroup title="Agendamento e produção" defaultOpen={false}>
+            <ProntoParaPublicarToggle
+              draft={{
+                status: draft.status,
+                recordedAt: draft.recordedAt ?? null,
+                postedAt: draft.postedAt ?? null,
+                edicaoConcluidaEm: draft.edicaoConcluidaEm ?? null,
+                edicaoDispensada: draft.edicaoDispensada,
+                writingMode: draft.writingMode,
+                formatoVisual: draft.formatoVisual,
+                versaoVigente: draft.versaoVigente,
+              }}
+              onChange={onChange}
+            />
+
             <InspectorRow label="Status" icon={<Check />}>
               <SelectMenu
                 value={statusWithReviewStage(draft.status, isReviewStageEnabled(state.preferences))}
@@ -1712,6 +1811,22 @@ export function ContentOperationalPanel({
               </div>
             </div>
           </InspectorGroup>
+
+          {contentId ? (
+            <InspectorGroup title="Conteúdos relacionados" defaultOpen={false}>
+              <RelacionadosSection
+                contentId={contentId}
+                draft={{
+                  title: draft.title,
+                  origemConteudoId: draft.origemConteudoId ?? null,
+                  tipoDerivacao: draft.tipoDerivacao ?? null,
+                  dependeDaOrigem: draft.dependeDaOrigem ?? false,
+                }}
+                onChange={onChange}
+                compact
+              />
+            </InspectorGroup>
+          ) : null}
         </Surface>
       </>
     );

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -11,18 +12,23 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import {Placeholder} from '@tiptap/extensions';
 import {
+  BookOpen,
+  ChevronDown,
   NotebookText,
   Redo,
   Undo,
   X,
 } from 'lucide-react';
 import {AppButton} from '../../../../components/ui/AppButton';
+import {Badge} from '../../../../components/ui/Badge';
 import {Text} from '../../../../components/ui/Text';
+import {useAppContext} from '../../../../context/AppContext';
 import {EDITING_LANG} from '../../../../lib/portugueseEditing';
 import {cn} from '../../../../lib/utils';
 import {DOMParser as ProseMirrorDOMParser} from '@tiptap/pm/model';
 import {writingNotesToHtml} from '../../lib/writingDraftLayout';
 import {clipboardHasRichHtml, htmlFromClipboardPlain} from '../../../../components/editors/pasteMarkdown';
+import {conteudosRelacionadosAObra} from '../../../library/lib/sugestoesObra';
 import '../../../../styles/editor.css';
 
 interface WritingNotesPaneProps {
@@ -39,6 +45,8 @@ interface WritingNotesPaneProps {
   scrollTop?: number;
   onScrollTopChange?: (top: number) => void;
   documentId?: string;
+  /** IDs das obras vinculadas ao conteúdo (livroIds + bibliotecaItemId). */
+  linkedObraIds?: readonly string[];
 }
 
 export function WritingNotesPane({
@@ -53,7 +61,44 @@ export function WritingNotesPane({
   scrollTop,
   onScrollTopChange,
   documentId,
+  linkedObraIds,
 }: WritingNotesPaneProps) {
+  const {state} = useAppContext();
+  const [obraNotesOpen, setObraNotesOpen] = useState(false);
+
+  const obraIdsResolvidos = useMemo(() => {
+    if (linkedObraIds) {
+      return Array.from(new Set(linkedObraIds.filter(Boolean)));
+    }
+    if (!documentId) return [];
+    const content = state.contents.find(c => c.id === documentId);
+    if (!content) return [];
+    const ids = new Set<string>();
+    if (content.bibliotecaItemId) ids.add(content.bibliotecaItemId);
+    for (const id of content.livroIds ?? []) {
+      if (id) ids.add(id);
+    }
+    return Array.from(ids);
+  }, [linkedObraIds, documentId, state.contents]);
+
+  const obrasComAnotacoes = useMemo(() => {
+    if (obraIdsResolvidos.length === 0) return [];
+    return obraIdsResolvidos
+      .map(obraId => {
+        const obra = state.bibliotecaItems.find(item => item.id === obraId && !item.deletedAt);
+        if (!obra) return null;
+        const anotacoes = (obra.anotacoes ?? []).filter(a => !a.deletedAt);
+        const relacionados = conteudosRelacionadosAObra(obra.id, state.contents);
+        const outrosCount = relacionados.conteudos.filter(c => c.id !== documentId).length;
+        return {
+          obra,
+          anotacoes,
+          outrosCount,
+          totalCount: relacionados.total,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [obraIdsResolvidos, state.bibliotecaItems, state.contents, documentId]);
   const html = writingNotesToHtml(value);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -291,6 +336,90 @@ export function WritingNotesPane({
           className="script-sheet block h-full min-h-full max-w-none cursor-text [&_.tiptap]:min-h-full [&_.ProseMirror]:min-h-full"
         />
       </div>
+
+      {obrasComAnotacoes.length > 0 ? (
+        <div className="shrink-0 border-t border-[var(--border-color)] bg-[var(--bg-secondary)]">
+          <button
+            type="button"
+            aria-expanded={obraNotesOpen}
+            onClick={() => setObraNotesOpen(prev => !prev)}
+            className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent-orange)]" aria-hidden />
+              <Text variant="label" as="span" className="truncate text-[var(--text-primary)]">
+                Anotações da obra
+              </Text>
+              <Badge variant="neutral">
+                {obrasComAnotacoes.reduce((acc, item) => acc + item.anotacoes.length, 0)}
+              </Badge>
+            </span>
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 shrink-0 text-[var(--text-tertiary)] transition-transform',
+                obraNotesOpen && 'rotate-180',
+              )}
+              aria-hidden
+            />
+          </button>
+
+          {obraNotesOpen ? (
+            <div className="max-h-56 overflow-y-auto border-t border-[var(--border-subtle)] px-4 py-3 stack-sm custom-scrollbar">
+              {obrasComAnotacoes.map(({obra, anotacoes, outrosCount, totalCount}) => (
+                <div key={obra.id} className="stack-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <Text variant="bodyStrong" as="p" className="text-[var(--text-primary)]">
+                      {obra.titulo}
+                    </Text>
+                    {outrosCount > 0 ? (
+                      <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
+                        Você já tem {totalCount} {totalCount === 1 ? 'conteúdo' : 'conteúdos'} sobre esta obra
+                      </Text>
+                    ) : null}
+                  </div>
+                  {anotacoes.length === 0 ? (
+                    <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+                      Sem anotações registradas para esta obra.
+                    </Text>
+                  ) : (
+                    <div className="stack-xs">
+                      {anotacoes.map(anotacao => (
+                        <div
+                          key={anotacao.id}
+                          className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2.5 py-2 stack-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <Badge variant="neutral">{anotacao.tipo}</Badge>
+                              {anotacao.capituloRef ? (
+                                <Text variant="meta" as="span" className="text-[var(--text-tertiary)]">
+                                  {anotacao.capituloRef}
+                                </Text>
+                              ) : null}
+                            </div>
+                            {onInsertIntoScript ? (
+                              <button
+                                type="button"
+                                onClick={() => onInsertIntoScript(anotacao.texto)}
+                                className="t-meta text-[var(--brand-accent-text)] hover:underline focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                              >
+                                Inserir
+                              </button>
+                            ) : null}
+                          </div>
+                          <Text variant="meta" as="p" className="whitespace-pre-wrap text-[var(--text-primary)]">
+                            {anotacao.texto}
+                          </Text>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

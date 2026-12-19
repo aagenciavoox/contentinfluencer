@@ -171,10 +171,66 @@ function testParcialMantemEdicaoPronta() {
   assert.equal(completo.content.postedAt, '2026-10-04T15:00:00.000Z');
 }
 
+function testCongelaPilarHerdadoNaPrimeiraPublicacao() {
+  const serieBase = {
+    name: 'Série',
+    ativa: true,
+    pilarIds: [] as string[],
+    template: '',
+    plataformas: [],
+    legendaBase: null,
+    youtubeTituloBase: null,
+    youtubeDescricaoBase: null,
+    formatoVisualPadrao: [],
+    energiaPadrao: null,
+    semPilar: false,
+  };
+  const series = [
+    { ...serieBase, id: 'ser-1', pilarPrincipalId: 'pilar-lit', funcaoPadrao: 'aprofundar' as const },
+    { ...serieBase, id: 'qua-1', parentId: 'ser-1', tipoAgrupamento: 'quadro' as const, pilarPrincipalId: null, funcaoPadrao: null },
+  ];
+  const item = {
+    status: 'Edição',
+    seriesId: 'qua-1',
+    pilarId: null as string | null,
+    pilarOrigem: 'herdada' as const,
+    funcao: null,
+    funcaoOrigem: 'herdada' as const,
+    classificacaoCongeladaEm: null as string | null,
+    postedAt: null as string | null,
+    link: null as string | null,
+  };
+  const marked = markPublished(
+    item,
+    [publicacao({ id: 'p1' })],
+    [{ id: 'p1', realizadaEm: '2026-12-01T12:00:00.000Z' }],
+    { series, now: '2026-12-01T12:00:00.000Z' },
+  );
+  assert.equal(marked.content.pilarId, 'pilar-lit');
+  assert.equal(marked.content.pilarOrigem, 'herdada');
+  assert.equal(marked.content.funcao, 'aprofundar');
+  assert.equal(marked.content.classificacaoCongeladaEm, '2026-12-01T12:00:00.000Z');
+
+  // Mudar o pilar da série depois não reclassifica o conteúdo já congelado.
+  const seriesDepois = [
+    { ...serieBase, id: 'ser-1', pilarPrincipalId: 'pilar-outro', funcaoPadrao: 'acao' as const },
+    { ...serieBase, id: 'qua-1', parentId: 'ser-1', tipoAgrupamento: 'quadro' as const, pilarPrincipalId: null, funcaoPadrao: null },
+  ];
+  const segunda = markPublished(
+    marked.content,
+    [...marked.publicacoes, publicacao({ id: 'p2' })],
+    [{ id: 'p2', realizadaEm: '2026-12-02T12:00:00.000Z' }],
+    { series: seriesDepois, now: '2026-12-02T12:00:00.000Z' },
+  );
+  assert.equal(segunda.content.pilarId, 'pilar-lit');
+  assert.equal(segunda.content.funcao, 'aprofundar');
+}
+
 testCongelaUmaVez();
 testNaoSobrescreveEscolhida();
 testDataMinima();
 testCongelaRedeReferencia();
 testParcialMantemEdicaoPronta();
+testCongelaPilarHerdadoNaPrimeiraPublicacao();
 
 console.log('markPublished tests passed');

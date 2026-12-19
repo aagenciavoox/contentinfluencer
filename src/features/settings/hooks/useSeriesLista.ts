@@ -91,7 +91,15 @@ export function useSeriesLista(onAbrirModalCriacao?: (target: SerieCreateModalTa
     setFiltros(atual => ({ ...FILTROS_LISTA_PADRAO, vista: atual.vista }));
   }, [setFiltros]);
 
-  const { alternarAtiva, mudarStatus, modalAtivacao } = useStatusDaSerie();
+  const {
+    alternarAtiva,
+    mudarStatus,
+    pausarSerie,
+    retomarSerie,
+    arquivarSerie,
+    restaurarSerie,
+    modalAtivacao,
+  } = useStatusDaSerie();
 
   const acoes = useMemo(() => ({
     onOpen: (serieId: string) => {
@@ -108,6 +116,10 @@ export function useSeriesLista(onAbrirModalCriacao?: (target: SerieCreateModalTa
     onEdit: (serieId: string) => navigate(`/series/${serieId}/editar`),
     onToggleAtiva: alternarAtiva,
     onMudarStatus: mudarStatus,
+    onPausar: pausarSerie,
+    onRetomar: retomarSerie,
+    onArquivar: arquivarSerie,
+    onRestaurar: restaurarSerie,
     onCriarFilho: (item: Pick<ItemLista, 'serie' | 'tipo'>) => {
       if (item.tipo === 'serie' && onAbrirModalCriacao) {
         onAbrirModalCriacao({ tipo: 'quadro', seriePaiId: item.serie.id });
@@ -116,7 +128,7 @@ export function useSeriesLista(onAbrirModalCriacao?: (target: SerieCreateModalTa
       const rota = rotaParaCriarFilho(item.serie.id, item.tipo);
       if (rota) navigate(rota);
     },
-  }), [alternarAtiva, mudarStatus, navigate, onAbrirModalCriacao, state.series]);
+  }), [alternarAtiva, arquivarSerie, mudarStatus, navigate, onAbrirModalCriacao, pausarSerie, restaurarSerie, retomarSerie, state.series]);
 
   // Todos = só as séries, agrupadas por família; os quadros aparecem na visão Quadros.
   const opcoesTipo = [

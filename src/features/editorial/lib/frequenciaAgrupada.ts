@@ -1,12 +1,34 @@
 import type { Serie } from '../../../lib/databaseTypes.ts';
 import { expectativaNoIntervalo, lerFrequencia, type FrequenciaSerie } from './frequenciaSerie.ts';
-import { ehFamiliaNaArvore, ehQuadroNaArvore, unidadesDaRegraDeOuro, vezesNaRegraDeOuro, type NoDaRegra } from './regraDeOuro.ts';
+import {
+  capacidadeMinimaComprometida,
+  diagnosticarConflitosFrequencia,
+  ehFamiliaNaArvore,
+  ehQuadroNaArvore,
+  faixaColetivaDaFamilia,
+  familiaTemFrequenciaColetiva,
+  unidadesDaRegraDeOuro,
+  vezesNaRegraDeOuro,
+  type NoDaRegra,
+} from './regraDeOuro.ts';
+import { apurarFamiliaColetiva } from './apuracaoSerie.ts';
 import { filhosDaSerie, idsDaSubarvore, type SerieNo } from './serieArvore.ts';
+
+export {
+  apurarFamiliaColetiva,
+  capacidadeMinimaComprometida,
+  diagnosticarConflitosFrequencia,
+  faixaColetivaDaFamilia,
+  familiaTemFrequenciaColetiva,
+};
 
 export type SerieFrequencia = Pick<
   Serie,
   'id' | 'name' | 'parentId' | 'frequenciaRecomendada' | 'frequenciaVezes' | 'frequenciaUnidade' | 'frequenciaAPartirDe'
-> & Partial<Pick<Serie, 'frequenciaAncora'>> & SerieNo;
+> & Partial<Pick<Serie, 'frequenciaAncora'>> & SerieNo & {
+  frequenciaMinimo?: number | null;
+  frequenciaMaximo?: number | null;
+};
 
 export type ItemContagemSerie = {
   serieId: string | null;

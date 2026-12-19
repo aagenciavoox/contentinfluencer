@@ -21,7 +21,9 @@ import {
 } from '../lib/abasEditorial';
 import { pilarHerdadoDaSerie } from '../lib/herancaSerie';
 import { pilarPrincipalDaSerie } from '../lib/pilarDaSerie';
+import { ehFamiliaNaArvore, familiaTemFrequenciaColetiva } from '../lib/regraDeOuro';
 import { ContaEditorialPanel } from './ContaEditorialPanel';
+import { FamiliaColetivaCard } from './FamiliaColetivaCard';
 import { AvisosEditorialPanel } from './plano/AvisosEditorialPanel';
 import { DistribuicaoObjetivosCard } from './plano/DistribuicaoObjetivosCard';
 import { DnaDaVozCard } from './plano/DnaDaVozCard';
@@ -29,6 +31,7 @@ import { HashtagsGeraisCard } from './plano/HashtagsGeraisCard';
 import { PilarEditDrawer } from './plano/PilarEditDrawer';
 import { RegraDeOuroCard } from './plano/RegraDeOuroCard';
 import { RitmoECapacidadeCard } from './plano/RitmoECapacidadeCard';
+import { TemasCatalogoCard } from './plano/TemasCatalogoCard';
 import { VariedadeConcentracaoCard } from './plano/VariedadeConcentracaoCard';
 
 function nomeChave(nome: string): string {
@@ -113,6 +116,10 @@ export function DirecaoEditorialPanel({
   }, [conta, pilarControlado]);
 
   const pilares = useMemo(() => sortPilares(state.pilares), [state.pilares]);
+  const familiasColetivas = useMemo(
+    () => state.series.filter(s => ehFamiliaNaArvore(s.id, state.series) && familiaTemFrequenciaColetiva(s)),
+    [state.series],
+  );
   const nomesRepetidos = useMemo(() => {
     const result = new Map<string, number>();
     pilares.forEach(pilar => {
@@ -234,6 +241,8 @@ export function DirecaoEditorialPanel({
                 )}
               </Surface>
             </div>
+
+            <TemasCatalogoCard />
           </section>
 
           {/* 2. Planejamento */}
@@ -246,6 +255,16 @@ export function DirecaoEditorialPanel({
 
             <DistribuicaoObjetivosCard />
             <RitmoECapacidadeCard />
+            {familiasColetivas.length > 0 ? (
+              <div className="stack-sm">
+                <Text variant="itemTitle" as="h3">Frequência coletiva das famílias</Text>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  {familiasColetivas.map(fam => (
+                    <FamiliaColetivaCard key={fam.id} familia={fam} compact />
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </section>
 
           {/* 3. Regras e avisos */}

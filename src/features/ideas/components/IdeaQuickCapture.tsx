@@ -6,6 +6,7 @@ import { SelectMenu } from '../../../components/ui/SelectMenu';
 import { Text } from '../../../components/ui/Text';
 import { getActivePilares } from '../../settings/lib/activePilares';
 import { seriesParaFiltro } from '../../settings/lib/serieAgrupamento';
+import { aceitaNovasIdeias } from '../../editorial/lib/estadoEditorial';
 import { cn, getEntityTagStyle } from '../../../lib/utils';
 
 interface IdeaQuickCaptureProps {
@@ -58,9 +59,9 @@ export function IdeaQuickCapture({
   const [expanded, setExpanded] = useState(variant === 'default');
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const consumindo = state.bibliotecaItems.filter((item) =>
-    ['Consumindo', 'Lendo', 'Assistindo'].includes(item.status),
-  );
+  const obrasDisponiveis = state.bibliotecaItems
+    .filter((item) => !item.deletedAt)
+    .sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
 
   const canSave = title.trim().length > 0 || notes.trim().length > 0 || allowEmptyText;
   const isCompact = variant === 'compact';
@@ -109,8 +110,10 @@ export function IdeaQuickCapture({
       field === 'pilar'
         ? getActivePilares(state.pilares).map((pilar) => ({ value: pilar.id, label: pilar.nome }))
         : field === 'serie'
-          ? seriesParaFiltro(state.series, selectedSeries).map((serie) => ({ value: serie.id, label: serie.name }))
-          : consumindo.map((item) => ({ value: item.id, label: item.titulo.slice(0, 40) }));
+          ? seriesParaFiltro(state.series, selectedSeries)
+              .filter((serie) => serie.id === selectedSeries || aceitaNovasIdeias(serie))
+              .map((serie) => ({ value: serie.id, label: serie.name }))
+          : obrasDisponiveis.map((item) => ({ value: item.id, label: item.titulo.slice(0, 40) }));
 
     return (
       <div className="relative">
@@ -249,7 +252,7 @@ export function IdeaQuickCapture({
               selectedSerie?.name ?? null,
               getEntityTagStyle(selectedSerie?.cor),
             )}
-            {consumindo.length > 0
+            {obrasDisponiveis.length > 0
               ? renderMetaChip(
                   'origem',
                   'Origem',
@@ -341,7 +344,7 @@ export function IdeaQuickCapture({
               selectedSerie?.name ?? null,
               getEntityTagStyle(selectedSerie?.cor),
             )}
-            {consumindo.length > 0
+            {obrasDisponiveis.length > 0
               ? renderMetaChip(
                   'origem',
                   'Origem',
@@ -429,7 +432,7 @@ export function IdeaQuickCapture({
             selectedSerie?.name ?? null,
             getEntityTagStyle(selectedSerie?.cor),
           )}
-          {consumindo.length > 0
+          {obrasDisponiveis.length > 0
             ? renderMetaChip(
                 'origem',
                 'Origem',

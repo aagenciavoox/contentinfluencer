@@ -37,18 +37,29 @@ function testDistribuicaoForaDe100() {
   assert.equal(notas.some(nota => nota.chave === 'distribuicao' && nota.mensagem.includes('110')), true);
 }
 
-function testReterLegadoNaoGeraAvisoDeCapacidade() {
-  const notas = checkEditorialConfig({
+function testReterParticipaDaSomaEm100() {
+  // Proporção vigente inclui todas as 6 funções (Reter inclusive) fechando em 100%.
+  const comReterFora = checkEditorialConfig({
     pilares: [PILAR],
     series: [],
     settings: {
       redeReferenciaId: 'ig',
-      distribuicaoFuncoes: { ...FECHADA, reter: 10 },
+      proporcaoFuncoes: { ...FECHADA, reter: 10 },
     },
     plataformas: [{ id: 'ig', ativo: true }],
   });
-  assert.equal(notas.some(nota => nota.chave === 'distribuicao'), false);
-  assert.equal(notas.some(nota => nota.chave === 'distribuicao-reter'), false);
+  assert.equal(comReterFora.some(nota => nota.chave === 'distribuicao' && nota.mensagem.includes('110')), true);
+
+  const comReterFechado = checkEditorialConfig({
+    pilares: [PILAR],
+    series: [],
+    settings: {
+      redeReferenciaId: 'ig',
+      proporcaoFuncoes: { ...FECHADA, atrair: 25, reter: 10 },
+    },
+    plataformas: [{ id: 'ig', ativo: true }],
+  });
+  assert.equal(comReterFechado.some(nota => nota.chave === 'distribuicao'), false);
 }
 
 function testDistribuicaoVaziaNaoApontaSoma() {
@@ -155,7 +166,7 @@ function testSerieContaNoPilarPrincipal() {
 }
 
 testDistribuicaoForaDe100();
-testReterLegadoNaoGeraAvisoDeCapacidade();
+testReterParticipaDaSomaEm100();
 testDistribuicaoVaziaNaoApontaSoma();
 testSeriesAcimaDoPilarNaoViraErroDeCapacidade();
 testSeriesCabemNoPilar();

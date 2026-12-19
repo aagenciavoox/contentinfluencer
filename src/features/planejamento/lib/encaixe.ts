@@ -4,6 +4,7 @@ import { FUNCAO_CURTA } from '../../editorial/lib/funcoes.ts';
 import type { GradeSerie } from '../../editorial/lib/gradeEntries.ts';
 import { objetivoDoConteudo, pilarDoConteudo } from '../../editorial/lib/herancaSerie.ts';
 import { compararPeloModoSequencia } from '../../settings/lib/modoSequencia.ts';
+import { estadoDaSerie, serieNaGrade, serieOperacional } from '../../editorial/lib/estadoEditorial.ts';
 import type { ProgressoDaOnda } from './episodioNaTemporada.ts';
 import type { LinhaContinuidade, LinhaObjetivoSaude } from './saudeIndicadores.ts';
 import { canPullContent, type PlanejamentoPostIt } from './postIt.ts';
@@ -25,9 +26,9 @@ export type CandidatoEncaixe = {
 };
 
 /** Série com o que o encaixe lê do plano. `slotPadrao` não entra aqui: o Planejamento não sugere dia nem horário. */
-export type SerieDoEncaixe = GradeSerie & Partial<Pick<Serie, 'modoSequencia' | 'status' | 'ativa'>>;
+export type SerieDoEncaixe = GradeSerie & Partial<Pick<Serie, 'modoSequencia' | 'status' | 'ativa' | 'estadoEditorial' | 'estadoInicio' | 'estadoFim'>>;
 
-export type TemporadaDoEncaixe = { id: string; status?: 'rascunho' | 'ativa' | 'arquivada' };
+export type TemporadaDoEncaixe = { id: string; status?: 'rascunho' | 'ativa' | 'pausada' | 'arquivada' };
 
 /** A mesma continuidade da régua/Saúde do período visível. */
 export type RitmoDoEncaixe = {
@@ -61,8 +62,9 @@ function motivosDoConteudo(
   return motivos;
 }
 
+/** Experimental está em teste: não agrupa pela sequência. */
 function emRascunho(serie: SerieDoEncaixe | undefined): boolean {
-  return serie?.status === 'rascunho';
+  return Boolean(serie) && estadoDaSerie(serie) === 'experimental';
 }
 
 /** A série e as de cima, até a raiz. */
@@ -92,7 +94,8 @@ function serieDaSequencia(content: Content, porId: ReadonlyMap<string, SerieDoEn
  */
 function atrasNoRitmo(content: Content, ritmo: RitmoDoEncaixe | undefined, porId: ReadonlyMap<string, SerieDoEncaixe>): boolean {
   if (!ritmo || !content.seriesId) return false;
-  if (emRascunho(porId.get(content.seriesId))) return false;
+  // Fora da grade (sob demanda, experimental...) não tem ritmo para ficar atrás.
+  if (!serieNaGrade(porId.get(content.seriesId))) return false;
   if (content.temporadaId) {
     const daWave = ritmo.linhas.find(linha => linha.temporadaId === content.temporadaId);
     if (daWave) return daWave.abaixo.length > 0;
@@ -257,6 +260,8 @@ export function candidatosDoEncaixe({
     .filter(canPullContent)
     .filter(content => !ligados.has(content.id))
     .filter(content => (datas.get(content.id)?.length ?? 0) === 0)
+    // Série pausada ou encerrada (ou abaixo de uma) guarda as ideias sem sugerir.
+    .filter(content => !content.seriesId || cadeia(content.seriesId, porId).every(id => serieOperacional(porId.get(id))))
     .map(content => {
       // O mesmo objetivo e pilar com que ele vai contar na Saúde.
       const objetivo = objetivoDoConteudo(content, series);

@@ -34,14 +34,130 @@ function normalizarNomeTema(nome) {
 function chaveTema(nome) {
   return normalizarNomeTema(nome).toLocaleLowerCase("pt-BR");
 }
+function chaveSemAcento(nome) {
+  return normalizarNomeTema(nome).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+function ehParPluralSingularPalavra(a, b) {
+  if (a === b) return true;
+  return `${a}s` === b || `${b}s` === a || `${a}es` === b || `${b}es` === a;
+}
+function ehPluralSingular(a, b) {
+  if (a === b) return false;
+  const palavrasA = a.split(" ");
+  const palavrasB = b.split(" ");
+  if (palavrasA.length !== palavrasB.length) return false;
+  return palavrasA.every((palavra, i) => ehParPluralSingularPalavra(palavra, palavrasB[i]));
+}
+function distanciaLevenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let anterior = new Array(n + 1);
+  let atual = new Array(n + 1);
+  for (let j = 0; j <= n; j += 1) {
+    anterior[j] = j;
+  }
+  for (let i = 1; i <= m; i += 1) {
+    atual[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const custo = a[i - 1] === b[j - 1] ? 0 : 1;
+      atual[j] = Math.min(
+        anterior[j] + 1,
+        atual[j - 1] + 1,
+        anterior[j - 1] + custo
+      );
+    }
+    const troca = anterior;
+    anterior = atual;
+    atual = troca;
+  }
+  return anterior[n];
+}
+var PRIORIDADE_MOTIVO = {
+  exato: 0,
+  plural: 1,
+  aproximado: 2
+};
+function temasSemelhantes(nomeDigitado, catalogo) {
+  const chaveAlvo = chaveSemAcento(nomeDigitado);
+  if (!chaveAlvo) return [];
+  const encontrados = [];
+  for (const tema of catalogo) {
+    const chaveAtual = chaveSemAcento(tema.nome);
+    if (!chaveAtual) continue;
+    if (chaveAtual === chaveAlvo) {
+      encontrados.push({ tema, motivo: "exato", distancia: 0 });
+      continue;
+    }
+    if (ehPluralSingular(chaveAlvo, chaveAtual)) {
+      encontrados.push({
+        tema,
+        motivo: "plural",
+        distancia: Math.abs(chaveAlvo.length - chaveAtual.length)
+      });
+      continue;
+    }
+    if (Math.min(chaveAlvo.length, chaveAtual.length) >= 5) {
+      const distancia = distanciaLevenshtein(chaveAlvo, chaveAtual);
+      if (distancia > 0 && distancia <= 2) {
+        encontrados.push({ tema, motivo: "aproximado", distancia });
+      }
+    }
+  }
+  return encontrados.sort((a, b) => {
+    const diffMotivo = PRIORIDADE_MOTIVO[a.motivo] - PRIORIDADE_MOTIVO[b.motivo];
+    if (diffMotivo !== 0) return diffMotivo;
+    if (a.distancia !== b.distancia) return a.distancia - b.distancia;
+    return a.tema.nome.localeCompare(b.tema.nome, "pt-BR");
+  });
+}
+function estatisticasDeTemas(temas, contents, ordenarPor = "uso") {
+  const conteudosPorTema = /* @__PURE__ */ new Map();
+  for (const content of contents) {
+    if (content.deletedAt != null) continue;
+    if (!Array.isArray(content.temaIds)) continue;
+    const vistosNoConteudo = /* @__PURE__ */ new Set();
+    for (const temaId of content.temaIds) {
+      if (!temaId || vistosNoConteudo.has(temaId)) continue;
+      vistosNoConteudo.add(temaId);
+      const lista = conteudosPorTema.get(temaId);
+      if (lista) {
+        lista.push(content.id);
+      } else {
+        conteudosPorTema.set(temaId, [content.id]);
+      }
+    }
+  }
+  const estatisticas = temas.map((tema) => {
+    const conteudoIds = conteudosPorTema.get(tema.id) ?? [];
+    return {
+      tema,
+      temaId: tema.id,
+      nome: tema.nome,
+      contagem: conteudoIds.length,
+      semUso: conteudoIds.length === 0,
+      conteudoIds
+    };
+  });
+  return estatisticas.sort((a, b) => {
+    if (ordenarPor === "nome") {
+      return a.nome.localeCompare(b.nome, "pt-BR");
+    }
+    if (b.contagem !== a.contagem) {
+      return b.contagem - a.contagem;
+    }
+    return a.nome.localeCompare(b.nome, "pt-BR");
+  });
+}
 
 // src/campos.ts
 var JANELAS = ["manha", "tarde", "noite"];
 var HORA_DA_JANELA = Object.fromEntries(
-  POSTING_WINDOWS.map((window) => [window.id, window.defaultTime])
+  POSTING_WINDOWS.map((window2) => [window2.id, window2.defaultTime])
 );
 var JANELA_ROTULO = Object.fromEntries(
-  POSTING_WINDOWS.map((window) => [window.id, window.label])
+  POSTING_WINDOWS.map((window2) => [window2.id, window2.label])
 );
 var FORMATOS_VISUAIS = [
   "Talking Head",
@@ -64,11 +180,11 @@ function listaDeFormatos(value) {
   let itens = [];
   if (Array.isArray(value)) itens = value;
   else if (typeof value === "string") {
-    const texto2 = value.trim();
-    itens = [texto2];
-    if (texto2.startsWith("[") && texto2.endsWith("]")) {
+    const texto3 = value.trim();
+    itens = [texto3];
+    if (texto3.startsWith("[") && texto3.endsWith("]")) {
       try {
-        const lido = JSON.parse(texto2);
+        const lido = JSON.parse(texto3);
         if (Array.isArray(lido)) itens = lido;
       } catch {
       }
@@ -77,10 +193,10 @@ function listaDeFormatos(value) {
   const vistos = /* @__PURE__ */ new Set();
   const saida = [];
   for (const item of itens) {
-    const texto2 = typeof item === "string" ? item.trim() : "";
-    if (!texto2 || vistos.has(texto2.toLowerCase())) continue;
-    vistos.add(texto2.toLowerCase());
-    saida.push(texto2);
+    const texto3 = typeof item === "string" ? item.trim() : "";
+    if (!texto3 || vistos.has(texto3.toLowerCase())) continue;
+    vistos.add(texto3.toLowerCase());
+    saida.push(texto3);
   }
   return saida;
 }
@@ -89,12 +205,12 @@ function primeiroFormato(value) {
 }
 function horaCurta(value) {
   if (!value?.trim()) return null;
-  const match = value.trim().match(/^(\d{2}):(\d{2})/);
-  return match ? `${match[1]}:${match[2]}` : null;
+  const match2 = value.trim().match(/^(\d{2}):(\d{2})/);
+  return match2 ? `${match2[1]}:${match2[2]}` : null;
 }
 function janelaDaHora(hora) {
-  const curta = horaCurta(hora);
-  return curta ? getPostingWindowFromTime(curta)?.id ?? null : null;
+  const curta2 = horaCurta(hora);
+  return curta2 ? getPostingWindowFromTime(curta2)?.id ?? null : null;
 }
 function horaEscolhida(hora, janela) {
   if (hora !== void 0) return hora ? horaCurta(hora) : null;
@@ -180,8 +296,8 @@ function lerFicha(bruto) {
       if (value === "sim" || value === "nao") ficha[campo] = value;
       continue;
     }
-    const texto2 = limparTexto(value);
-    if (texto2) ficha[campo] = texto2;
+    const texto3 = limparTexto(value);
+    if (texto3) ficha[campo] = texto3;
   }
   return ficha;
 }
@@ -204,8 +320,8 @@ function aplicarFicha(atual, patch) {
       else delete next[campo];
       continue;
     }
-    const texto2 = limparTexto(value);
-    if (texto2) next[campo] = texto2;
+    const texto3 = limparTexto(value);
+    if (texto3) next[campo] = texto3;
     else delete next[campo];
   }
   const stored = {};
@@ -215,22 +331,61 @@ function aplicarFicha(atual, patch) {
   return stored;
 }
 
+// ../src/features/editorial/lib/funcaoEditorial.ts
+var FUNCOES = [
+  "atrair",
+  "converter",
+  "aprofundar",
+  "comunidade",
+  "acao",
+  "reter"
+];
+function isFuncaoEditorial(value) {
+  return typeof value === "string" && FUNCOES.includes(value);
+}
+
+// ../src/features/editorial/lib/funcoes.ts
+var FUNCOES_DA_GRADE = FUNCOES.filter((funcao) => funcao !== "reter");
+var FUNCAO_LABELS = {
+  atrair: "Atrair alcance",
+  converter: "Converter em seguidor",
+  aprofundar: "Aprofundar",
+  comunidade: "Comunidade",
+  acao: "Levar \xE0 a\xE7\xE3o",
+  reter: "Reter"
+};
+var FUNIL_DA_FUNCAO = {
+  atrair: "topo",
+  converter: "topo",
+  aprofundar: "meio",
+  comunidade: "meio",
+  acao: "fundo",
+  reter: null
+};
+function normalizarFormato(formato) {
+  return (formato ?? "").trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+}
+function contaNaGradePadrao(formato, _funcao) {
+  const normalized = normalizarFormato(formato);
+  return normalized !== "stories" && normalized !== "story";
+}
+
 // src/editorial.ts
 var MIGRACAO_FUNCOES = "supabase/migrations/20261004100000_funcoes_editoriais.sql";
 var MIGRACAO_PUBLICACOES = "supabase/migrations/20261004110000_publicacoes.sql";
 var MIGRACAO_GRAVACAO = "supabase/migrations/20261004230000_content_recording_time.sql";
 var MIGRACAO_TEMAS = "supabase/migrations/20261004233000_temas_roteiro.sql";
 var MIGRACAO_POSTITS = "supabase/migrations/20261004223000_planejamento_postits.sql";
-var FUNCOES = ["atrair", "converter", "aprofundar", "comunidade", "acao", "reter"];
 var FUNCAO_ORIGENS = ["herdada", "escolhida", "nenhuma", "aplicada", "migrada"];
-var PUBLICACAO_STATUS = ["agendada", "publicada", "nao_publicada", "removida"];
+var PUBLICACAO_STATUS = ["prevista", "programada", "agendada", "publicada", "nao_publicada", "removida"];
 var TIPOS_PROJETO = ["evento", "publi", "producao", "outro", "campanha"];
 var ORIGENS = new Set(FUNCAO_ORIGENS);
 function isFuncao(value) {
-  return typeof value === "string" && FUNCOES.includes(value);
+  return isFuncaoEditorial(value);
 }
 function funcaoHerdavel(serie) {
-  return isFuncao(serie?.funcao_padrao) ? serie.funcao_padrao : null;
+  const padrao = serie?.funcao_padrao;
+  return isFuncao(padrao) ? padrao : null;
 }
 function livrosDoConteudo(row) {
   const fromList = Array.isArray(row.livro_ids) ? row.livro_ids.filter((id) => typeof id === "string" && id.trim().length > 0).map((id) => id.trim()) : [];
@@ -276,7 +431,7 @@ function dataMaisAntiga(values) {
   }
   return best?.value ?? null;
 }
-function patchPrimeiraPublicacao(content, serie, now, realizadas, postUrl) {
+function patchPrimeiraPublicacao(content, serie, now, realizadas, postUrl, herancaResolvida) {
   const patch = {
     status: "Publicado",
     posted_at: dataMaisAntiga(realizadas) ?? content.posted_at ?? now
@@ -284,7 +439,16 @@ function patchPrimeiraPublicacao(content, serie, now, realizadas, postUrl) {
   if (!content.link && postUrl) patch.link = postUrl;
   if (!content.classificacao_congelada_em) {
     patch.classificacao_congelada_em = now;
-    if (content.funcao_origem === "herdada") patch.funcao = funcaoHerdavel(serie);
+    if (content.funcao_origem === "herdada") {
+      patch.funcao = herancaResolvida?.funcao !== void 0 ? herancaResolvida.funcao : funcaoHerdavel(serie);
+    }
+    const pilarHerdado = content.pilar_origem === "herdada" || !content.pilar_id && content.pilar_origem !== "nenhuma";
+    if (pilarHerdado && herancaResolvida?.pilarId !== void 0) {
+      if (herancaResolvida.pilarId) {
+        patch.pilar_id = herancaResolvida.pilarId;
+        if (!content.pilar_origem) patch.pilar_origem = "herdada";
+      }
+    }
   }
   return patch;
 }
@@ -400,6 +564,3315 @@ function getSession() {
   return sessionPromise;
 }
 
+// ../node_modules/date-fns/constants.js
+var daysInYear = 365.2425;
+var maxTime = Math.pow(10, 8) * 24 * 60 * 60 * 1e3;
+var minTime = -maxTime;
+var millisecondsInWeek = 6048e5;
+var millisecondsInDay = 864e5;
+var millisecondsInMinute = 6e4;
+var millisecondsInHour = 36e5;
+var secondsInHour = 3600;
+var secondsInDay = secondsInHour * 24;
+var secondsInWeek = secondsInDay * 7;
+var secondsInYear = secondsInDay * daysInYear;
+var secondsInMonth = secondsInYear / 12;
+var secondsInQuarter = secondsInMonth * 3;
+var constructFromSymbol = /* @__PURE__ */ Symbol.for("constructDateFrom");
+
+// ../node_modules/date-fns/constructFrom.js
+function constructFrom(date, value) {
+  if (typeof date === "function") return date(value);
+  if (date && typeof date === "object" && constructFromSymbol in date)
+    return date[constructFromSymbol](value);
+  if (date instanceof Date) return new date.constructor(value);
+  return new Date(value);
+}
+
+// ../node_modules/date-fns/toDate.js
+function toDate(argument, context) {
+  return constructFrom(context || argument, argument);
+}
+
+// ../node_modules/date-fns/addDays.js
+function addDays(date, amount, options) {
+  const _date = toDate(date, options?.in);
+  if (isNaN(amount)) return constructFrom(options?.in || date, NaN);
+  if (!amount) return _date;
+  _date.setDate(_date.getDate() + amount);
+  return _date;
+}
+
+// ../node_modules/date-fns/addMonths.js
+function addMonths(date, amount, options) {
+  const _date = toDate(date, options?.in);
+  if (isNaN(amount)) return constructFrom(options?.in || date, NaN);
+  if (!amount) {
+    return _date;
+  }
+  const dayOfMonth = _date.getDate();
+  const endOfDesiredMonth = constructFrom(options?.in || date, _date.getTime());
+  endOfDesiredMonth.setMonth(_date.getMonth() + amount + 1, 0);
+  const daysInMonth = endOfDesiredMonth.getDate();
+  if (dayOfMonth >= daysInMonth) {
+    return endOfDesiredMonth;
+  } else {
+    _date.setFullYear(
+      endOfDesiredMonth.getFullYear(),
+      endOfDesiredMonth.getMonth(),
+      dayOfMonth
+    );
+    return _date;
+  }
+}
+
+// ../node_modules/date-fns/_lib/defaultOptions.js
+var defaultOptions = {};
+function getDefaultOptions() {
+  return defaultOptions;
+}
+
+// ../node_modules/date-fns/startOfWeek.js
+function startOfWeek(date, options) {
+  const defaultOptions2 = getDefaultOptions();
+  const weekStartsOn = options?.weekStartsOn ?? options?.locale?.options?.weekStartsOn ?? defaultOptions2.weekStartsOn ?? defaultOptions2.locale?.options?.weekStartsOn ?? 0;
+  const _date = toDate(date, options?.in);
+  const day = _date.getDay();
+  const diff = (day < weekStartsOn ? 7 : 0) + day - weekStartsOn;
+  _date.setDate(_date.getDate() - diff);
+  _date.setHours(0, 0, 0, 0);
+  return _date;
+}
+
+// ../node_modules/date-fns/startOfISOWeek.js
+function startOfISOWeek(date, options) {
+  return startOfWeek(date, { ...options, weekStartsOn: 1 });
+}
+
+// ../node_modules/date-fns/getISOWeekYear.js
+function getISOWeekYear(date, options) {
+  const _date = toDate(date, options?.in);
+  const year = _date.getFullYear();
+  const fourthOfJanuaryOfNextYear = constructFrom(_date, 0);
+  fourthOfJanuaryOfNextYear.setFullYear(year + 1, 0, 4);
+  fourthOfJanuaryOfNextYear.setHours(0, 0, 0, 0);
+  const startOfNextYear = startOfISOWeek(fourthOfJanuaryOfNextYear);
+  const fourthOfJanuaryOfThisYear = constructFrom(_date, 0);
+  fourthOfJanuaryOfThisYear.setFullYear(year, 0, 4);
+  fourthOfJanuaryOfThisYear.setHours(0, 0, 0, 0);
+  const startOfThisYear = startOfISOWeek(fourthOfJanuaryOfThisYear);
+  if (_date.getTime() >= startOfNextYear.getTime()) {
+    return year + 1;
+  } else if (_date.getTime() >= startOfThisYear.getTime()) {
+    return year;
+  } else {
+    return year - 1;
+  }
+}
+
+// ../node_modules/date-fns/_lib/getTimezoneOffsetInMilliseconds.js
+function getTimezoneOffsetInMilliseconds(date) {
+  const _date = toDate(date);
+  const utcDate = new Date(
+    Date.UTC(
+      _date.getFullYear(),
+      _date.getMonth(),
+      _date.getDate(),
+      _date.getHours(),
+      _date.getMinutes(),
+      _date.getSeconds(),
+      _date.getMilliseconds()
+    )
+  );
+  utcDate.setUTCFullYear(_date.getFullYear());
+  return +date - +utcDate;
+}
+
+// ../node_modules/date-fns/_lib/normalizeDates.js
+function normalizeDates(context, ...dates) {
+  const normalize = constructFrom.bind(
+    null,
+    context || dates.find((date) => typeof date === "object")
+  );
+  return dates.map(normalize);
+}
+
+// ../node_modules/date-fns/startOfDay.js
+function startOfDay(date, options) {
+  const _date = toDate(date, options?.in);
+  _date.setHours(0, 0, 0, 0);
+  return _date;
+}
+
+// ../node_modules/date-fns/differenceInCalendarDays.js
+function differenceInCalendarDays(laterDate, earlierDate, options) {
+  const [laterDate_, earlierDate_] = normalizeDates(
+    options?.in,
+    laterDate,
+    earlierDate
+  );
+  const laterStartOfDay = startOfDay(laterDate_);
+  const earlierStartOfDay = startOfDay(earlierDate_);
+  const laterTimestamp = +laterStartOfDay - getTimezoneOffsetInMilliseconds(laterStartOfDay);
+  const earlierTimestamp = +earlierStartOfDay - getTimezoneOffsetInMilliseconds(earlierStartOfDay);
+  return Math.round((laterTimestamp - earlierTimestamp) / millisecondsInDay);
+}
+
+// ../node_modules/date-fns/startOfISOWeekYear.js
+function startOfISOWeekYear(date, options) {
+  const year = getISOWeekYear(date, options);
+  const fourthOfJanuary = constructFrom(options?.in || date, 0);
+  fourthOfJanuary.setFullYear(year, 0, 4);
+  fourthOfJanuary.setHours(0, 0, 0, 0);
+  return startOfISOWeek(fourthOfJanuary);
+}
+
+// ../node_modules/date-fns/isDate.js
+function isDate(value) {
+  return value instanceof Date || typeof value === "object" && Object.prototype.toString.call(value) === "[object Date]";
+}
+
+// ../node_modules/date-fns/isValid.js
+function isValid(date) {
+  return !(!isDate(date) && typeof date !== "number" || isNaN(+toDate(date)));
+}
+
+// ../node_modules/date-fns/endOfMonth.js
+function endOfMonth(date, options) {
+  const _date = toDate(date, options?.in);
+  const month = _date.getMonth();
+  _date.setFullYear(_date.getFullYear(), month + 1, 0);
+  _date.setHours(23, 59, 59, 999);
+  return _date;
+}
+
+// ../node_modules/date-fns/startOfMonth.js
+function startOfMonth(date, options) {
+  const _date = toDate(date, options?.in);
+  _date.setDate(1);
+  _date.setHours(0, 0, 0, 0);
+  return _date;
+}
+
+// ../node_modules/date-fns/startOfYear.js
+function startOfYear(date, options) {
+  const date_ = toDate(date, options?.in);
+  date_.setFullYear(date_.getFullYear(), 0, 1);
+  date_.setHours(0, 0, 0, 0);
+  return date_;
+}
+
+// ../node_modules/date-fns/endOfWeek.js
+function endOfWeek(date, options) {
+  const defaultOptions2 = getDefaultOptions();
+  const weekStartsOn = options?.weekStartsOn ?? options?.locale?.options?.weekStartsOn ?? defaultOptions2.weekStartsOn ?? defaultOptions2.locale?.options?.weekStartsOn ?? 0;
+  const _date = toDate(date, options?.in);
+  const day = _date.getDay();
+  const diff = (day < weekStartsOn ? -7 : 0) + 6 - (day - weekStartsOn);
+  _date.setDate(_date.getDate() + diff);
+  _date.setHours(23, 59, 59, 999);
+  return _date;
+}
+
+// ../node_modules/date-fns/locale/en-US/_lib/formatDistance.js
+var formatDistanceLocale = {
+  lessThanXSeconds: {
+    one: "less than a second",
+    other: "less than {{count}} seconds"
+  },
+  xSeconds: {
+    one: "1 second",
+    other: "{{count}} seconds"
+  },
+  halfAMinute: "half a minute",
+  lessThanXMinutes: {
+    one: "less than a minute",
+    other: "less than {{count}} minutes"
+  },
+  xMinutes: {
+    one: "1 minute",
+    other: "{{count}} minutes"
+  },
+  aboutXHours: {
+    one: "about 1 hour",
+    other: "about {{count}} hours"
+  },
+  xHours: {
+    one: "1 hour",
+    other: "{{count}} hours"
+  },
+  xDays: {
+    one: "1 day",
+    other: "{{count}} days"
+  },
+  aboutXWeeks: {
+    one: "about 1 week",
+    other: "about {{count}} weeks"
+  },
+  xWeeks: {
+    one: "1 week",
+    other: "{{count}} weeks"
+  },
+  aboutXMonths: {
+    one: "about 1 month",
+    other: "about {{count}} months"
+  },
+  xMonths: {
+    one: "1 month",
+    other: "{{count}} months"
+  },
+  aboutXYears: {
+    one: "about 1 year",
+    other: "about {{count}} years"
+  },
+  xYears: {
+    one: "1 year",
+    other: "{{count}} years"
+  },
+  overXYears: {
+    one: "over 1 year",
+    other: "over {{count}} years"
+  },
+  almostXYears: {
+    one: "almost 1 year",
+    other: "almost {{count}} years"
+  }
+};
+var formatDistance = (token, count, options) => {
+  let result;
+  const tokenValue = formatDistanceLocale[token];
+  if (typeof tokenValue === "string") {
+    result = tokenValue;
+  } else if (count === 1) {
+    result = tokenValue.one;
+  } else {
+    result = tokenValue.other.replace("{{count}}", count.toString());
+  }
+  if (options?.addSuffix) {
+    if (options.comparison && options.comparison > 0) {
+      return "in " + result;
+    } else {
+      return result + " ago";
+    }
+  }
+  return result;
+};
+
+// ../node_modules/date-fns/locale/_lib/buildFormatLongFn.js
+function buildFormatLongFn(args) {
+  return (options = {}) => {
+    const width = options.width ? String(options.width) : args.defaultWidth;
+    const format2 = args.formats[width] || args.formats[args.defaultWidth];
+    return format2;
+  };
+}
+
+// ../node_modules/date-fns/locale/en-US/_lib/formatLong.js
+var dateFormats = {
+  full: "EEEE, MMMM do, y",
+  long: "MMMM do, y",
+  medium: "MMM d, y",
+  short: "MM/dd/yyyy"
+};
+var timeFormats = {
+  full: "h:mm:ss a zzzz",
+  long: "h:mm:ss a z",
+  medium: "h:mm:ss a",
+  short: "h:mm a"
+};
+var dateTimeFormats = {
+  full: "{{date}} 'at' {{time}}",
+  long: "{{date}} 'at' {{time}}",
+  medium: "{{date}}, {{time}}",
+  short: "{{date}}, {{time}}"
+};
+var formatLong = {
+  date: buildFormatLongFn({
+    formats: dateFormats,
+    defaultWidth: "full"
+  }),
+  time: buildFormatLongFn({
+    formats: timeFormats,
+    defaultWidth: "full"
+  }),
+  dateTime: buildFormatLongFn({
+    formats: dateTimeFormats,
+    defaultWidth: "full"
+  })
+};
+
+// ../node_modules/date-fns/locale/en-US/_lib/formatRelative.js
+var formatRelativeLocale = {
+  lastWeek: "'last' eeee 'at' p",
+  yesterday: "'yesterday at' p",
+  today: "'today at' p",
+  tomorrow: "'tomorrow at' p",
+  nextWeek: "eeee 'at' p",
+  other: "P"
+};
+var formatRelative = (token, _date, _baseDate, _options) => formatRelativeLocale[token];
+
+// ../node_modules/date-fns/locale/_lib/buildLocalizeFn.js
+function buildLocalizeFn(args) {
+  return (value, options) => {
+    const context = options?.context ? String(options.context) : "standalone";
+    let valuesArray;
+    if (context === "formatting" && args.formattingValues) {
+      const defaultWidth = args.defaultFormattingWidth || args.defaultWidth;
+      const width = options?.width ? String(options.width) : defaultWidth;
+      valuesArray = args.formattingValues[width] || args.formattingValues[defaultWidth];
+    } else {
+      const defaultWidth = args.defaultWidth;
+      const width = options?.width ? String(options.width) : args.defaultWidth;
+      valuesArray = args.values[width] || args.values[defaultWidth];
+    }
+    const index = args.argumentCallback ? args.argumentCallback(value) : value;
+    return valuesArray[index];
+  };
+}
+
+// ../node_modules/date-fns/locale/en-US/_lib/localize.js
+var eraValues = {
+  narrow: ["B", "A"],
+  abbreviated: ["BC", "AD"],
+  wide: ["Before Christ", "Anno Domini"]
+};
+var quarterValues = {
+  narrow: ["1", "2", "3", "4"],
+  abbreviated: ["Q1", "Q2", "Q3", "Q4"],
+  wide: ["1st quarter", "2nd quarter", "3rd quarter", "4th quarter"]
+};
+var monthValues = {
+  narrow: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
+  abbreviated: [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+  ],
+  wide: [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+  ]
+};
+var dayValues = {
+  narrow: ["S", "M", "T", "W", "T", "F", "S"],
+  short: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
+  abbreviated: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  wide: [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+  ]
+};
+var dayPeriodValues = {
+  narrow: {
+    am: "a",
+    pm: "p",
+    midnight: "mi",
+    noon: "n",
+    morning: "morning",
+    afternoon: "afternoon",
+    evening: "evening",
+    night: "night"
+  },
+  abbreviated: {
+    am: "AM",
+    pm: "PM",
+    midnight: "midnight",
+    noon: "noon",
+    morning: "morning",
+    afternoon: "afternoon",
+    evening: "evening",
+    night: "night"
+  },
+  wide: {
+    am: "a.m.",
+    pm: "p.m.",
+    midnight: "midnight",
+    noon: "noon",
+    morning: "morning",
+    afternoon: "afternoon",
+    evening: "evening",
+    night: "night"
+  }
+};
+var formattingDayPeriodValues = {
+  narrow: {
+    am: "a",
+    pm: "p",
+    midnight: "mi",
+    noon: "n",
+    morning: "in the morning",
+    afternoon: "in the afternoon",
+    evening: "in the evening",
+    night: "at night"
+  },
+  abbreviated: {
+    am: "AM",
+    pm: "PM",
+    midnight: "midnight",
+    noon: "noon",
+    morning: "in the morning",
+    afternoon: "in the afternoon",
+    evening: "in the evening",
+    night: "at night"
+  },
+  wide: {
+    am: "a.m.",
+    pm: "p.m.",
+    midnight: "midnight",
+    noon: "noon",
+    morning: "in the morning",
+    afternoon: "in the afternoon",
+    evening: "in the evening",
+    night: "at night"
+  }
+};
+var ordinalNumber = (dirtyNumber, _options) => {
+  const number = Number(dirtyNumber);
+  const rem100 = number % 100;
+  if (rem100 > 20 || rem100 < 10) {
+    switch (rem100 % 10) {
+      case 1:
+        return number + "st";
+      case 2:
+        return number + "nd";
+      case 3:
+        return number + "rd";
+    }
+  }
+  return number + "th";
+};
+var localize = {
+  ordinalNumber,
+  era: buildLocalizeFn({
+    values: eraValues,
+    defaultWidth: "wide"
+  }),
+  quarter: buildLocalizeFn({
+    values: quarterValues,
+    defaultWidth: "wide",
+    argumentCallback: (quarter) => quarter - 1
+  }),
+  month: buildLocalizeFn({
+    values: monthValues,
+    defaultWidth: "wide"
+  }),
+  day: buildLocalizeFn({
+    values: dayValues,
+    defaultWidth: "wide"
+  }),
+  dayPeriod: buildLocalizeFn({
+    values: dayPeriodValues,
+    defaultWidth: "wide",
+    formattingValues: formattingDayPeriodValues,
+    defaultFormattingWidth: "wide"
+  })
+};
+
+// ../node_modules/date-fns/locale/_lib/buildMatchFn.js
+function buildMatchFn(args) {
+  return (string, options = {}) => {
+    const width = options.width;
+    const matchPattern = width && args.matchPatterns[width] || args.matchPatterns[args.defaultMatchWidth];
+    const matchResult = string.match(matchPattern);
+    if (!matchResult) {
+      return null;
+    }
+    const matchedString = matchResult[0];
+    const parsePatterns = width && args.parsePatterns[width] || args.parsePatterns[args.defaultParseWidth];
+    const key = Array.isArray(parsePatterns) ? findIndex(parsePatterns, (pattern) => pattern.test(matchedString)) : (
+      // [TODO] -- I challenge you to fix the type
+      findKey(parsePatterns, (pattern) => pattern.test(matchedString))
+    );
+    let value;
+    value = args.valueCallback ? args.valueCallback(key) : key;
+    value = options.valueCallback ? (
+      // [TODO] -- I challenge you to fix the type
+      options.valueCallback(value)
+    ) : value;
+    const rest = string.slice(matchedString.length);
+    return { value, rest };
+  };
+}
+function findKey(object, predicate) {
+  for (const key in object) {
+    if (Object.prototype.hasOwnProperty.call(object, key) && predicate(object[key])) {
+      return key;
+    }
+  }
+  return void 0;
+}
+function findIndex(array, predicate) {
+  for (let key = 0; key < array.length; key++) {
+    if (predicate(array[key])) {
+      return key;
+    }
+  }
+  return void 0;
+}
+
+// ../node_modules/date-fns/locale/_lib/buildMatchPatternFn.js
+function buildMatchPatternFn(args) {
+  return (string, options = {}) => {
+    const matchResult = string.match(args.matchPattern);
+    if (!matchResult) return null;
+    const matchedString = matchResult[0];
+    const parseResult = string.match(args.parsePattern);
+    if (!parseResult) return null;
+    let value = args.valueCallback ? args.valueCallback(parseResult[0]) : parseResult[0];
+    value = options.valueCallback ? options.valueCallback(value) : value;
+    const rest = string.slice(matchedString.length);
+    return { value, rest };
+  };
+}
+
+// ../node_modules/date-fns/locale/en-US/_lib/match.js
+var matchOrdinalNumberPattern = /^(\d+)(th|st|nd|rd)?/i;
+var parseOrdinalNumberPattern = /\d+/i;
+var matchEraPatterns = {
+  narrow: /^(b|a)/i,
+  abbreviated: /^(b\.?\s?c\.?|b\.?\s?c\.?\s?e\.?|a\.?\s?d\.?|c\.?\s?e\.?)/i,
+  wide: /^(before christ|before common era|anno domini|common era)/i
+};
+var parseEraPatterns = {
+  any: [/^b/i, /^(a|c)/i]
+};
+var matchQuarterPatterns = {
+  narrow: /^[1234]/i,
+  abbreviated: /^q[1234]/i,
+  wide: /^[1234](th|st|nd|rd)? quarter/i
+};
+var parseQuarterPatterns = {
+  any: [/1/i, /2/i, /3/i, /4/i]
+};
+var matchMonthPatterns = {
+  narrow: /^[jfmasond]/i,
+  abbreviated: /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i,
+  wide: /^(january|february|march|april|may|june|july|august|september|october|november|december)/i
+};
+var parseMonthPatterns = {
+  narrow: [
+    /^j/i,
+    /^f/i,
+    /^m/i,
+    /^a/i,
+    /^m/i,
+    /^j/i,
+    /^j/i,
+    /^a/i,
+    /^s/i,
+    /^o/i,
+    /^n/i,
+    /^d/i
+  ],
+  any: [
+    /^ja/i,
+    /^f/i,
+    /^mar/i,
+    /^ap/i,
+    /^may/i,
+    /^jun/i,
+    /^jul/i,
+    /^au/i,
+    /^s/i,
+    /^o/i,
+    /^n/i,
+    /^d/i
+  ]
+};
+var matchDayPatterns = {
+  narrow: /^[smtwf]/i,
+  short: /^(su|mo|tu|we|th|fr|sa)/i,
+  abbreviated: /^(sun|mon|tue|wed|thu|fri|sat)/i,
+  wide: /^(sunday|monday|tuesday|wednesday|thursday|friday|saturday)/i
+};
+var parseDayPatterns = {
+  narrow: [/^s/i, /^m/i, /^t/i, /^w/i, /^t/i, /^f/i, /^s/i],
+  any: [/^su/i, /^m/i, /^tu/i, /^w/i, /^th/i, /^f/i, /^sa/i]
+};
+var matchDayPeriodPatterns = {
+  narrow: /^(a|p|mi|n|(in the|at) (morning|afternoon|evening|night))/i,
+  any: /^([ap]\.?\s?m\.?|midnight|noon|(in the|at) (morning|afternoon|evening|night))/i
+};
+var parseDayPeriodPatterns = {
+  any: {
+    am: /^a/i,
+    pm: /^p/i,
+    midnight: /^mi/i,
+    noon: /^no/i,
+    morning: /morning/i,
+    afternoon: /afternoon/i,
+    evening: /evening/i,
+    night: /night/i
+  }
+};
+var match = {
+  ordinalNumber: buildMatchPatternFn({
+    matchPattern: matchOrdinalNumberPattern,
+    parsePattern: parseOrdinalNumberPattern,
+    valueCallback: (value) => parseInt(value, 10)
+  }),
+  era: buildMatchFn({
+    matchPatterns: matchEraPatterns,
+    defaultMatchWidth: "wide",
+    parsePatterns: parseEraPatterns,
+    defaultParseWidth: "any"
+  }),
+  quarter: buildMatchFn({
+    matchPatterns: matchQuarterPatterns,
+    defaultMatchWidth: "wide",
+    parsePatterns: parseQuarterPatterns,
+    defaultParseWidth: "any",
+    valueCallback: (index) => index + 1
+  }),
+  month: buildMatchFn({
+    matchPatterns: matchMonthPatterns,
+    defaultMatchWidth: "wide",
+    parsePatterns: parseMonthPatterns,
+    defaultParseWidth: "any"
+  }),
+  day: buildMatchFn({
+    matchPatterns: matchDayPatterns,
+    defaultMatchWidth: "wide",
+    parsePatterns: parseDayPatterns,
+    defaultParseWidth: "any"
+  }),
+  dayPeriod: buildMatchFn({
+    matchPatterns: matchDayPeriodPatterns,
+    defaultMatchWidth: "any",
+    parsePatterns: parseDayPeriodPatterns,
+    defaultParseWidth: "any"
+  })
+};
+
+// ../node_modules/date-fns/locale/en-US.js
+var enUS = {
+  code: "en-US",
+  formatDistance,
+  formatLong,
+  formatRelative,
+  localize,
+  match,
+  options: {
+    weekStartsOn: 0,
+    firstWeekContainsDate: 1
+  }
+};
+
+// ../node_modules/date-fns/getDayOfYear.js
+function getDayOfYear(date, options) {
+  const _date = toDate(date, options?.in);
+  const diff = differenceInCalendarDays(_date, startOfYear(_date));
+  const dayOfYear = diff + 1;
+  return dayOfYear;
+}
+
+// ../node_modules/date-fns/getISOWeek.js
+function getISOWeek(date, options) {
+  const _date = toDate(date, options?.in);
+  const diff = +startOfISOWeek(_date) - +startOfISOWeekYear(_date);
+  return Math.round(diff / millisecondsInWeek) + 1;
+}
+
+// ../node_modules/date-fns/getWeekYear.js
+function getWeekYear(date, options) {
+  const _date = toDate(date, options?.in);
+  const year = _date.getFullYear();
+  const defaultOptions2 = getDefaultOptions();
+  const firstWeekContainsDate = options?.firstWeekContainsDate ?? options?.locale?.options?.firstWeekContainsDate ?? defaultOptions2.firstWeekContainsDate ?? defaultOptions2.locale?.options?.firstWeekContainsDate ?? 1;
+  const firstWeekOfNextYear = constructFrom(options?.in || date, 0);
+  firstWeekOfNextYear.setFullYear(year + 1, 0, firstWeekContainsDate);
+  firstWeekOfNextYear.setHours(0, 0, 0, 0);
+  const startOfNextYear = startOfWeek(firstWeekOfNextYear, options);
+  const firstWeekOfThisYear = constructFrom(options?.in || date, 0);
+  firstWeekOfThisYear.setFullYear(year, 0, firstWeekContainsDate);
+  firstWeekOfThisYear.setHours(0, 0, 0, 0);
+  const startOfThisYear = startOfWeek(firstWeekOfThisYear, options);
+  if (+_date >= +startOfNextYear) {
+    return year + 1;
+  } else if (+_date >= +startOfThisYear) {
+    return year;
+  } else {
+    return year - 1;
+  }
+}
+
+// ../node_modules/date-fns/startOfWeekYear.js
+function startOfWeekYear(date, options) {
+  const defaultOptions2 = getDefaultOptions();
+  const firstWeekContainsDate = options?.firstWeekContainsDate ?? options?.locale?.options?.firstWeekContainsDate ?? defaultOptions2.firstWeekContainsDate ?? defaultOptions2.locale?.options?.firstWeekContainsDate ?? 1;
+  const year = getWeekYear(date, options);
+  const firstWeek = constructFrom(options?.in || date, 0);
+  firstWeek.setFullYear(year, 0, firstWeekContainsDate);
+  firstWeek.setHours(0, 0, 0, 0);
+  const _date = startOfWeek(firstWeek, options);
+  return _date;
+}
+
+// ../node_modules/date-fns/getWeek.js
+function getWeek(date, options) {
+  const _date = toDate(date, options?.in);
+  const diff = +startOfWeek(_date, options) - +startOfWeekYear(_date, options);
+  return Math.round(diff / millisecondsInWeek) + 1;
+}
+
+// ../node_modules/date-fns/_lib/addLeadingZeros.js
+function addLeadingZeros(number, targetLength) {
+  const sign2 = number < 0 ? "-" : "";
+  const output = Math.abs(number).toString().padStart(targetLength, "0");
+  return sign2 + output;
+}
+
+// ../node_modules/date-fns/_lib/format/lightFormatters.js
+var lightFormatters = {
+  // Year
+  y(date, token) {
+    const signedYear = date.getFullYear();
+    const year = signedYear > 0 ? signedYear : 1 - signedYear;
+    return addLeadingZeros(token === "yy" ? year % 100 : year, token.length);
+  },
+  // Month
+  M(date, token) {
+    const month = date.getMonth();
+    return token === "M" ? String(month + 1) : addLeadingZeros(month + 1, 2);
+  },
+  // Day of the month
+  d(date, token) {
+    return addLeadingZeros(date.getDate(), token.length);
+  },
+  // AM or PM
+  a(date, token) {
+    const dayPeriodEnumValue = date.getHours() / 12 >= 1 ? "pm" : "am";
+    switch (token) {
+      case "a":
+      case "aa":
+        return dayPeriodEnumValue.toUpperCase();
+      case "aaa":
+        return dayPeriodEnumValue;
+      case "aaaaa":
+        return dayPeriodEnumValue[0];
+      case "aaaa":
+      default:
+        return dayPeriodEnumValue === "am" ? "a.m." : "p.m.";
+    }
+  },
+  // Hour [1-12]
+  h(date, token) {
+    return addLeadingZeros(date.getHours() % 12 || 12, token.length);
+  },
+  // Hour [0-23]
+  H(date, token) {
+    return addLeadingZeros(date.getHours(), token.length);
+  },
+  // Minute
+  m(date, token) {
+    return addLeadingZeros(date.getMinutes(), token.length);
+  },
+  // Second
+  s(date, token) {
+    return addLeadingZeros(date.getSeconds(), token.length);
+  },
+  // Fraction of second
+  S(date, token) {
+    const numberOfDigits = token.length;
+    const milliseconds = date.getMilliseconds();
+    const fractionalSeconds = Math.trunc(
+      milliseconds * Math.pow(10, numberOfDigits - 3)
+    );
+    return addLeadingZeros(fractionalSeconds, token.length);
+  }
+};
+
+// ../node_modules/date-fns/_lib/format/formatters.js
+var dayPeriodEnum = {
+  am: "am",
+  pm: "pm",
+  midnight: "midnight",
+  noon: "noon",
+  morning: "morning",
+  afternoon: "afternoon",
+  evening: "evening",
+  night: "night"
+};
+var formatters = {
+  // Era
+  G: function(date, token, localize2) {
+    const era = date.getFullYear() > 0 ? 1 : 0;
+    switch (token) {
+      // AD, BC
+      case "G":
+      case "GG":
+      case "GGG":
+        return localize2.era(era, { width: "abbreviated" });
+      // A, B
+      case "GGGGG":
+        return localize2.era(era, { width: "narrow" });
+      // Anno Domini, Before Christ
+      case "GGGG":
+      default:
+        return localize2.era(era, { width: "wide" });
+    }
+  },
+  // Year
+  y: function(date, token, localize2) {
+    if (token === "yo") {
+      const signedYear = date.getFullYear();
+      const year = signedYear > 0 ? signedYear : 1 - signedYear;
+      return localize2.ordinalNumber(year, { unit: "year" });
+    }
+    return lightFormatters.y(date, token);
+  },
+  // Local week-numbering year
+  Y: function(date, token, localize2, options) {
+    const signedWeekYear = getWeekYear(date, options);
+    const weekYear = signedWeekYear > 0 ? signedWeekYear : 1 - signedWeekYear;
+    if (token === "YY") {
+      const twoDigitYear = weekYear % 100;
+      return addLeadingZeros(twoDigitYear, 2);
+    }
+    if (token === "Yo") {
+      return localize2.ordinalNumber(weekYear, { unit: "year" });
+    }
+    return addLeadingZeros(weekYear, token.length);
+  },
+  // ISO week-numbering year
+  R: function(date, token) {
+    const isoWeekYear = getISOWeekYear(date);
+    return addLeadingZeros(isoWeekYear, token.length);
+  },
+  // Extended year. This is a single number designating the year of this calendar system.
+  // The main difference between `y` and `u` localizers are B.C. years:
+  // | Year | `y` | `u` |
+  // |------|-----|-----|
+  // | AC 1 |   1 |   1 |
+  // | BC 1 |   1 |   0 |
+  // | BC 2 |   2 |  -1 |
+  // Also `yy` always returns the last two digits of a year,
+  // while `uu` pads single digit years to 2 characters and returns other years unchanged.
+  u: function(date, token) {
+    const year = date.getFullYear();
+    return addLeadingZeros(year, token.length);
+  },
+  // Quarter
+  Q: function(date, token, localize2) {
+    const quarter = Math.ceil((date.getMonth() + 1) / 3);
+    switch (token) {
+      // 1, 2, 3, 4
+      case "Q":
+        return String(quarter);
+      // 01, 02, 03, 04
+      case "QQ":
+        return addLeadingZeros(quarter, 2);
+      // 1st, 2nd, 3rd, 4th
+      case "Qo":
+        return localize2.ordinalNumber(quarter, { unit: "quarter" });
+      // Q1, Q2, Q3, Q4
+      case "QQQ":
+        return localize2.quarter(quarter, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      // 1, 2, 3, 4 (narrow quarter; could be not numerical)
+      case "QQQQQ":
+        return localize2.quarter(quarter, {
+          width: "narrow",
+          context: "formatting"
+        });
+      // 1st quarter, 2nd quarter, ...
+      case "QQQQ":
+      default:
+        return localize2.quarter(quarter, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // Stand-alone quarter
+  q: function(date, token, localize2) {
+    const quarter = Math.ceil((date.getMonth() + 1) / 3);
+    switch (token) {
+      // 1, 2, 3, 4
+      case "q":
+        return String(quarter);
+      // 01, 02, 03, 04
+      case "qq":
+        return addLeadingZeros(quarter, 2);
+      // 1st, 2nd, 3rd, 4th
+      case "qo":
+        return localize2.ordinalNumber(quarter, { unit: "quarter" });
+      // Q1, Q2, Q3, Q4
+      case "qqq":
+        return localize2.quarter(quarter, {
+          width: "abbreviated",
+          context: "standalone"
+        });
+      // 1, 2, 3, 4 (narrow quarter; could be not numerical)
+      case "qqqqq":
+        return localize2.quarter(quarter, {
+          width: "narrow",
+          context: "standalone"
+        });
+      // 1st quarter, 2nd quarter, ...
+      case "qqqq":
+      default:
+        return localize2.quarter(quarter, {
+          width: "wide",
+          context: "standalone"
+        });
+    }
+  },
+  // Month
+  M: function(date, token, localize2) {
+    const month = date.getMonth();
+    switch (token) {
+      case "M":
+      case "MM":
+        return lightFormatters.M(date, token);
+      // 1st, 2nd, ..., 12th
+      case "Mo":
+        return localize2.ordinalNumber(month + 1, { unit: "month" });
+      // Jan, Feb, ..., Dec
+      case "MMM":
+        return localize2.month(month, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      // J, F, ..., D
+      case "MMMMM":
+        return localize2.month(month, {
+          width: "narrow",
+          context: "formatting"
+        });
+      // January, February, ..., December
+      case "MMMM":
+      default:
+        return localize2.month(month, { width: "wide", context: "formatting" });
+    }
+  },
+  // Stand-alone month
+  L: function(date, token, localize2) {
+    const month = date.getMonth();
+    switch (token) {
+      // 1, 2, ..., 12
+      case "L":
+        return String(month + 1);
+      // 01, 02, ..., 12
+      case "LL":
+        return addLeadingZeros(month + 1, 2);
+      // 1st, 2nd, ..., 12th
+      case "Lo":
+        return localize2.ordinalNumber(month + 1, { unit: "month" });
+      // Jan, Feb, ..., Dec
+      case "LLL":
+        return localize2.month(month, {
+          width: "abbreviated",
+          context: "standalone"
+        });
+      // J, F, ..., D
+      case "LLLLL":
+        return localize2.month(month, {
+          width: "narrow",
+          context: "standalone"
+        });
+      // January, February, ..., December
+      case "LLLL":
+      default:
+        return localize2.month(month, { width: "wide", context: "standalone" });
+    }
+  },
+  // Local week of year
+  w: function(date, token, localize2, options) {
+    const week = getWeek(date, options);
+    if (token === "wo") {
+      return localize2.ordinalNumber(week, { unit: "week" });
+    }
+    return addLeadingZeros(week, token.length);
+  },
+  // ISO week of year
+  I: function(date, token, localize2) {
+    const isoWeek = getISOWeek(date);
+    if (token === "Io") {
+      return localize2.ordinalNumber(isoWeek, { unit: "week" });
+    }
+    return addLeadingZeros(isoWeek, token.length);
+  },
+  // Day of the month
+  d: function(date, token, localize2) {
+    if (token === "do") {
+      return localize2.ordinalNumber(date.getDate(), { unit: "date" });
+    }
+    return lightFormatters.d(date, token);
+  },
+  // Day of year
+  D: function(date, token, localize2) {
+    const dayOfYear = getDayOfYear(date);
+    if (token === "Do") {
+      return localize2.ordinalNumber(dayOfYear, { unit: "dayOfYear" });
+    }
+    return addLeadingZeros(dayOfYear, token.length);
+  },
+  // Day of week
+  E: function(date, token, localize2) {
+    const dayOfWeek = date.getDay();
+    switch (token) {
+      // Tue
+      case "E":
+      case "EE":
+      case "EEE":
+        return localize2.day(dayOfWeek, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      // T
+      case "EEEEE":
+        return localize2.day(dayOfWeek, {
+          width: "narrow",
+          context: "formatting"
+        });
+      // Tu
+      case "EEEEEE":
+        return localize2.day(dayOfWeek, {
+          width: "short",
+          context: "formatting"
+        });
+      // Tuesday
+      case "EEEE":
+      default:
+        return localize2.day(dayOfWeek, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // Local day of week
+  e: function(date, token, localize2, options) {
+    const dayOfWeek = date.getDay();
+    const localDayOfWeek = (dayOfWeek - options.weekStartsOn + 8) % 7 || 7;
+    switch (token) {
+      // Numerical value (Nth day of week with current locale or weekStartsOn)
+      case "e":
+        return String(localDayOfWeek);
+      // Padded numerical value
+      case "ee":
+        return addLeadingZeros(localDayOfWeek, 2);
+      // 1st, 2nd, ..., 7th
+      case "eo":
+        return localize2.ordinalNumber(localDayOfWeek, { unit: "day" });
+      case "eee":
+        return localize2.day(dayOfWeek, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      // T
+      case "eeeee":
+        return localize2.day(dayOfWeek, {
+          width: "narrow",
+          context: "formatting"
+        });
+      // Tu
+      case "eeeeee":
+        return localize2.day(dayOfWeek, {
+          width: "short",
+          context: "formatting"
+        });
+      // Tuesday
+      case "eeee":
+      default:
+        return localize2.day(dayOfWeek, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // Stand-alone local day of week
+  c: function(date, token, localize2, options) {
+    const dayOfWeek = date.getDay();
+    const localDayOfWeek = (dayOfWeek - options.weekStartsOn + 8) % 7 || 7;
+    switch (token) {
+      // Numerical value (same as in `e`)
+      case "c":
+        return String(localDayOfWeek);
+      // Padded numerical value
+      case "cc":
+        return addLeadingZeros(localDayOfWeek, token.length);
+      // 1st, 2nd, ..., 7th
+      case "co":
+        return localize2.ordinalNumber(localDayOfWeek, { unit: "day" });
+      case "ccc":
+        return localize2.day(dayOfWeek, {
+          width: "abbreviated",
+          context: "standalone"
+        });
+      // T
+      case "ccccc":
+        return localize2.day(dayOfWeek, {
+          width: "narrow",
+          context: "standalone"
+        });
+      // Tu
+      case "cccccc":
+        return localize2.day(dayOfWeek, {
+          width: "short",
+          context: "standalone"
+        });
+      // Tuesday
+      case "cccc":
+      default:
+        return localize2.day(dayOfWeek, {
+          width: "wide",
+          context: "standalone"
+        });
+    }
+  },
+  // ISO day of week
+  i: function(date, token, localize2) {
+    const dayOfWeek = date.getDay();
+    const isoDayOfWeek = dayOfWeek === 0 ? 7 : dayOfWeek;
+    switch (token) {
+      // 2
+      case "i":
+        return String(isoDayOfWeek);
+      // 02
+      case "ii":
+        return addLeadingZeros(isoDayOfWeek, token.length);
+      // 2nd
+      case "io":
+        return localize2.ordinalNumber(isoDayOfWeek, { unit: "day" });
+      // Tue
+      case "iii":
+        return localize2.day(dayOfWeek, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      // T
+      case "iiiii":
+        return localize2.day(dayOfWeek, {
+          width: "narrow",
+          context: "formatting"
+        });
+      // Tu
+      case "iiiiii":
+        return localize2.day(dayOfWeek, {
+          width: "short",
+          context: "formatting"
+        });
+      // Tuesday
+      case "iiii":
+      default:
+        return localize2.day(dayOfWeek, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // AM or PM
+  a: function(date, token, localize2) {
+    const hours = date.getHours();
+    const dayPeriodEnumValue = hours / 12 >= 1 ? "pm" : "am";
+    switch (token) {
+      case "a":
+      case "aa":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      case "aaa":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "abbreviated",
+          context: "formatting"
+        }).toLowerCase();
+      case "aaaaa":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "narrow",
+          context: "formatting"
+        });
+      case "aaaa":
+      default:
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // AM, PM, midnight, noon
+  b: function(date, token, localize2) {
+    const hours = date.getHours();
+    let dayPeriodEnumValue;
+    if (hours === 12) {
+      dayPeriodEnumValue = dayPeriodEnum.noon;
+    } else if (hours === 0) {
+      dayPeriodEnumValue = dayPeriodEnum.midnight;
+    } else {
+      dayPeriodEnumValue = hours / 12 >= 1 ? "pm" : "am";
+    }
+    switch (token) {
+      case "b":
+      case "bb":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      case "bbb":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "abbreviated",
+          context: "formatting"
+        }).toLowerCase();
+      case "bbbbb":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "narrow",
+          context: "formatting"
+        });
+      case "bbbb":
+      default:
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // in the morning, in the afternoon, in the evening, at night
+  B: function(date, token, localize2) {
+    const hours = date.getHours();
+    let dayPeriodEnumValue;
+    if (hours >= 17) {
+      dayPeriodEnumValue = dayPeriodEnum.evening;
+    } else if (hours >= 12) {
+      dayPeriodEnumValue = dayPeriodEnum.afternoon;
+    } else if (hours >= 4) {
+      dayPeriodEnumValue = dayPeriodEnum.morning;
+    } else {
+      dayPeriodEnumValue = dayPeriodEnum.night;
+    }
+    switch (token) {
+      case "B":
+      case "BB":
+      case "BBB":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "abbreviated",
+          context: "formatting"
+        });
+      case "BBBBB":
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "narrow",
+          context: "formatting"
+        });
+      case "BBBB":
+      default:
+        return localize2.dayPeriod(dayPeriodEnumValue, {
+          width: "wide",
+          context: "formatting"
+        });
+    }
+  },
+  // Hour [1-12]
+  h: function(date, token, localize2) {
+    if (token === "ho") {
+      let hours = date.getHours() % 12;
+      if (hours === 0) hours = 12;
+      return localize2.ordinalNumber(hours, { unit: "hour" });
+    }
+    return lightFormatters.h(date, token);
+  },
+  // Hour [0-23]
+  H: function(date, token, localize2) {
+    if (token === "Ho") {
+      return localize2.ordinalNumber(date.getHours(), { unit: "hour" });
+    }
+    return lightFormatters.H(date, token);
+  },
+  // Hour [0-11]
+  K: function(date, token, localize2) {
+    const hours = date.getHours() % 12;
+    if (token === "Ko") {
+      return localize2.ordinalNumber(hours, { unit: "hour" });
+    }
+    return addLeadingZeros(hours, token.length);
+  },
+  // Hour [1-24]
+  k: function(date, token, localize2) {
+    let hours = date.getHours();
+    if (hours === 0) hours = 24;
+    if (token === "ko") {
+      return localize2.ordinalNumber(hours, { unit: "hour" });
+    }
+    return addLeadingZeros(hours, token.length);
+  },
+  // Minute
+  m: function(date, token, localize2) {
+    if (token === "mo") {
+      return localize2.ordinalNumber(date.getMinutes(), { unit: "minute" });
+    }
+    return lightFormatters.m(date, token);
+  },
+  // Second
+  s: function(date, token, localize2) {
+    if (token === "so") {
+      return localize2.ordinalNumber(date.getSeconds(), { unit: "second" });
+    }
+    return lightFormatters.s(date, token);
+  },
+  // Fraction of second
+  S: function(date, token) {
+    return lightFormatters.S(date, token);
+  },
+  // Timezone (ISO-8601. If offset is 0, output is always `'Z'`)
+  X: function(date, token, _localize) {
+    const timezoneOffset = date.getTimezoneOffset();
+    if (timezoneOffset === 0) {
+      return "Z";
+    }
+    switch (token) {
+      // Hours and optional minutes
+      case "X":
+        return formatTimezoneWithOptionalMinutes(timezoneOffset);
+      // Hours, minutes and optional seconds without `:` delimiter
+      // Note: neither ISO-8601 nor JavaScript supports seconds in timezone offsets
+      // so this token always has the same output as `XX`
+      case "XXXX":
+      case "XX":
+        return formatTimezone(timezoneOffset);
+      // Hours, minutes and optional seconds with `:` delimiter
+      // Note: neither ISO-8601 nor JavaScript supports seconds in timezone offsets
+      // so this token always has the same output as `XXX`
+      case "XXXXX":
+      case "XXX":
+      // Hours and minutes with `:` delimiter
+      default:
+        return formatTimezone(timezoneOffset, ":");
+    }
+  },
+  // Timezone (ISO-8601. If offset is 0, output is `'+00:00'` or equivalent)
+  x: function(date, token, _localize) {
+    const timezoneOffset = date.getTimezoneOffset();
+    switch (token) {
+      // Hours and optional minutes
+      case "x":
+        return formatTimezoneWithOptionalMinutes(timezoneOffset);
+      // Hours, minutes and optional seconds without `:` delimiter
+      // Note: neither ISO-8601 nor JavaScript supports seconds in timezone offsets
+      // so this token always has the same output as `xx`
+      case "xxxx":
+      case "xx":
+        return formatTimezone(timezoneOffset);
+      // Hours, minutes and optional seconds with `:` delimiter
+      // Note: neither ISO-8601 nor JavaScript supports seconds in timezone offsets
+      // so this token always has the same output as `xxx`
+      case "xxxxx":
+      case "xxx":
+      // Hours and minutes with `:` delimiter
+      default:
+        return formatTimezone(timezoneOffset, ":");
+    }
+  },
+  // Timezone (GMT)
+  O: function(date, token, _localize) {
+    const timezoneOffset = date.getTimezoneOffset();
+    switch (token) {
+      // Short
+      case "O":
+      case "OO":
+      case "OOO":
+        return "GMT" + formatTimezoneShort(timezoneOffset, ":");
+      // Long
+      case "OOOO":
+      default:
+        return "GMT" + formatTimezone(timezoneOffset, ":");
+    }
+  },
+  // Timezone (specific non-location)
+  z: function(date, token, _localize) {
+    const timezoneOffset = date.getTimezoneOffset();
+    switch (token) {
+      // Short
+      case "z":
+      case "zz":
+      case "zzz":
+        return "GMT" + formatTimezoneShort(timezoneOffset, ":");
+      // Long
+      case "zzzz":
+      default:
+        return "GMT" + formatTimezone(timezoneOffset, ":");
+    }
+  },
+  // Seconds timestamp
+  t: function(date, token, _localize) {
+    const timestamp = Math.trunc(+date / 1e3);
+    return addLeadingZeros(timestamp, token.length);
+  },
+  // Milliseconds timestamp
+  T: function(date, token, _localize) {
+    return addLeadingZeros(+date, token.length);
+  }
+};
+function formatTimezoneShort(offset, delimiter = "") {
+  const sign2 = offset > 0 ? "-" : "+";
+  const absOffset = Math.abs(offset);
+  const hours = Math.trunc(absOffset / 60);
+  const minutes = absOffset % 60;
+  if (minutes === 0) {
+    return sign2 + String(hours);
+  }
+  return sign2 + String(hours) + delimiter + addLeadingZeros(minutes, 2);
+}
+function formatTimezoneWithOptionalMinutes(offset, delimiter) {
+  if (offset % 60 === 0) {
+    const sign2 = offset > 0 ? "-" : "+";
+    return sign2 + addLeadingZeros(Math.abs(offset) / 60, 2);
+  }
+  return formatTimezone(offset, delimiter);
+}
+function formatTimezone(offset, delimiter = "") {
+  const sign2 = offset > 0 ? "-" : "+";
+  const absOffset = Math.abs(offset);
+  const hours = addLeadingZeros(Math.trunc(absOffset / 60), 2);
+  const minutes = addLeadingZeros(absOffset % 60, 2);
+  return sign2 + hours + delimiter + minutes;
+}
+
+// ../node_modules/date-fns/_lib/format/longFormatters.js
+var dateLongFormatter = (pattern, formatLong2) => {
+  switch (pattern) {
+    case "P":
+      return formatLong2.date({ width: "short" });
+    case "PP":
+      return formatLong2.date({ width: "medium" });
+    case "PPP":
+      return formatLong2.date({ width: "long" });
+    case "PPPP":
+    default:
+      return formatLong2.date({ width: "full" });
+  }
+};
+var timeLongFormatter = (pattern, formatLong2) => {
+  switch (pattern) {
+    case "p":
+      return formatLong2.time({ width: "short" });
+    case "pp":
+      return formatLong2.time({ width: "medium" });
+    case "ppp":
+      return formatLong2.time({ width: "long" });
+    case "pppp":
+    default:
+      return formatLong2.time({ width: "full" });
+  }
+};
+var dateTimeLongFormatter = (pattern, formatLong2) => {
+  const matchResult = pattern.match(/(P+)(p+)?/) || [];
+  const datePattern = matchResult[1];
+  const timePattern = matchResult[2];
+  if (!timePattern) {
+    return dateLongFormatter(pattern, formatLong2);
+  }
+  let dateTimeFormat;
+  switch (datePattern) {
+    case "P":
+      dateTimeFormat = formatLong2.dateTime({ width: "short" });
+      break;
+    case "PP":
+      dateTimeFormat = formatLong2.dateTime({ width: "medium" });
+      break;
+    case "PPP":
+      dateTimeFormat = formatLong2.dateTime({ width: "long" });
+      break;
+    case "PPPP":
+    default:
+      dateTimeFormat = formatLong2.dateTime({ width: "full" });
+      break;
+  }
+  return dateTimeFormat.replace("{{date}}", dateLongFormatter(datePattern, formatLong2)).replace("{{time}}", timeLongFormatter(timePattern, formatLong2));
+};
+var longFormatters = {
+  p: timeLongFormatter,
+  P: dateTimeLongFormatter
+};
+
+// ../node_modules/date-fns/_lib/protectedTokens.js
+var dayOfYearTokenRE = /^D+$/;
+var weekYearTokenRE = /^Y+$/;
+var throwTokens = ["D", "DD", "YY", "YYYY"];
+function isProtectedDayOfYearToken(token) {
+  return dayOfYearTokenRE.test(token);
+}
+function isProtectedWeekYearToken(token) {
+  return weekYearTokenRE.test(token);
+}
+function warnOrThrowProtectedError(token, format2, input) {
+  const _message = message(token, format2, input);
+  console.warn(_message);
+  if (throwTokens.includes(token)) throw new RangeError(_message);
+}
+function message(token, format2, input) {
+  const subject = token[0] === "Y" ? "years" : "days of the month";
+  return `Use \`${token.toLowerCase()}\` instead of \`${token}\` (in \`${format2}\`) for formatting ${subject} to the input \`${input}\`; see: https://github.com/date-fns/date-fns/blob/master/docs/unicodeTokens.md`;
+}
+
+// ../node_modules/date-fns/format.js
+var formattingTokensRegExp = /[yYQqMLwIdDecihHKkms]o|(\w)\1*|''|'(''|[^'])+('|$)|./g;
+var longFormattingTokensRegExp = /P+p+|P+|p+|''|'(''|[^'])+('|$)|./g;
+var escapedStringRegExp = /^'([^]*?)'?$/;
+var doubleQuoteRegExp = /''/g;
+var unescapedLatinCharacterRegExp = /[a-zA-Z]/;
+function format(date, formatStr, options) {
+  const defaultOptions2 = getDefaultOptions();
+  const locale = options?.locale ?? defaultOptions2.locale ?? enUS;
+  const firstWeekContainsDate = options?.firstWeekContainsDate ?? options?.locale?.options?.firstWeekContainsDate ?? defaultOptions2.firstWeekContainsDate ?? defaultOptions2.locale?.options?.firstWeekContainsDate ?? 1;
+  const weekStartsOn = options?.weekStartsOn ?? options?.locale?.options?.weekStartsOn ?? defaultOptions2.weekStartsOn ?? defaultOptions2.locale?.options?.weekStartsOn ?? 0;
+  const originalDate = toDate(date, options?.in);
+  if (!isValid(originalDate)) {
+    throw new RangeError("Invalid time value");
+  }
+  let parts = formatStr.match(longFormattingTokensRegExp).map((substring) => {
+    const firstCharacter = substring[0];
+    if (firstCharacter === "p" || firstCharacter === "P") {
+      const longFormatter = longFormatters[firstCharacter];
+      return longFormatter(substring, locale.formatLong);
+    }
+    return substring;
+  }).join("").match(formattingTokensRegExp).map((substring) => {
+    if (substring === "''") {
+      return { isToken: false, value: "'" };
+    }
+    const firstCharacter = substring[0];
+    if (firstCharacter === "'") {
+      return { isToken: false, value: cleanEscapedString(substring) };
+    }
+    if (formatters[firstCharacter]) {
+      return { isToken: true, value: substring };
+    }
+    if (firstCharacter.match(unescapedLatinCharacterRegExp)) {
+      throw new RangeError(
+        "Format string contains an unescaped latin alphabet character `" + firstCharacter + "`"
+      );
+    }
+    return { isToken: false, value: substring };
+  });
+  if (locale.localize.preprocessor) {
+    parts = locale.localize.preprocessor(originalDate, parts);
+  }
+  const formatterOptions = {
+    firstWeekContainsDate,
+    weekStartsOn,
+    locale
+  };
+  return parts.map((part) => {
+    if (!part.isToken) return part.value;
+    const token = part.value;
+    if (!options?.useAdditionalWeekYearTokens && isProtectedWeekYearToken(token) || !options?.useAdditionalDayOfYearTokens && isProtectedDayOfYearToken(token)) {
+      warnOrThrowProtectedError(token, formatStr, String(date));
+    }
+    const formatter = formatters[token[0]];
+    return formatter(originalDate, token, locale.localize, formatterOptions);
+  }).join("");
+}
+function cleanEscapedString(input) {
+  const matched = input.match(escapedStringRegExp);
+  if (!matched) {
+    return input;
+  }
+  return matched[1].replace(doubleQuoteRegExp, "'");
+}
+
+// ../node_modules/date-fns/getDaysInMonth.js
+function getDaysInMonth(date, options) {
+  const _date = toDate(date, options?.in);
+  const year = _date.getFullYear();
+  const monthIndex = _date.getMonth();
+  const lastDayOfMonth = constructFrom(_date, 0);
+  lastDayOfMonth.setFullYear(year, monthIndex + 1, 0);
+  lastDayOfMonth.setHours(0, 0, 0, 0);
+  return lastDayOfMonth.getDate();
+}
+
+// ../node_modules/date-fns/getISODay.js
+function getISODay(date, options) {
+  const day = toDate(date, options?.in).getDay();
+  return day === 0 ? 7 : day;
+}
+
+// ../node_modules/date-fns/subDays.js
+function subDays(date, amount, options) {
+  return addDays(date, -amount, options);
+}
+
+// ../node_modules/date-fns/parseISO.js
+function parseISO(argument, options) {
+  const invalidDate = () => constructFrom(options?.in, NaN);
+  const additionalDigits = options?.additionalDigits ?? 2;
+  const dateStrings = splitDateString(argument);
+  let date;
+  if (dateStrings.date) {
+    const parseYearResult = parseYear(dateStrings.date, additionalDigits);
+    date = parseDate(parseYearResult.restDateString, parseYearResult.year);
+  }
+  if (!date || isNaN(+date)) return invalidDate();
+  const timestamp = +date;
+  let time = 0;
+  let offset;
+  if (dateStrings.time) {
+    time = parseTime(dateStrings.time);
+    if (isNaN(time)) return invalidDate();
+  }
+  if (dateStrings.timezone) {
+    offset = parseTimezone(dateStrings.timezone);
+    if (isNaN(offset)) return invalidDate();
+  } else {
+    const tmpDate = new Date(timestamp + time);
+    const result = toDate(0, options?.in);
+    result.setFullYear(
+      tmpDate.getUTCFullYear(),
+      tmpDate.getUTCMonth(),
+      tmpDate.getUTCDate()
+    );
+    result.setHours(
+      tmpDate.getUTCHours(),
+      tmpDate.getUTCMinutes(),
+      tmpDate.getUTCSeconds(),
+      tmpDate.getUTCMilliseconds()
+    );
+    return result;
+  }
+  return toDate(timestamp + time + offset, options?.in);
+}
+var patterns = {
+  dateTimeDelimiter: /[T ]/,
+  timeZoneDelimiter: /[Z ]/i,
+  timezone: /([Z+-].*)$/
+};
+var dateRegex = /^-?(?:(\d{3})|(\d{2})(?:-?(\d{2}))?|W(\d{2})(?:-?(\d{1}))?|)$/;
+var timeRegex = /^(\d{2}(?:[.,]\d*)?)(?::?(\d{2}(?:[.,]\d*)?))?(?::?(\d{2}(?:[.,]\d*)?))?$/;
+var timezoneRegex = /^([+-])(\d{2})(?::?(\d{2}))?$/;
+function splitDateString(dateString) {
+  const dateStrings = {};
+  const array = dateString.split(patterns.dateTimeDelimiter);
+  let timeString;
+  if (array.length > 2) {
+    return dateStrings;
+  }
+  if (/:/.test(array[0])) {
+    timeString = array[0];
+  } else {
+    dateStrings.date = array[0];
+    timeString = array[1];
+    if (patterns.timeZoneDelimiter.test(dateStrings.date)) {
+      dateStrings.date = dateString.split(patterns.timeZoneDelimiter)[0];
+      timeString = dateString.substr(
+        dateStrings.date.length,
+        dateString.length
+      );
+    }
+  }
+  if (timeString) {
+    const token = patterns.timezone.exec(timeString);
+    if (token) {
+      dateStrings.time = timeString.replace(token[1], "");
+      dateStrings.timezone = token[1];
+    } else {
+      dateStrings.time = timeString;
+    }
+  }
+  return dateStrings;
+}
+function parseYear(dateString, additionalDigits) {
+  const regex = new RegExp(
+    "^(?:(\\d{4}|[+-]\\d{" + (4 + additionalDigits) + "})|(\\d{2}|[+-]\\d{" + (2 + additionalDigits) + "})$)"
+  );
+  const captures = dateString.match(regex);
+  if (!captures) return { year: NaN, restDateString: "" };
+  const year = captures[1] ? parseInt(captures[1]) : null;
+  const century = captures[2] ? parseInt(captures[2]) : null;
+  return {
+    year: century === null ? year : century * 100,
+    restDateString: dateString.slice((captures[1] || captures[2]).length)
+  };
+}
+function parseDate(dateString, year) {
+  if (year === null) return /* @__PURE__ */ new Date(NaN);
+  const captures = dateString.match(dateRegex);
+  if (!captures) return /* @__PURE__ */ new Date(NaN);
+  const isWeekDate = !!captures[4];
+  const dayOfYear = parseDateUnit(captures[1]);
+  const month = parseDateUnit(captures[2]) - 1;
+  const day = parseDateUnit(captures[3]);
+  const week = parseDateUnit(captures[4]);
+  const dayOfWeek = parseDateUnit(captures[5]) - 1;
+  if (isWeekDate) {
+    if (!validateWeekDate(year, week, dayOfWeek)) {
+      return /* @__PURE__ */ new Date(NaN);
+    }
+    return dayOfISOWeekYear(year, week, dayOfWeek);
+  } else {
+    const date = /* @__PURE__ */ new Date(0);
+    if (!validateDate(year, month, day) || !validateDayOfYearDate(year, dayOfYear)) {
+      return /* @__PURE__ */ new Date(NaN);
+    }
+    date.setUTCFullYear(year, month, Math.max(dayOfYear, day));
+    return date;
+  }
+}
+function parseDateUnit(value) {
+  return value ? parseInt(value) : 1;
+}
+function parseTime(timeString) {
+  const captures = timeString.match(timeRegex);
+  if (!captures) return NaN;
+  const hours = parseTimeUnit(captures[1]);
+  const minutes = parseTimeUnit(captures[2]);
+  const seconds = parseTimeUnit(captures[3]);
+  if (!validateTime(hours, minutes, seconds)) {
+    return NaN;
+  }
+  return hours * millisecondsInHour + minutes * millisecondsInMinute + seconds * 1e3;
+}
+function parseTimeUnit(value) {
+  return value && parseFloat(value.replace(",", ".")) || 0;
+}
+function parseTimezone(timezoneString) {
+  if (timezoneString === "Z") return 0;
+  const captures = timezoneString.match(timezoneRegex);
+  if (!captures) return 0;
+  const sign2 = captures[1] === "+" ? -1 : 1;
+  const hours = parseInt(captures[2]);
+  const minutes = captures[3] && parseInt(captures[3]) || 0;
+  if (!validateTimezone(hours, minutes)) {
+    return NaN;
+  }
+  return sign2 * (hours * millisecondsInHour + minutes * millisecondsInMinute);
+}
+function dayOfISOWeekYear(isoWeekYear, week, day) {
+  const date = /* @__PURE__ */ new Date(0);
+  date.setUTCFullYear(isoWeekYear, 0, 4);
+  const fourthOfJanuaryDay = date.getUTCDay() || 7;
+  const diff = (week - 1) * 7 + day + 1 - fourthOfJanuaryDay;
+  date.setUTCDate(date.getUTCDate() + diff);
+  return date;
+}
+var daysInMonths = [31, null, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function isLeapYearIndex(year) {
+  return year % 400 === 0 || year % 4 === 0 && year % 100 !== 0;
+}
+function validateDate(year, month, date) {
+  return month >= 0 && month <= 11 && date >= 1 && date <= (daysInMonths[month] || (isLeapYearIndex(year) ? 29 : 28));
+}
+function validateDayOfYearDate(year, dayOfYear) {
+  return dayOfYear >= 1 && dayOfYear <= (isLeapYearIndex(year) ? 366 : 365);
+}
+function validateWeekDate(_year, week, day) {
+  return week >= 1 && week <= 53 && day >= 0 && day <= 6;
+}
+function validateTime(hours, minutes, seconds) {
+  if (hours === 24) {
+    return minutes === 0 && seconds === 0;
+  }
+  return seconds >= 0 && seconds < 60 && minutes >= 0 && minutes < 60 && hours >= 0 && hours < 25;
+}
+function validateTimezone(_hours, minutes) {
+  return minutes >= 0 && minutes <= 59;
+}
+
+// ../node_modules/date-fns/setMonth.js
+function setMonth(date, month, options) {
+  const _date = toDate(date, options?.in);
+  const year = _date.getFullYear();
+  const day = _date.getDate();
+  const midMonth = constructFrom(options?.in || date, 0);
+  midMonth.setFullYear(year, month, 15);
+  midMonth.setHours(0, 0, 0, 0);
+  const daysInMonth = getDaysInMonth(midMonth);
+  _date.setMonth(month, Math.min(day, daysInMonth));
+  return _date;
+}
+
+// ../src/utils/uuid.ts
+function generateUUID() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0;
+    const v = c === "x" ? r : r & 3 | 8;
+    return v.toString(16);
+  });
+}
+
+// ../src/features/contents/lib/contentPipeline.ts
+var CONTENT_STATUS = {
+  IDEIA: "Ideia",
+  ROTEIRO: "Roteiro",
+  REVISADO: "Revisado",
+  PRODUCAO: "Produ\xE7\xE3o",
+  EDICAO: "Edi\xE7\xE3o",
+  /** A chave ficou com o nome antigo; o valor gravado passou a ser "Publicado". */
+  POSTADO: "Publicado"
+};
+var LEGACY_STATUS_TO_CANONICAL = {
+  "Pronto para Gravar": CONTENT_STATUS.PRODUCAO,
+  Gravado: CONTENT_STATUS.EDICAO,
+  "A Editar": CONTENT_STATUS.EDICAO,
+  Editado: CONTENT_STATUS.EDICAO,
+  Programado: CONTENT_STATUS.EDICAO,
+  Postado: CONTENT_STATUS.POSTADO
+};
+function normalizeContentStatus(status) {
+  return LEGACY_STATUS_TO_CANONICAL[status] ?? status;
+}
+var STATUS_ORDER = [
+  CONTENT_STATUS.IDEIA,
+  CONTENT_STATUS.ROTEIRO,
+  CONTENT_STATUS.REVISADO,
+  CONTENT_STATUS.PRODUCAO,
+  CONTENT_STATUS.EDICAO,
+  CONTENT_STATUS.POSTADO
+];
+
+// ../src/components/ui/platformName.ts
+function platformKey(name) {
+  return name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("pt-BR").replace(/\s+/g, "");
+}
+
+// ../src/features/contas/lib/contas.ts
+var REDE_ROTULO = {
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  blog: "Blog/site",
+  outra: "Outra plataforma"
+};
+var ROTULO_REDE_DO_FILTRO = {
+  ...REDE_ROTULO,
+  youtube: "YouTube (v\xEDdeo longo)",
+  "youtube-shorts": "YouTube Shorts",
+  "instagram-video": "Instagram (v\xEDdeo)",
+  "instagram-carrossel": "Instagram (carrossel)",
+  "tiktok-video": "TikTok (v\xEDdeo)",
+  "tiktok-carrossel": "TikTok (carrossel)"
+};
+
+// ../src/features/editorial/lib/destinations.ts
+function mesmoDestino(ref, plataforma) {
+  if (!ref) return false;
+  if (ref === plataforma.id || ref === plataforma.nome) return true;
+  return platformKey(ref) === platformKey(plataforma.nome);
+}
+function resolverRedeReferencia(redeReferenciaId, plataformas) {
+  if (!redeReferenciaId) return null;
+  return plataformas.find((plataforma) => mesmoDestino(redeReferenciaId, plataforma)) ?? { id: redeReferenciaId, nome: redeReferenciaId };
+}
+
+// ../src/features/editorial/lib/cicloPublicacao.ts
+function cicloDaPublicacao(publicacao) {
+  if (typeof publicacao.ciclo === "number" && publicacao.ciclo >= 1) return publicacao.ciclo;
+  return publicacao.publicationKind === "repost" ? 2 : 1;
+}
+
+// ../src/lib/semana.ts
+var INICIO_DA_SEMANA = 1;
+var SEMANA = { weekStartsOn: INICIO_DA_SEMANA };
+
+// ../src/features/editorial/lib/frequenciaSerie.ts
+function numeroFaixa(valor) {
+  if (typeof valor !== "number" || !Number.isFinite(valor) || valor < 0) return null;
+  return valor;
+}
+function avaliarFaixaFrequencia(realizado, faixa) {
+  if (!faixa) return "sem-meta";
+  const minimo = numeroFaixa(faixa.minimo);
+  const meta = numeroFaixa(faixa.meta ?? faixa.vezes);
+  const maximo = numeroFaixa(faixa.maximo);
+  if (minimo == null && meta == null && maximo == null) return "sem-meta";
+  if (maximo != null && realizado > maximo) return "excesso";
+  if (minimo != null && realizado < minimo) return "abaixo-minimo";
+  if (meta != null) {
+    if (realizado < meta) return "aceitavel";
+    if (realizado === meta) return "atingido";
+    return "permitido";
+  }
+  if (minimo != null) {
+    return realizado === minimo ? "atingido" : "permitido";
+  }
+  return "permitido";
+}
+var MESES_DO_BLOCO = { mes: 1, bimestre: 2, trimestre: 3, semestre: 6 };
+var DIAS_QUINZENA = 14;
+function texto(value) {
+  return value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+}
+function diaIso(value) {
+  if (!value) return null;
+  const candidato = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(candidato)) return null;
+  const data = parseISO(candidato);
+  if (Number.isNaN(data.getTime())) return null;
+  return format(data, "yyyy-MM-dd") === candidato ? candidato : null;
+}
+function iso(data) {
+  return format(data, "yyyy-MM-dd");
+}
+function unidadeDe(value) {
+  if (!value?.trim()) return null;
+  const chave = texto(value);
+  if (chave === "semana" || chave === "semanal") return "semana";
+  if (chave === "quinzena" || chave === "quinzenal") return "quinzena";
+  if (chave === "mes" || chave === "mensal") return "mes";
+  if (chave === "bimestre" || chave === "bimestral") return "bimestre";
+  if (chave === "trimestre" || chave === "trimestral") return "trimestre";
+  if (chave === "semestre" || chave === "semestral") return "semestre";
+  if (chave === "sob demanda") return "sob-demanda";
+  return null;
+}
+function vezesDe(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+function vezesContaveis(freq) {
+  if (freq.vezes !== null) return freq.vezes;
+  if (typeof freq.minimo === "number" && Number.isFinite(freq.minimo)) return freq.minimo;
+  if (typeof freq.maximo === "number" && Number.isFinite(freq.maximo)) return 0;
+  return 1;
+}
+function lerFrequencia(input) {
+  const lida = lerFrequenciaSemAncora(input);
+  const ancora = diaIso(input.ancora);
+  return ancora ? { ...lida, ancora } : lida;
+}
+function lerFrequenciaSemAncora(input) {
+  const aPartirDe = diaIso(input.aPartirDe);
+  const unidade = unidadeDe(input.unidade);
+  const minimo = vezesDe(input.minimo);
+  const vezes = vezesDe(input.vezes ?? input.meta);
+  const maximo = vezesDe(input.maximo);
+  const temAlgumNumero = minimo !== null || vezes !== null || maximo !== null;
+  if (unidade === "sob-demanda" || unidade && temAlgumNumero) {
+    const base = {
+      vezes: unidade === "sob-demanda" ? null : vezes,
+      unidade,
+      aPartirDe
+    };
+    if (unidade !== "sob-demanda") {
+      if (minimo !== null) base.minimo = minimo;
+      if (maximo !== null) base.maximo = maximo;
+    }
+    return base;
+  }
+  const legado = texto(input.frequenciaRecomendada ?? "");
+  if (legado === "semanal") return { vezes: 1, unidade: "semana", aPartirDe };
+  if (legado === "quinzenal") return { vezes: 1, unidade: "quinzena", aPartirDe };
+  if (legado === "mensal") return { vezes: 1, unidade: "mes", aPartirDe };
+  if (legado === "bimestral") return { vezes: 1, unidade: "bimestre", aPartirDe };
+  if (legado === "trimestral") return { vezes: 1, unidade: "trimestre", aPartirDe };
+  if (legado === "semestral") return { vezes: 1, unidade: "semestre", aPartirDe };
+  return { vezes: null, unidade: "sob-demanda", aPartirDe };
+}
+function expectativaSemana(vezes, inicio, fim) {
+  let cursor = startOfWeek(parseISO(inicio), SEMANA);
+  let total = 0;
+  while (iso(cursor) <= fim) {
+    const fimDaSemana = endOfWeek(cursor, SEMANA);
+    const comeco = iso(cursor) > inicio ? iso(cursor) : inicio;
+    const termo = iso(fimDaSemana) < fim ? iso(fimDaSemana) : fim;
+    const dias = differenceInCalendarDays(parseISO(termo), parseISO(comeco)) + 1;
+    total += dias >= 7 ? vezes : Math.round(vezes * dias / 7);
+    cursor = addDays(fimDaSemana, 1);
+  }
+  return total;
+}
+function expectativaQuinzena(vezes, ancoraIso, inicio, fim, antesDaAncora = false) {
+  const ancora = parseISO(ancoraIso);
+  const diasAteORecorte = differenceInCalendarDays(parseISO(inicio), ancora);
+  const passo = Math.ceil(diasAteORecorte / DIAS_QUINZENA);
+  let indice = antesDaAncora ? passo : Math.max(0, passo);
+  let total = 0;
+  while (indice < 1e4) {
+    const comeco = addDays(ancora, indice * DIAS_QUINZENA);
+    const comecoIso = iso(comeco);
+    if (comecoIso > fim) break;
+    const termoIso = iso(addDays(comeco, DIAS_QUINZENA - 1));
+    if (comecoIso >= inicio && termoIso <= fim) total += vezes;
+    indice += 1;
+  }
+  return total;
+}
+function mesesDoBloco(unidade) {
+  return unidade in MESES_DO_BLOCO ? MESES_DO_BLOCO[unidade] : null;
+}
+function inicioDoBloco(data, meses) {
+  const base = startOfMonth(data);
+  return setMonth(base, Math.floor(base.getMonth() / meses) * meses);
+}
+function blocosNoIntervalo(inicio, fim, meses) {
+  let cursor = inicioDoBloco(parseISO(inicio), meses);
+  const lista = [];
+  while (iso(cursor) <= fim) {
+    lista.push({ inicio: iso(cursor), fim: iso(endOfMonth(addMonths(cursor, meses - 1))) });
+    cursor = addMonths(cursor, meses);
+  }
+  return lista;
+}
+function expectativaBloco(vezes, inicio, fim, meses) {
+  let total = 0;
+  for (const bloco of blocosNoIntervalo(inicio, fim, meses)) {
+    if (bloco.inicio >= inicio && bloco.fim <= fim) total += vezes;
+  }
+  return total;
+}
+function expectativaNoIntervalo(freq, inicio, fim) {
+  if (freq.unidade === "sob-demanda") return null;
+  const inicioValido = diaIso(inicio);
+  const fimValido = diaIso(fim);
+  if (!inicioValido || !fimValido || inicioValido > fimValido) return 0;
+  const partida = diaIso(freq.aPartirDe);
+  if (partida && partida > fimValido) return 0;
+  const recorte = partida && partida > inicioValido ? partida : inicioValido;
+  const vezes = vezesContaveis(freq);
+  if (freq.unidade === "semana") return expectativaSemana(vezes, recorte, fimValido);
+  if (freq.unidade === "quinzena") {
+    const ancora = diaIso(freq.ancora);
+    if (!partida && ancora) return expectativaQuinzena(vezes, ancora, recorte, fimValido, true);
+    return expectativaQuinzena(vezes, partida ?? inicioValido, recorte, fimValido);
+  }
+  const meses = mesesDoBloco(freq.unidade);
+  return meses ? expectativaBloco(vezes, recorte, fimValido, meses) : 0;
+}
+
+// ../src/features/editorial/lib/pilarDaSerie.ts
+function pilarPrincipalDaSerie(serie) {
+  if (!serie) return null;
+  const principal = serie.pilarPrincipalId?.trim();
+  if (principal) return principal;
+  return serie.pilarIds?.find((id) => id.trim()) ?? null;
+}
+
+// ../src/features/editorial/lib/serieArvore.ts
+function raizSemTipoEhFamilia(serieId, series) {
+  const raiz = series.find((serie) => serie.id === serieId);
+  if (raiz?.usaTemporadas === true) return false;
+  const filhos = series.filter((serie) => serie.parentId === serieId);
+  if (filhos.some((filho) => filho.tipoAgrupamento === "quadro")) return false;
+  return filhos.some((filho) => series.some((neto) => neto.parentId === filho.id));
+}
+function filhosDaSerie(serieId, series) {
+  return series.filter((serie) => serie.parentId === serieId).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, "pt-BR"));
+}
+function idsDaSubarvore(serieId, series) {
+  const porPai = /* @__PURE__ */ new Map();
+  for (const serie of series) {
+    const pai = serie.parentId?.trim();
+    if (!pai) continue;
+    const lista = porPai.get(pai) ?? [];
+    lista.push(serie.id);
+    porPai.set(pai, lista);
+  }
+  const out = /* @__PURE__ */ new Set([serieId]);
+  const fila = [serieId];
+  while (fila.length > 0) {
+    const atual = fila.pop();
+    for (const filho of porPai.get(atual) ?? []) {
+      if (out.has(filho)) continue;
+      out.add(filho);
+      fila.push(filho);
+    }
+  }
+  return out;
+}
+function caminhoDaSerie(serieId, series) {
+  const porId = new Map(series.map((serie) => [serie.id, serie]));
+  const caminho = [];
+  const vistos = /* @__PURE__ */ new Set();
+  let cursor = serieId;
+  while (cursor) {
+    if (vistos.has(cursor)) break;
+    vistos.add(cursor);
+    const no = porId.get(cursor);
+    if (!no) break;
+    caminho.unshift(no);
+    cursor = no.parentId?.trim() || null;
+  }
+  return caminho;
+}
+function ancestraisDaSerie(serieId, series) {
+  const caminho = caminhoDaSerie(serieId, series);
+  return caminho.slice(0, -1).reverse();
+}
+function formariaCicloParent(serieId, parentId, series) {
+  if (!parentId) return false;
+  if (parentId === serieId) return true;
+  const porId = new Map(series.map((serie) => [serie.id, serie]));
+  if (!porId.has(parentId)) return false;
+  const vistos = /* @__PURE__ */ new Set([serieId]);
+  let cursor = parentId;
+  while (cursor) {
+    if (vistos.has(cursor)) return true;
+    vistos.add(cursor);
+    cursor = porId.get(cursor)?.parentId?.trim() || null;
+  }
+  return false;
+}
+
+// ../src/features/editorial/lib/estadoEditorial.ts
+var MODOS_PARTICIPACAO = ["recorrente", "alternada", "sob-demanda"];
+var SITUACOES_SERIE = ["ativa", "pausada", "arquivada"];
+var MODOS_SET = new Set(MODOS_PARTICIPACAO);
+var SITUACOES_SET = new Set(SITUACOES_SERIE);
+function ehModoParticipacao(valor) {
+  return typeof valor === "string" && MODOS_SET.has(valor);
+}
+function ehSituacaoSerie(valor) {
+  return typeof valor === "string" && SITUACOES_SET.has(valor);
+}
+function modoDaSerie(serie) {
+  if (!serie) return "recorrente";
+  if (ehModoParticipacao(serie.modoParticipacao)) return serie.modoParticipacao;
+  switch (serie.estadoEditorial) {
+    case "alternada":
+      return "alternada";
+    case "sob-demanda":
+    case "experimental":
+      return "sob-demanda";
+    case "fixa":
+    case "em-temporada":
+    case "pausada":
+    case "encerrada":
+      return "recorrente";
+    default:
+      if (serie.status === "rascunho") return "sob-demanda";
+      return "recorrente";
+  }
+}
+function situacaoDaSerie(serie) {
+  if (!serie) return "ativa";
+  if (ehSituacaoSerie(serie.situacao)) return serie.situacao;
+  if (serie.estadoEditorial === "pausada") return "pausada";
+  if (serie.estadoEditorial === "encerrada") return "arquivada";
+  if (serie.estadoEditorial) return "ativa";
+  if (serie.status === "arquivada" || serie.ativa === false) return "arquivada";
+  return "ativa";
+}
+function situacaoEfetiva(serie, hoje = hojeLocal()) {
+  const situacao = situacaoDaSerie(serie);
+  if (situacao === "pausada" && serie?.retomarEm && serie.retomarEm.slice(0, 10) <= hoje) {
+    return "ativa";
+  }
+  return situacao;
+}
+function entraNaCobranca(serie, intervalo, hoje) {
+  if (!serie) return false;
+  const dia4 = hoje ?? hojeLocal();
+  if (situacaoEfetiva(serie, dia4) !== "ativa") return false;
+  if (modoDaSerie(serie) === "sob-demanda") return false;
+  const periodo = periodoDoEstado(serie);
+  if (!periodo) return true;
+  const alvo = intervalo ?? { inicio: dia4, fim: dia4 };
+  if (periodo.inicio && periodo.inicio > alvo.fim) return false;
+  if (periodo.fim && periodo.fim < alvo.inicio) return false;
+  return true;
+}
+var STATUS_IGNORADO_PAUSA = /* @__PURE__ */ new Set(["cancelado", "descartado", "arquivado"]);
+function dataNoIntervaloPausa(data, inicio, fim) {
+  if (!data) return null;
+  const dia4 = data.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia4)) return null;
+  if (dia4 < inicio.slice(0, 10)) return null;
+  if (fim && dia4 > fim.slice(0, 10)) return null;
+  return dia4;
+}
+function conflitosDePausa(serieId, inicio, fim, contents = [], agendaItems = []) {
+  const conflitos = [];
+  const inicioDia = inicio.slice(0, 10);
+  const fimDia = fim ? fim.slice(0, 10) : null;
+  for (const content of contents) {
+    const idDaSerie = content.serieId ?? content.seriesId ?? null;
+    if (idDaSerie !== serieId) continue;
+    if (content.status && STATUS_IGNORADO_PAUSA.has(content.status.toLowerCase())) continue;
+    const datas = /* @__PURE__ */ new Set();
+    if (Array.isArray(content.publications) && content.publications.length > 0) {
+      for (const pub of content.publications) {
+        if (pub.status && STATUS_IGNORADO_PAUSA.has(pub.status.toLowerCase())) continue;
+        const dia4 = dataNoIntervaloPausa(pub.scheduledDate ?? pub.publishedAt, inicioDia, fimDia);
+        if (dia4) datas.add(dia4);
+      }
+    }
+    if (datas.size === 0) {
+      const dia4 = dataNoIntervaloPausa(content.scheduledDate ?? content.dataPublicacao, inicioDia, fimDia);
+      if (dia4) datas.add(dia4);
+    }
+    const titulo = content.title?.trim() || "Conte\xFAdo agendado";
+    for (const data of [...datas].sort()) {
+      conflitos.push({
+        tipo: "conteudo",
+        id: content.id,
+        titulo,
+        data,
+        mensagem: `"${titulo}" est\xE1 agendado para ${curta(data)} durante a pausa e n\xE3o ser\xE1 cancelado automaticamente.`
+      });
+    }
+  }
+  for (const item of agendaItems) {
+    const idDaSerie = item.serieId ?? item.seriesId ?? null;
+    if (idDaSerie !== serieId) continue;
+    if (item.status && STATUS_IGNORADO_PAUSA.has(item.status.toLowerCase())) continue;
+    const dia4 = dataNoIntervaloPausa(item.date ?? item.data, inicioDia, fimDia);
+    if (!dia4) continue;
+    const titulo = item.title?.trim() || item.titulo?.trim() || "Compromisso";
+    conflitos.push({
+      tipo: "compromisso",
+      id: item.id,
+      titulo,
+      data: dia4,
+      mensagem: `Compromisso "${titulo}" em ${curta(dia4)} cai durante a pausa e permanece mantido na agenda.`
+    });
+  }
+  return conflitos.sort((a, b) => a.data.localeCompare(b.data) || a.titulo.localeCompare(b.titulo, "pt-BR"));
+}
+function estadoDaSerie(serie) {
+  if (!serie) return "fixa";
+  if (serie.estadoEditorial) return serie.estadoEditorial;
+  if (serie.situacao === "pausada") return "pausada";
+  if (serie.situacao === "arquivada") return "encerrada";
+  if (serie.modoParticipacao === "alternada") return "alternada";
+  if (serie.modoParticipacao === "sob-demanda") return "sob-demanda";
+  if (serie.status === "rascunho") return "experimental";
+  if (serie.status === "arquivada" || serie.ativa === false) return "encerrada";
+  return "fixa";
+}
+function estadoOperacional(estado) {
+  return estado !== "pausada" && estado !== "encerrada";
+}
+function serieOperacional(serie) {
+  return estadoOperacional(estadoDaSerie(serie));
+}
+function estadoNaGrade(estado) {
+  return estado === "fixa" || estado === "alternada" || estado === "em-temporada";
+}
+function periodoDoEstado(serie) {
+  if (estadoDaSerie(serie) !== "em-temporada") return null;
+  return { inicio: serie.estadoInicio?.slice(0, 10) || null, fim: serie.estadoFim?.slice(0, 10) || null };
+}
+function geraPendencia(serie, intervalo, hoje) {
+  if (!serie) return false;
+  const estado = estadoDaSerie(serie);
+  if (!estadoNaGrade(estado)) return false;
+  const periodo = periodoDoEstado(serie);
+  if (!periodo) return true;
+  const alvo = intervalo ?? (() => {
+    const dia4 = hoje ?? hojeLocal();
+    return { inicio: dia4, fim: dia4 };
+  })();
+  if (periodo.inicio && periodo.inicio > alvo.fim) return false;
+  if (periodo.fim && periodo.fim < alvo.inicio) return false;
+  return true;
+}
+function chaveDoRodizio(serie) {
+  const parentId = serie.parentId?.trim();
+  return parentId ? `rodizio:${parentId}` : null;
+}
+function membrosDoRodizio(serie, series) {
+  if (modoDaSerie(serie) !== "alternada") return [serie];
+  const chave = chaveDoRodizio(serie);
+  if (!chave) return [];
+  return series.filter((item) => modoDaSerie(item) === "alternada" && chaveDoRodizio(item) === chave).sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id));
+}
+function curta(dia4) {
+  const [, mes, data] = dia4.slice(0, 10).split("-");
+  return `${data}/${mes}`;
+}
+function hojeLocal() {
+  const agora = /* @__PURE__ */ new Date();
+  const mes = String(agora.getMonth() + 1).padStart(2, "0");
+  const dia4 = String(agora.getDate()).padStart(2, "0");
+  return `${agora.getFullYear()}-${mes}-${dia4}`;
+}
+
+// ../src/features/editorial/lib/avisosEditoriais.ts
+var GRUPOS_DE_AVISOS = [
+  {
+    id: "capacidade",
+    titulo: "Publica\xE7\xE3o e produ\xE7\xE3o",
+    avisos: [
+      { tipo: "vespera-sem-pronto", titulo: "V\xEDdeo por gravar", descricao: "Me avise quando a data de publicar estiver chegando e ainda faltar gravar." },
+      { tipo: "capacidade-semana", titulo: "Capacidade da semana", descricao: "Me avise quando a semana pedir mais roteiros do que cabem nos dias de grava\xE7\xE3o." },
+      { tipo: "gravacoes-no-dia", titulo: "Grava\xE7\xF5es demais no dia", descricao: "Me avise quando um dia passar do teto de grava\xE7\xF5es." },
+      { tipo: "gravacao-antecedencia", titulo: "Vai precisar gravar", descricao: "Me avise quando os v\xEDdeos da anteced\xEAncia passarem da meta de grava\xE7\xE3o da semana. Sem essa meta, uso o teto de postagem. N\xE3o bloqueia." },
+      { tipo: "faixa-abaixo", titulo: "Abaixo da faixa", descricao: "Me avise quando a semana ficar abaixo do m\xEDnimo. Sem m\xEDnimo, uso a meta." },
+      { tipo: "faixa-acima", titulo: "Acima da faixa", descricao: "Me avise quando a semana passar do m\xE1ximo. Sem m\xE1ximo, uso a meta. N\xE3o bloqueia." },
+      { tipo: "faixa-config", titulo: "Faixa incoerente", descricao: "Me avise quando os formatos de uma conta passarem do m\xE1ximo dela, ou um formato de c\xE2mera pedir mais do que a grava\xE7\xE3o geral. D\xE1 para salvar assim." },
+      { tipo: "videos-dia-abaixo", titulo: "Poucos v\xEDdeos no dia", descricao: "Me avise quando um dia de grava\xE7\xE3o ficar abaixo do m\xEDnimo. Sem m\xEDnimo, uso a meta." },
+      { tipo: "videos-dia-acima", titulo: "V\xEDdeos demais no dia", descricao: "Me avise quando um dia de grava\xE7\xE3o passar do m\xE1ximo. Sem m\xE1ximo, uso a meta." }
+    ]
+  },
+  {
+    id: "continuidade",
+    titulo: "Continuidade",
+    avisos: [
+      { tipo: "serie-abaixo", titulo: "Frequ\xEAncia abaixo da meta", descricao: "Me avise quando os epis\xF3dios estiverem saindo num ritmo menor do que planejei." },
+      { tipo: "serie-acima", titulo: "Frequ\xEAncia acima da meta", descricao: "Me avise quando os epis\xF3dios passarem do ritmo que planejei." },
+      { tipo: "serie-reservada", titulo: "Meta s\xF3 com post-it", descricao: "Me avise quando a meta s\xF3 fechar com um post-it que ainda n\xE3o virou roteiro." },
+      { tipo: "ausencia-12-dias", titulo: "Sem apari\xE7\xE3o em 12 dias", descricao: "Me avise quando uma s\xE9rie acompanhada n\xE3o aparecer nos pr\xF3ximos 12 dias." },
+      { tipo: "ausencia-mes", titulo: "Sem apari\xE7\xE3o no m\xEAs", descricao: "Me avise quando, perto do fim do m\xEAs, uma s\xE9rie acompanhada ainda n\xE3o tiver aparecido." },
+      { tipo: "distancia", titulo: "Intervalo sem epis\xF3dio", descricao: "Me avise quando passar do intervalo que escolhi entre epis\xF3dios." },
+      { tipo: "dias-seguidos", titulo: "Epis\xF3dios em dias seguidos", descricao: "Me avise quando epis\xF3dios do mesmo quadro ou s\xE9rie ficarem em dias seguidos." }
+    ]
+  },
+  {
+    id: "assuntos",
+    titulo: "Distribui\xE7\xE3o de conte\xFAdo",
+    avisos: [
+      { tipo: "obra-repetida", titulo: "Obra repetida", descricao: "Me avise quando a mesma obra aparecer v\xE1rias vezes em poucos dias." },
+      { tipo: "tema-concentrado", titulo: "Assunto concentrado", descricao: "Me avise quando um assunto ocupar grande parte do per\xEDodo." },
+      { tipo: "saturacao-quadro", titulo: "Mesmo quadro na semana", descricao: "Me avise quando o mesmo quadro passar do limite na semana." }
+    ]
+  }
+];
+var TIPOS_AVISO_CONFIGURAVEIS = GRUPOS_DE_AVISOS.flatMap((grupo) => grupo.avisos.map((aviso) => aviso.tipo));
+var TIPOS = new Set(TIPOS_AVISO_CONFIGURAVEIS);
+
+// ../src/features/editorial/lib/formatosVisuais.ts
+var FORMATOS_VISUAIS_PADRAO = [
+  "Talking Head",
+  "Esquete",
+  "Vlog",
+  "POV",
+  "Tela verde",
+  "React",
+  "Narrado",
+  "Misto"
+];
+function normalizarChave(valor) {
+  return valor.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+}
+var MAPA_VISUAL_PADRAO = new Map(
+  FORMATOS_VISUAIS_PADRAO.map((item) => [normalizarChave(item), item])
+);
+
+// ../src/features/editorial/lib/concentracao.ts
+var LIMITES_CONCENTRACAO_PADRAO = {
+  contarSequencia: true,
+  assuntoRepeticoes: 2,
+  assuntoJanelaDias: 7,
+  obraRepeticoes: 2,
+  obraJanelaDias: 7,
+  assuntoFracaoMax: 1 / 3,
+  assuntoMinPautas: 3
+};
+
+// ../src/features/editorial/lib/metaDoPeriodo.ts
+var MESES = {
+  janeiro: 1,
+  jan: 1,
+  fevereiro: 2,
+  fev: 2,
+  marco: 3,
+  mar: 3,
+  abril: 4,
+  abr: 4,
+  maio: 5,
+  mai: 5,
+  junho: 6,
+  jun: 6,
+  julho: 7,
+  jul: 7,
+  agosto: 8,
+  ago: 8,
+  setembro: 9,
+  set: 9,
+  outubro: 10,
+  out: 10,
+  novembro: 11,
+  nov: 11,
+  dezembro: 12,
+  dez: 12
+};
+var NOME_MES = Object.keys(MESES).sort((a, b) => b.length - a.length).join("|");
+
+// ../src/features/editorial/lib/pausas.ts
+function pausaValePara(pausa, alvo) {
+  switch (alvo.tipo) {
+    case "publicacao":
+      return pausa.escopo === "publicacao";
+    case "conta":
+      return pausa.escopo === "publicacao" || pausa.escopo === "conta" && pausa.platformId === alvo.platformId;
+    case "serie":
+      return pausa.escopo === "publicacao" || pausa.escopo === "serie" && pausa.serieId != null && alvo.serieIds.has(pausa.serieId);
+    case "gravacao":
+      return pausa.escopo === "gravacao" || pausa.escopo === "producao";
+    case "producao":
+      return pausa.escopo === "producao";
+  }
+}
+function diasDePausa(pausas, alvo, intervalo) {
+  const dias = /* @__PURE__ */ new Set();
+  for (const pausa of pausas) {
+    if (!pausaValePara(pausa, alvo)) continue;
+    const ini = pausa.inicio > intervalo.inicio ? pausa.inicio : intervalo.inicio;
+    const fim = pausa.fim < intervalo.fim ? pausa.fim : intervalo.fim;
+    if (ini > fim) continue;
+    let cursor = parseISO(ini);
+    const termo = parseISO(fim);
+    while (cursor <= termo) {
+      dias.add(format(cursor, "yyyy-MM-dd"));
+      cursor = addDays(cursor, 1);
+    }
+  }
+  return [...dias].sort();
+}
+function intervaloTodoPausado(pausas, alvo, intervalo) {
+  const dias = diasDePausa(pausas, alvo, intervalo);
+  if (dias.length === 0) return false;
+  let total = 0;
+  let cursor = parseISO(intervalo.inicio);
+  const termo = parseISO(intervalo.fim);
+  while (cursor <= termo) {
+    total += 1;
+    cursor = addDays(cursor, 1);
+  }
+  return dias.length === total;
+}
+
+// ../src/features/editorial/lib/regraDeOuro.ts
+var LIMITE_REGRA_DE_OURO_PADRAO = 1;
+var LIMITE_REGRA_DE_OURO_MAXIMO = 7;
+function normalizarLimiteDaRegraDeOuro(valor) {
+  if (typeof valor !== "number" || !Number.isInteger(valor)) return null;
+  return valor >= 1 && valor <= LIMITE_REGRA_DE_OURO_MAXIMO ? valor : null;
+}
+var CHAVE_LIMITE_REGRA_DE_OURO = "regra-de-ouro-limite";
+function limiteDaRegraNosAvisos(avisos2) {
+  if (!avisos2 || typeof avisos2 !== "object" || Array.isArray(avisos2)) return LIMITE_REGRA_DE_OURO_PADRAO;
+  return normalizarLimiteDaRegraDeOuro(avisos2[CHAVE_LIMITE_REGRA_DE_OURO]) ?? LIMITE_REGRA_DE_OURO_PADRAO;
+}
+var MAXIMO_DA_REGRA_DE_OURO = {
+  semana: 1,
+  quinzena: 2,
+  mes: 4,
+  bimestre: 8,
+  trimestre: 13,
+  semestre: 26
+};
+function ehUnidadeDaMeta(valor) {
+  return typeof valor === "string" && Object.prototype.hasOwnProperty.call(MAXIMO_DA_REGRA_DE_OURO, valor);
+}
+function tipoNaArvore(serieId, series) {
+  const porId = new Map(series.map((serie) => [serie.id, serie]));
+  const vistos = /* @__PURE__ */ new Set();
+  const resolver = (id) => {
+    const serie = porId.get(id);
+    if (!serie) return "serie";
+    if (serie.tipoAgrupamento) return serie.tipoAgrupamento;
+    if (vistos.has(id)) return "serie";
+    vistos.add(id);
+    const paiId = serie.parentId?.trim();
+    if (!paiId || !porId.has(paiId)) return raizSemTipoEhFamilia(id, series) ? "familia" : "serie";
+    return resolver(paiId) === "familia" ? "serie" : "quadro";
+  };
+  return resolver(serieId);
+}
+function ehQuadroNaArvore(serieId, series) {
+  return tipoNaArvore(serieId, series) === "quadro";
+}
+function ehFamiliaNaArvore(serieId, series) {
+  return tipoNaArvore(serieId, series) === "familia";
+}
+function tetoDaRegraDeOuro(unidade, limitePorSemana = LIMITE_REGRA_DE_OURO_PADRAO) {
+  if (!ehUnidadeDaMeta(unidade)) return null;
+  return MAXIMO_DA_REGRA_DE_OURO[unidade] * Math.max(1, Math.trunc(limitePorSemana) || 1);
+}
+var NOME_DA_JANELA = {
+  semana: "por semana",
+  quinzena: "a cada 14 dias",
+  mes: "por m\xEAs",
+  bimestre: "por bimestre",
+  trimestre: "por trimestre",
+  semestre: "por semestre"
+};
+var INICIO_DO_ERRO = "Regra de Ouro: no m\xE1ximo";
+function erroDaRegraDeOuro(vezes, unidade, limitePorSemana = LIMITE_REGRA_DE_OURO_PADRAO) {
+  if (typeof vezes !== "number" || !Number.isFinite(vezes) || !ehUnidadeDaMeta(unidade)) return null;
+  const teto = tetoDaRegraDeOuro(unidade, limitePorSemana);
+  if (teto == null || vezes <= teto) return null;
+  const porSemana = Math.max(1, Math.trunc(limitePorSemana) || 1);
+  const limite = `${INICIO_DO_ERRO} ${porSemana} ${porSemana === 1 ? "epis\xF3dio" : "epis\xF3dios"} por semana da mesma s\xE9rie`;
+  if (unidade === "semana") return `${limite}.`;
+  return `${limite} (at\xE9 ${teto} ${NOME_DA_JANELA[unidade]}).`;
+}
+function numeroPositivoOuZero(valor) {
+  return typeof valor === "number" && Number.isFinite(valor) && valor >= 0 ? valor : null;
+}
+function familiaTemFrequenciaColetiva(familia) {
+  return faixaColetivaDaFamilia(familia) !== null;
+}
+function faixaColetivaDaFamilia(familia) {
+  if (!familia) return null;
+  const minimo = numeroPositivoOuZero(familia.frequenciaMinimo);
+  const vezes = numeroPositivoOuZero(familia.frequenciaVezes);
+  const maximo = numeroPositivoOuZero(familia.frequenciaMaximo);
+  if (minimo == null && vezes == null && maximo == null) return null;
+  const freq = lerFrequencia({
+    minimo,
+    vezes,
+    maximo,
+    unidade: familia.frequenciaUnidade,
+    aPartirDe: familia.frequenciaAPartirDe,
+    ancora: familia.frequenciaAncora
+  });
+  if (freq.unidade === "sob-demanda") return null;
+  return {
+    minimo: freq.minimo ?? null,
+    meta: freq.vezes ?? null,
+    vezes: freq.vezes ?? null,
+    maximo: freq.maximo ?? null,
+    unidade: freq.unidade,
+    aPartirDe: freq.aPartirDe,
+    ...freq.ancora ? { ancora: freq.ancora } : {}
+  };
+}
+function paraEquivalenteSemanal(valor, unidade) {
+  const semanas = MAXIMO_DA_REGRA_DE_OURO[unidade];
+  return semanas > 0 ? valor / semanas : valor;
+}
+function faixaIndividualEfetiva(serie, temporadas) {
+  const tempAtiva = temporadas.find((t) => t.serieId === serie.id && t.status !== "arquivada" && t.status !== "encerrada" && t.ritmoProprio !== false && Boolean(t.frequenciaUnidade ?? t.metaUnidade) && (numeroPositivoOuZero(t.frequenciaMinimo) != null || numeroPositivoOuZero(t.frequenciaVezes ?? t.metaVezes) != null || numeroPositivoOuZero(t.frequenciaMaximo) != null));
+  if (tempAtiva) {
+    const freq2 = lerFrequencia({
+      minimo: tempAtiva.frequenciaMinimo,
+      vezes: tempAtiva.frequenciaVezes ?? tempAtiva.metaVezes,
+      maximo: tempAtiva.frequenciaMaximo,
+      unidade: tempAtiva.frequenciaUnidade ?? tempAtiva.metaUnidade
+    });
+    if (freq2.unidade !== "sob-demanda") {
+      return {
+        minimo: freq2.minimo ?? null,
+        meta: freq2.vezes ?? null,
+        maximo: freq2.maximo ?? null,
+        unidade: freq2.unidade,
+        origem: "temporada"
+      };
+    }
+  }
+  const freq = lerFrequencia({
+    frequenciaRecomendada: serie.frequenciaRecomendada,
+    minimo: serie.frequenciaMinimo,
+    vezes: serie.frequenciaVezes,
+    maximo: serie.frequenciaMaximo,
+    unidade: serie.frequenciaUnidade,
+    aPartirDe: serie.frequenciaAPartirDe,
+    ancora: serie.frequenciaAncora
+  });
+  if (freq.unidade === "sob-demanda") {
+    return { minimo: null, meta: null, maximo: null, unidade: null, origem: "serie" };
+  }
+  return {
+    minimo: freq.minimo ?? null,
+    meta: freq.vezes ?? null,
+    maximo: freq.maximo ?? null,
+    unidade: freq.unidade,
+    origem: "serie"
+  };
+}
+function ancestralFamiliaId(serie, series) {
+  let cursor = serie.parentId?.trim() || null;
+  const vistos = /* @__PURE__ */ new Set();
+  while (cursor && !vistos.has(cursor)) {
+    vistos.add(cursor);
+    if (ehFamiliaNaArvore(cursor, series)) return cursor;
+    cursor = series.find((item) => item.id === cursor)?.parentId?.trim() || null;
+  }
+  return null;
+}
+function capacidadeMinimaComprometida(series, familias, temporadas = [], hoje) {
+  const mapaTodas = /* @__PURE__ */ new Map();
+  for (const s of series) mapaTodas.set(s.id, s);
+  for (const f of familias ?? []) mapaTodas.set(f.id, f);
+  const todas = [...mapaTodas.values()];
+  const familiasComColetiva = /* @__PURE__ */ new Map();
+  const listaFamilias = familias ? familias : todas.filter((s) => ehFamiliaNaArvore(s.id, todas));
+  for (const fam of listaFamilias) {
+    const faixa = faixaColetivaDaFamilia(fam);
+    if (faixa) familiasComColetiva.set(fam.id, { familia: fam, faixa });
+  }
+  const somaFilhosPorFamilia = /* @__PURE__ */ new Map();
+  const seriesAvulsas = [];
+  for (const serie of todas) {
+    if (ehFamiliaNaArvore(serie.id, todas) || ehQuadroNaArvore(serie.id, todas)) continue;
+    if (situacaoEfetiva(serie, hoje) !== "ativa") continue;
+    if (modoDaSerie(serie) === "sob-demanda") continue;
+    const faixa = faixaIndividualEfetiva(serie, temporadas);
+    const minimoSemanal = faixa.unidade && faixa.minimo != null && faixa.minimo > 0 ? paraEquivalenteSemanal(faixa.minimo, faixa.unidade) : 0;
+    const famId = ancestralFamiliaId(serie, todas);
+    if (famId && familiasComColetiva.has(famId)) {
+      somaFilhosPorFamilia.set(famId, (somaFilhosPorFamilia.get(famId) ?? 0) + minimoSemanal);
+    } else if (minimoSemanal > 0) {
+      seriesAvulsas.push({
+        serieId: serie.id,
+        nome: serie.name?.trim() || "S\xE9rie",
+        minimoSemanal,
+        origem: faixa.origem
+      });
+    }
+  }
+  const resultadoFamilias = [];
+  for (const [famId, { familia, faixa }] of familiasComColetiva.entries()) {
+    const minimoFamiliaSemanal = faixa.minimo != null && faixa.minimo > 0 ? paraEquivalenteSemanal(faixa.minimo, faixa.unidade) : 0;
+    const somaMinimosFilhosSemanal = somaFilhosPorFamilia.get(famId) ?? 0;
+    const minimoComprometidoSemanal = Math.max(minimoFamiliaSemanal, somaMinimosFilhosSemanal);
+    resultadoFamilias.push({
+      familiaId: famId,
+      nome: familia.name?.trim() || "Fam\xEDlia",
+      minimoFamiliaSemanal,
+      somaMinimosFilhosSemanal,
+      minimoComprometidoSemanal
+    });
+  }
+  const totalFamilias = resultadoFamilias.reduce((acc, f) => acc + f.minimoComprometidoSemanal, 0);
+  const totalAvulsas = seriesAvulsas.reduce((acc, s) => acc + s.minimoSemanal, 0);
+  return {
+    totalMinimoSemanal: totalFamilias + totalAvulsas,
+    familias: resultadoFamilias,
+    seriesAvulsas
+  };
+}
+function periodosSaoIncompativeis(unidadeFilho, unidadeFamilia) {
+  if (unidadeFilho === unidadeFamilia) return false;
+  if (unidadeFilho === "quinzena" || unidadeFamilia === "quinzena") return true;
+  return MAXIMO_DA_REGRA_DE_OURO[unidadeFilho] > MAXIMO_DA_REGRA_DE_OURO[unidadeFamilia];
+}
+function diagnosticarConflitosFrequencia(series, capacidadeSemanal, temporadas = [], pausas = [], intervalo, hoje) {
+  const conflitos = [];
+  const porId = new Map(series.map((s) => [s.id, s]));
+  const familias = series.filter((s) => ehFamiliaNaArvore(s.id, series));
+  const filhasPorFamilia = /* @__PURE__ */ new Map();
+  for (const fam of familias) filhasPorFamilia.set(fam.id, []);
+  for (const serie of series) {
+    if (ehFamiliaNaArvore(serie.id, series) || ehQuadroNaArvore(serie.id, series)) continue;
+    const famId = ancestralFamiliaId(serie, series);
+    if (famId && filhasPorFamilia.has(famId)) {
+      filhasPorFamilia.get(famId).push(serie);
+    }
+  }
+  for (const serie of series) {
+    if (ehFamiliaNaArvore(serie.id, series) || ehQuadroNaArvore(serie.id, series)) continue;
+    if (situacaoEfetiva(serie, hoje) !== "ativa") continue;
+    if (modoDaSerie(serie) !== "alternada") continue;
+    const famId = ancestralFamiliaId(serie, series);
+    const nomeSerie = serie.name?.trim() || "S\xE9rie";
+    if (!famId || !porId.has(famId)) {
+      conflitos.push({
+        tipo: "alternada-sem-familia",
+        severidade: "erro",
+        serieId: serie.id,
+        mensagem: `A s\xE9rie alternada "${nomeSerie}" precisa pertencer a uma fam\xEDlia.`
+      });
+      continue;
+    }
+    const familia = porId.get(famId);
+    if (!familiaTemFrequenciaColetiva(familia)) {
+      conflitos.push({
+        tipo: "alternada-em-familia-sem-frequencia-coletiva",
+        severidade: "aviso",
+        serieId: serie.id,
+        familiaId: familia.id,
+        mensagem: `A s\xE9rie alternada "${nomeSerie}" est\xE1 na fam\xEDlia "${familia.name?.trim() || "Fam\xEDlia"}", que n\xE3o tem frequ\xEAncia coletiva configurada.`
+      });
+    }
+  }
+  for (const familia of familias) {
+    const faixaFam = faixaColetivaDaFamilia(familia);
+    if (!faixaFam) continue;
+    const nomeFam = familia.name?.trim() || "Fam\xEDlia";
+    const filhas = filhasPorFamilia.get(familia.id) ?? [];
+    const disponiveis = filhas.filter((f) => situacaoEfetiva(f, hoje) === "ativa");
+    const pausadasPorSituacao = filhas.filter((f) => situacaoDaSerie(f) === "pausada" && situacaoEfetiva(f, hoje) === "pausada");
+    if (disponiveis.length === 0) {
+      conflitos.push({
+        tipo: "familia-sem-series-disponiveis",
+        severidade: "erro",
+        familiaId: familia.id,
+        mensagem: `A fam\xEDlia "${nomeFam}" tem frequ\xEAncia coletiva, mas nenhuma s\xE9rie dispon\xEDvel.`
+      });
+    }
+    const minFamSemanal = faixaFam.minimo != null && faixaFam.minimo > 0 ? paraEquivalenteSemanal(faixaFam.minimo, faixaFam.unidade) : 0;
+    if (capacidadeSemanal > 0 && minFamSemanal > capacidadeSemanal) {
+      conflitos.push({
+        tipo: "minimo-coletivo-maior-que-capacidade",
+        severidade: "erro",
+        familiaId: familia.id,
+        mensagem: `O m\xEDnimo coletivo da fam\xEDlia "${nomeFam}" (${minFamSemanal.toFixed(1).replace(/\.0$/, "")}/sem) ultrapassa a capacidade semanal (${capacidadeSemanal}/sem).`
+      });
+    }
+    let somaMinimosSemanal = 0;
+    for (const filha of disponiveis) {
+      const faixaFilha = faixaIndividualEfetiva(filha, temporadas);
+      if (faixaFilha.unidade) {
+        if (periodosSaoIncompativeis(faixaFilha.unidade, faixaFam.unidade)) {
+          conflitos.push({
+            tipo: "periodos-incompativeis",
+            severidade: "aviso",
+            serieId: filha.id,
+            familiaId: familia.id,
+            mensagem: `A s\xE9rie "${filha.name?.trim() || "S\xE9rie"}" (${faixaFilha.unidade}) tem per\xEDodo incompat\xEDvel com a fam\xEDlia "${nomeFam}" (${faixaFam.unidade}).`
+          });
+        }
+        if (modoDaSerie(filha) !== "sob-demanda" && faixaFilha.minimo != null && faixaFilha.minimo > 0) {
+          somaMinimosSemanal += paraEquivalenteSemanal(faixaFilha.minimo, faixaFilha.unidade);
+        }
+      }
+    }
+    if (faixaFam.maximo != null) {
+      const maxFamSemanal = paraEquivalenteSemanal(faixaFam.maximo, faixaFam.unidade);
+      if (somaMinimosSemanal > maxFamSemanal + 1e-9) {
+        conflitos.push({
+          tipo: "soma-minimos-maior-que-maximo-familia",
+          severidade: "erro",
+          familiaId: familia.id,
+          mensagem: `A soma dos m\xEDnimos individuais na fam\xEDlia "${nomeFam}" ultrapassa o m\xE1ximo coletivo configurado.`
+        });
+      }
+    }
+    const alvoMinOuMeta = faixaFam.minimo ?? faixaFam.meta;
+    if (alvoMinOuMeta != null && alvoMinOuMeta > 0) {
+      const alvoSemanal = paraEquivalenteSemanal(alvoMinOuMeta, faixaFam.unidade);
+      let inviavelPorPausa = false;
+      if (intervalo && pausas.length > 0 && disponiveis.length > 0) {
+        const naoPausadas = disponiveis.filter((f) => !intervaloTodoPausado(pausas, { tipo: "serie", serieIds: /* @__PURE__ */ new Set([f.id]) }, intervalo));
+        if (naoPausadas.length === 0) {
+          inviavelPorPausa = true;
+        } else if (naoPausadas.length < disponiveis.length) {
+          const todasTemMax = naoPausadas.every((f) => {
+            const ff = faixaIndividualEfetiva(f, temporadas);
+            return ff.unidade != null && ff.maximo != null;
+          });
+          if (todasTemMax) {
+            const somaMaxRestante = naoPausadas.reduce((acc, f) => {
+              const ff = faixaIndividualEfetiva(f, temporadas);
+              return acc + paraEquivalenteSemanal(ff.maximo, ff.unidade);
+            }, 0);
+            if (somaMaxRestante + 1e-9 < alvoSemanal) inviavelPorPausa = true;
+          }
+        }
+      }
+      if (!inviavelPorPausa && pausadasPorSituacao.length > 0) {
+        if (disponiveis.length === 0) {
+          inviavelPorPausa = true;
+        } else {
+          const todasTemMax = disponiveis.every((f) => {
+            const ff = faixaIndividualEfetiva(f, temporadas);
+            return ff.unidade != null && ff.maximo != null;
+          });
+          if (todasTemMax) {
+            const somaMaxRestante = disponiveis.reduce((acc, f) => {
+              const ff = faixaIndividualEfetiva(f, temporadas);
+              return acc + paraEquivalenteSemanal(ff.maximo, ff.unidade);
+            }, 0);
+            if (somaMaxRestante + 1e-9 < alvoSemanal) inviavelPorPausa = true;
+          }
+        }
+      }
+      if (inviavelPorPausa) {
+        conflitos.push({
+          tipo: "pausa-inviabiliza-meta-familia",
+          severidade: "aviso",
+          familiaId: familia.id,
+          mensagem: `As pausas atuais inviabilizam atingir a frequ\xEAncia coletiva da fam\xEDlia "${nomeFam}".`
+        });
+      }
+    }
+  }
+  if (capacidadeSemanal > 0) {
+    const capacidade = capacidadeMinimaComprometida(series, familias, temporadas, hoje);
+    if (capacidade.totalMinimoSemanal > capacidadeSemanal + 1e-9) {
+      conflitos.push({
+        tipo: "total-minimos-maior-que-capacidade",
+        severidade: "erro",
+        mensagem: `O total de m\xEDnimos comprometidos (${capacidade.totalMinimoSemanal.toFixed(1).replace(/\.0$/, "")}/sem) ultrapassa a capacidade semanal (${capacidadeSemanal}/sem).`
+      });
+    }
+  }
+  return conflitos;
+}
+
+// ../src/features/editorial/lib/herancaSerie.ts
+function seriePorId(series) {
+  return new Map(series.map((serie) => [serie.id, serie]));
+}
+function propriaEAncestrais(serieId, series) {
+  const porId = seriePorId(series);
+  const propria = porId.get(serieId);
+  const acima = ancestraisDaSerie(serieId, series).map((no) => porId.get(no.id)).filter((serie) => Boolean(serie));
+  const lista = propria ? [propria, ...acima] : acima;
+  return lista.filter((serie) => tipoNaArvore(serie.id, series) !== "familia");
+}
+function pilarHerdadoDaSerie(serieId, series) {
+  const id = serieId?.trim();
+  if (!id) return null;
+  for (const serie of propriaEAncestrais(id, series)) {
+    const pilar = pilarPrincipalDaSerie(serie);
+    if (pilar) return pilar;
+    if (serie.semPilar) return null;
+  }
+  return null;
+}
+function objetivoHerdadoDaSerie(serieId, series) {
+  const id = serieId?.trim();
+  if (!id) return null;
+  for (const serie of propriaEAncestrais(id, series)) {
+    if (serie.funcaoPadrao === "varia") return null;
+    const herdavel = padraoHerdavel(serie.funcaoPadrao);
+    if (herdavel) return herdavel;
+  }
+  return null;
+}
+function pilarDoConteudo(content, series) {
+  const gravado = content.pilarId?.trim() || null;
+  if (content.pilarOrigem === "nenhuma") return null;
+  if (gravado) return gravado;
+  return pilarHerdadoDaSerie(content.seriesId, series);
+}
+function objetivoDoConteudo(content, series) {
+  const gravado = isFuncaoEditorial(content.funcao) ? content.funcao : null;
+  const origem = content.funcaoOrigem ?? null;
+  if (content.classificacaoCongeladaEm) return origem === "nenhuma" ? null : gravado;
+  if (origem === "nenhuma") return null;
+  if (origem === "herdada") return objetivoHerdadoDaSerie(content.seriesId, series);
+  if (gravado) return gravado;
+  return objetivoHerdadoDaSerie(content.seriesId, series);
+}
+function padraoHerdavel(value) {
+  return isFuncaoEditorial(value) ? value : null;
+}
+
+// ../src/features/editorial/lib/publicacaoSituacao.ts
+function normalizePublicacaoStatus(value) {
+  if (value === "publicada" || value === "nao_publicada" || value === "removida" || value === "programada" || value === "prevista") {
+    return value;
+  }
+  if (value === "agendada") return "prevista";
+  return "prevista";
+}
+function publicacaoAtiva(publicacao) {
+  const status = normalizePublicacaoStatus(publicacao.status);
+  return status === "prevista" || status === "programada" || status === "publicada";
+}
+
+// ../src/features/editorial/lib/referenciaPublicacao.ts
+function dia(value) {
+  if (!value) return null;
+  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match2?.[1] ?? null;
+}
+function horaDe(value) {
+  if (!value) return null;
+  const match2 = /(\d{2}):(\d{2})/.exec(value.trim());
+  return match2 ? `${match2[1]}:${match2[2]}` : null;
+}
+function ehStories(formato) {
+  const normalized = normalizarFormato(formato);
+  return normalized === "stories" || normalized === "story";
+}
+function formatoDaPublicacao(publicacao) {
+  return publicacao.formato ?? publicacao.formatoVisual ?? null;
+}
+function ehRepost(publicacao) {
+  return publicacao.publicationKind === "repost";
+}
+function podeSerReferencia(publicacao, conteudo) {
+  if (ehRepost(publicacao)) return false;
+  const formato = formatoDaPublicacao(publicacao);
+  if (formato && ehStories(formato)) return false;
+  if (!formato && ehStories(conteudo.formatoVisual)) return false;
+  return true;
+}
+function conteudoJaPublicado(conteudo, publicacoes) {
+  if (normalizeContentStatus(conteudo.status ?? "") === CONTENT_STATUS.POSTADO) return true;
+  return publicacoes.some((publicacao) => publicacao.status === "publicada");
+}
+function redeBase(conteudo, settings, publicacoes) {
+  const congelada = conteudo.redeReferenciaCongeladaId?.trim() || null;
+  if (conteudoJaPublicado(conteudo, publicacoes) && congelada) return congelada;
+  return settings.redeReferenciaId?.trim() || null;
+}
+function naRede(platformId, redeId, platforms) {
+  if (!redeId) return false;
+  const rede = resolverRedeReferencia(redeId, platforms);
+  return rede != null && mesmoDestino(platformId, rede);
+}
+function maisCedo(publicacoes) {
+  return [...publicacoes].sort((esquerda, direita) => {
+    const dataEsquerda = dia(esquerda.publishDate) ?? "9999-99-99";
+    const dataDireita = dia(direita.publishDate) ?? "9999-99-99";
+    if (dataEsquerda !== dataDireita) return dataEsquerda < dataDireita ? -1 : 1;
+    const horaEsquerda = horaDe(esquerda.publishTime) ?? "99:99";
+    const horaDireita = horaDe(direita.publishTime) ?? "99:99";
+    if (horaEsquerda !== horaDireita) return horaEsquerda < horaDireita ? -1 : 1;
+    if (esquerda.id === direita.id) return 0;
+    return esquerda.id < direita.id ? -1 : 1;
+  })[0];
+}
+function referenciaPublicacao(conteudo, settings, platforms = []) {
+  const publicacoes = conteudo.plataformas ?? [];
+  const redeBaseId = redeBase(conteudo, settings, publicacoes);
+  const candidatas = publicacoes.filter((publicacao) => podeSerReferencia(publicacao, conteudo));
+  const naBase = candidatas.filter((publicacao) => naRede(publicacao.platformId, redeBaseId, platforms));
+  const soEmOutrasRedes = Boolean(redeBaseId) && naBase.length === 0 && candidatas.length > 0;
+  const escolhida = naBase.length > 0 ? maisCedo(naBase) : redeBaseId ? null : candidatas.length > 0 ? maisCedo(candidatas) : null;
+  const statusPostado = normalizeContentStatus(conteudo.status ?? "") === CONTENT_STATUS.POSTADO;
+  const publicada = soEmOutrasRedes ? false : statusPostado || escolhida?.status === "publicada";
+  const dataDaPublicacao = escolhida ? dia(escolhida.publishDate) : null;
+  return {
+    publicacao: escolhida,
+    // Só em outras redes: não usa data de fora da base nem a do roteiro para preencher a grade.
+    data: soEmOutrasRedes ? null : dataDaPublicacao ?? dia(conteudo.publishDate),
+    hora: soEmOutrasRedes ? null : dataDaPublicacao ? horaDe(escolhida?.publishTime) : horaDe(conteudo.publishTime),
+    redeBaseId,
+    publicada,
+    soEmOutrasRedes
+  };
+}
+
+// ../src/features/editorial/lib/estoque.ts
+function temPrevisaoAtiva(plataformas) {
+  return (plataformas ?? []).some((item) => {
+    if (!publicacaoAtiva(item)) return false;
+    const status = normalizePublicacaoStatus(item.status);
+    return Boolean(item.publishDate) || status === "programada" || status === "publicada";
+  });
+}
+function temCicloPendente(plataformas) {
+  return (plataformas ?? []).some(
+    (item) => cicloDaPublicacao(item) >= 2 && publicacaoAtiva(item) && item.status !== "publicada"
+  );
+}
+var FORMATOS_SEM_GRAVACAO = /* @__PURE__ */ new Set([
+  "carrossel",
+  "post estatico",
+  "imagem",
+  "texto",
+  "newsletter",
+  "artigo",
+  "thread",
+  "foto"
+]);
+function formatoDispensaGravacao(content) {
+  if (content.writingMode === "carrossel") return true;
+  const norm = normalizarFormato(content.formatoVisual);
+  if (!norm) return false;
+  if (FORMATOS_SEM_GRAVACAO.has(norm)) return true;
+  return norm.includes("carrossel") || norm.includes("post estatico") || norm.includes("imagem");
+}
+function estaProntoParaPublicar(content) {
+  if (content.deletedAt || content.archivedAt) return false;
+  if (content.versaoVigente === false) return false;
+  const status = normalizeContentStatus(content.status);
+  if (status === CONTENT_STATUS.POSTADO || content.postedAt) return false;
+  if (status === CONTENT_STATUS.IDEIA || status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO) {
+    return false;
+  }
+  const finalizado = Boolean(content.edicaoConcluidaEm) || content.edicaoDispensada === true;
+  if (!finalizado) return false;
+  if (formatoDispensaGravacao(content)) {
+    return status === CONTENT_STATUS.PRODUCAO || status === CONTENT_STATUS.EDICAO;
+  }
+  return Boolean(content.recordedAt);
+}
+function bucketsVazios() {
+  return {
+    totalAtivos: 0,
+    ideias: 0,
+    roteiros: 0,
+    aguardandoProducao: 0,
+    gravados: 0,
+    emEdicao: 0,
+    finalizados: 0,
+    prontosLivres: 0,
+    comprometidos: 0,
+    reservadosPostIt: 0,
+    publicados: 0,
+    reaproveitaveis: 0
+  };
+}
+function arredondarCobertura(valor) {
+  return Math.round(valor * 100) / 100;
+}
+function calcularCobertura(numerador, metaSemanal) {
+  if (metaSemanal == null || !Number.isFinite(metaSemanal) || metaSemanal <= 0) return null;
+  return arredondarCobertura(numerador / metaSemanal);
+}
+function metaSemanalDaSerie(serie) {
+  const freq = lerFrequencia({
+    frequenciaRecomendada: serie.frequenciaRecomendada,
+    vezes: serie.frequenciaVezes,
+    unidade: serie.frequenciaUnidade,
+    aPartirDe: serie.frequenciaAPartirDe
+  });
+  if (freq.unidade === "sob-demanda") return null;
+  const vezes = freq.vezes ?? 1;
+  if (vezes <= 0) return null;
+  switch (freq.unidade) {
+    case "semana":
+      return vezes;
+    case "quinzena":
+      return vezes / 2;
+    case "mes":
+      return vezes / 4;
+    case "bimestre":
+      return vezes / 8;
+    case "trimestre":
+      return vezes / 13;
+    case "semestre":
+      return vezes / 26;
+    default:
+      return null;
+  }
+}
+function temCompromissoConfirmado(content, refSettings) {
+  const ref = referenciaPublicacao(content, refSettings);
+  if (ref.data != null) return true;
+  if (content.publishDate) return true;
+  return temPrevisaoAtiva(content.plataformas ?? void 0);
+}
+function resolverEnergiaConteudo(content, series) {
+  if (content.energiaNecessaria) return content.energiaNecessaria;
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  const caminho = caminhoDaSerie(content.seriesId, series).reverse();
+  for (const no of caminho) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    if (s.energiaPadrao) return s.energiaPadrao;
+  }
+  return null;
+}
+function resolverFormatoConteudo(content, series) {
+  if (content.formatoVisual?.trim()) return content.formatoVisual.trim();
+  if (content.writingMode === "carrossel") return "Carrossel";
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  const caminho = caminhoDaSerie(content.seriesId, series).reverse();
+  for (const no of caminho) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    const primeiro = (s.formatoVisualPadrao ?? []).map((v) => v.trim()).find(Boolean);
+    if (primeiro) return primeiro;
+  }
+  return null;
+}
+function classificarConteudo(content, postItContentIds, refSettings) {
+  const status = normalizeContentStatus(content.status);
+  const publicado = status === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
+  if (publicado) {
+    return {
+      ideia: false,
+      roteiro: false,
+      aguardandoProducao: false,
+      gravado: false,
+      emEdicao: false,
+      finalizado: false,
+      prontoLivre: false,
+      comprometido: false,
+      reservadoPostIt: false,
+      publicado: true,
+      reaproveitavel: !temCicloPendente(content.plataformas ?? void 0),
+      etapa: CONTENT_STATUS.POSTADO
+    };
+  }
+  const comprometido = temCompromissoConfirmado(content, refSettings);
+  const reservadoPostIt = !comprometido && postItContentIds.has(content.id);
+  const finalizado = estaProntoParaPublicar(content);
+  const prontoLivre = finalizado && !comprometido;
+  const ideia = status === CONTENT_STATUS.IDEIA;
+  const roteiro = status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO;
+  const gravado = !finalizado && status === CONTENT_STATUS.PRODUCAO && Boolean(content.recordedAt);
+  const aguardandoProducao = !finalizado && status === CONTENT_STATUS.PRODUCAO && !content.recordedAt;
+  const emEdicao = !finalizado && status === CONTENT_STATUS.EDICAO;
+  return {
+    ideia,
+    roteiro,
+    aguardandoProducao,
+    gravado,
+    emEdicao,
+    finalizado,
+    prontoLivre,
+    comprometido,
+    reservadoPostIt,
+    publicado: false,
+    reaproveitavel: false,
+    etapa: status
+  };
+}
+function somarClassificacao(buckets, c) {
+  buckets.totalAtivos += 1;
+  if (c.ideia) buckets.ideias += 1;
+  if (c.roteiro) buckets.roteiros += 1;
+  if (c.aguardandoProducao) buckets.aguardandoProducao += 1;
+  if (c.gravado) buckets.gravados += 1;
+  if (c.emEdicao) buckets.emEdicao += 1;
+  if (c.finalizado) buckets.finalizados += 1;
+  if (c.prontoLivre) buckets.prontosLivres += 1;
+  if (c.comprometido) buckets.comprometidos += 1;
+  if (c.reservadoPostIt) buckets.reservadosPostIt += 1;
+  if (c.publicado) buckets.publicados += 1;
+  if (c.reaproveitavel) buckets.reaproveitaveis += 1;
+}
+function acumularGrupo(mapa, id, rotulo, classificacao, metaSemanal = null) {
+  let grupo = mapa[id];
+  if (!grupo) {
+    grupo = {
+      id,
+      rotulo,
+      buckets: bucketsVazios(),
+      metaSemanal,
+      coberturaRealSemanas: null,
+      coberturaPotencialSemanas: null
+    };
+    mapa[id] = grupo;
+  }
+  somarClassificacao(grupo.buckets, classificacao);
+}
+function finalizarCoberturas(mapa) {
+  for (const grupo of Object.values(mapa)) {
+    grupo.coberturaRealSemanas = calcularCobertura(grupo.buckets.prontosLivres, grupo.metaSemanal);
+    grupo.coberturaPotencialSemanas = calcularCobertura(
+      grupo.buckets.prontosLivres + grupo.buckets.roteiros,
+      grupo.metaSemanal
+    );
+  }
+}
+function analisarEstoque(input) {
+  const series = input.series ?? [];
+  const pilares = input.pilares ?? [];
+  const postIts = input.postIts ?? [];
+  const settings = input.settings ?? {};
+  const redeReferenciaId = settings.preferencias?.redeReferenciaId ?? settings.redeReferenciaId ?? null;
+  const metaSemanalGlobal = settings.preferencias?.limiteSemanal ?? settings.limiteSemanal ?? null;
+  const refSettings = { redeReferenciaId };
+  const pilarPorId = new Map(pilares.map((p) => [p.id, p]));
+  const seriePorId2 = new Map(series.map((s) => [s.id, s]));
+  const postItContentIds = new Set(
+    postIts.map((p) => p.contentId).filter((id) => Boolean(id))
+  );
+  const resumo = bucketsVazios();
+  const porPilar = {};
+  const porFamilia = {};
+  const porSerie = {};
+  const porQuadro = {};
+  const porFuncao = {};
+  const porFormato = {};
+  const porEnergia = {};
+  const porPlataforma = {};
+  const porEtapa = {};
+  for (const content of input.contents) {
+    if (content.deletedAt || content.archivedAt) continue;
+    if (content.versaoVigente === false) continue;
+    const c = classificarConteudo(content, postItContentIds, refSettings);
+    somarClassificacao(resumo, c);
+    const pilarId = pilarDoConteudo(content, series);
+    const pilarKey = pilarId ?? "__sem_pilar__";
+    const pilarRotulo = pilarId ? pilarPorId.get(pilarId)?.nome ?? pilarId : "Sem pilar";
+    acumularGrupo(porPilar, pilarKey, pilarRotulo, c);
+    if (content.seriesId && seriePorId2.has(content.seriesId)) {
+      const caminho = caminhoDaSerie(content.seriesId, series);
+      let familiaNo = null;
+      let serieNo = null;
+      let quadroNo = null;
+      for (const no of caminho) {
+        const s = seriePorId2.get(no.id);
+        if (!s) continue;
+        const tipo = tipoNaArvore(s.id, series);
+        if (tipo === "familia") familiaNo = s;
+        else if (tipo === "serie") serieNo = s;
+        else if (tipo === "quadro") quadroNo = s;
+      }
+      if (familiaNo) {
+        acumularGrupo(porFamilia, familiaNo.id, familiaNo.name ?? familiaNo.id, c);
+      }
+      if (serieNo) {
+        acumularGrupo(
+          porSerie,
+          serieNo.id,
+          serieNo.name ?? serieNo.id,
+          c,
+          metaSemanalDaSerie(serieNo)
+        );
+      }
+      if (quadroNo) {
+        acumularGrupo(porQuadro, quadroNo.id, quadroNo.name ?? quadroNo.id, c);
+      }
+    } else {
+      acumularGrupo(porSerie, "__sem_serie__", "Fora das s\xE9ries", c);
+    }
+    const funcao = objetivoDoConteudo(content, series);
+    const funcaoKey = funcao ?? "__sem_funcao__";
+    const funcaoRotulo = funcao ? FUNCAO_LABELS[funcao] : "Sem fun\xE7\xE3o";
+    acumularGrupo(porFuncao, funcaoKey, funcaoRotulo, c);
+    const formato = resolverFormatoConteudo(content, series);
+    const formatoKey = formato ? normalizarFormato(formato) : "__sem_formato__";
+    const formatoRotulo = formato ?? "Sem formato";
+    acumularGrupo(porFormato, formatoKey, formatoRotulo, c);
+    const energia = resolverEnergiaConteudo(content, series);
+    const energiaKey = energia ?? "__sem_energia__";
+    const energiaRotulo = energia ?? "Sem estimativa";
+    acumularGrupo(porEnergia, energiaKey, energiaRotulo, c);
+    const platsAtivas = new Set(
+      (content.plataformas ?? []).filter(publicacaoAtiva).map((p) => p.platformId).filter(Boolean)
+    );
+    if (platsAtivas.size === 0) {
+      acumularGrupo(porPlataforma, "__sem_plataforma__", "Sem plataforma", c);
+    } else {
+      for (const platId of platsAtivas) {
+        acumularGrupo(porPlataforma, platId, platId, c);
+      }
+    }
+    acumularGrupo(porEtapa, c.etapa, c.etapa, c);
+  }
+  finalizarCoberturas(porPilar);
+  finalizarCoberturas(porFamilia);
+  finalizarCoberturas(porSerie);
+  finalizarCoberturas(porQuadro);
+  finalizarCoberturas(porFuncao);
+  finalizarCoberturas(porFormato);
+  finalizarCoberturas(porEnergia);
+  finalizarCoberturas(porPlataforma);
+  finalizarCoberturas(porEtapa);
+  return {
+    resumo,
+    metaSemanal: metaSemanalGlobal,
+    coberturaRealSemanas: calcularCobertura(resumo.prontosLivres, metaSemanalGlobal),
+    coberturaPotencialSemanas: calcularCobertura(
+      resumo.prontosLivres + resumo.roteiros,
+      metaSemanalGlobal
+    ),
+    porPilar,
+    porFamilia,
+    porSerie,
+    porQuadro,
+    porFuncao,
+    porFormato,
+    porEnergia,
+    porPlataforma,
+    porEtapa
+  };
+}
+
 // src/lib.ts
 var CONTENT_STATUSES = ["Ideia", "Roteiro", "Revisado", "Produ\xE7\xE3o", "Edi\xE7\xE3o", "Publicado"];
 var LEGACY_STATUS = {
@@ -426,8 +3899,8 @@ function nowIso() {
 function json(data) {
   return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
 }
-function fail(message) {
-  return { content: [{ type: "text", text: message }], isError: true };
+function fail(message2) {
+  return { content: [{ type: "text", text: message2 }], isError: true };
 }
 function tool(handler) {
   return async (args) => {
@@ -451,14 +3924,14 @@ function check(label, result) {
   return result.data;
 }
 function columnAbsence(error) {
-  const message = error?.message ?? "";
-  const schema = message.match(/'([a-z_]+)' column of '([a-z_]+)'/);
+  const message2 = error?.message ?? "";
+  const schema = message2.match(/'([a-z_]+)' column of '([a-z_]+)'/);
   if (schema) return { column: schema[1], table: schema[2] };
-  const qualified = message.match(/column "?([a-z_]+)\.([a-z_]+)"? does not exist/i);
+  const qualified = message2.match(/column "?([a-z_]+)\.([a-z_]+)"? does not exist/i);
   if (qualified) return { column: qualified[2], table: qualified[1] };
-  const quoted = message.match(/'([a-z_]+)' column/);
+  const quoted = message2.match(/'([a-z_]+)' column/);
   if (quoted) return { column: quoted[1], table: null };
-  const bare = message.match(/column "?([a-z_]+)"? does not exist/i);
+  const bare = message2.match(/column "?([a-z_]+)"? does not exist/i);
   if (bare) return { column: bare[1], table: null };
   return null;
 }
@@ -467,12 +3940,12 @@ function stripListToken(list, column) {
 }
 function stripSelectColumn(select, column, table) {
   if (table) {
-    const match = select.match(new RegExp(`\\b${table}(?:![a-z]+)?\\(([^()]*)\\)`));
-    if (match && match.index !== void 0) {
-      const inner = stripListToken(match[1], column);
-      const full = match[0];
-      const replaced = full.replace(match[1], inner);
-      return select.slice(0, match.index) + replaced + select.slice(match.index + full.length);
+    const match2 = select.match(new RegExp(`\\b${table}(?:![a-z]+)?\\(([^()]*)\\)`));
+    if (match2 && match2.index !== void 0) {
+      const inner = stripListToken(match2[1], column);
+      const full = match2[0];
+      const replaced = full.replace(match2[1], inner);
+      return select.slice(0, match2.index) + replaced + select.slice(match2.index + full.length);
     }
   }
   const parts = [];
@@ -593,29 +4066,15 @@ function resolveSerie(lookups, ref) {
 function resolvePlatform(lookups, ref) {
   return resolveRef(lookups.platforms.filter((p) => p.ativo !== false), ref, "nome", "Plataforma");
 }
-var FUNCOES2 = ["atrair", "converter", "aprofundar", "comunidade", "acao", "reter"];
-var FUNCOES_DA_GRADE = FUNCOES2.filter((f) => f !== "reter");
-var FUNCAO_LABELS = {
-  atrair: "Atrair alcance",
-  converter: "Converter em seguidor",
-  aprofundar: "Aprofundar",
-  comunidade: "Gerar comunidade",
-  acao: "Levar \xE0 a\xE7\xE3o",
-  reter: "Reter"
-};
-var FUNIL_DA_FUNCAO = {
-  atrair: "topo",
-  converter: "topo",
-  aprofundar: "meio",
-  comunidade: "meio",
-  acao: "fundo",
-  reter: null
-};
 function isFuncao2(value) {
-  return typeof value === "string" && FUNCOES2.includes(value);
+  return isFuncaoEditorial(value);
+}
+function todaySaoPaulo(now = /* @__PURE__ */ new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(now);
 }
 function funcaoHerdavel2(serie) {
-  return isFuncao2(serie?.funcao_padrao) ? serie.funcao_padrao : null;
+  const padrao = serie?.funcao_padrao;
+  return isFuncao2(padrao) ? padrao : null;
 }
 function funcaoHerdavelNaCadeia(serieId, series) {
   if (!serieId) return null;
@@ -626,16 +4085,56 @@ function funcaoHerdavelNaCadeia(serieId, series) {
     vistos.add(cursor);
     const serie = porId.get(cursor);
     if (!serie) return null;
-    if (serie.funcao_padrao === "varia") return null;
-    const herdavel = funcaoHerdavel2(serie);
-    if (herdavel) return herdavel;
+    if (serie.tipo_agrupamento !== "familia") {
+      if (serie.funcao_padrao === "varia") return null;
+      const herdavel = funcaoHerdavel2(serie);
+      if (herdavel) return herdavel;
+    }
     cursor = typeof serie.parent_id === "string" && serie.parent_id ? serie.parent_id : null;
   }
   return null;
 }
-function contaNaGradePadrao(formato, funcao) {
-  if (funcao === "reter") return false;
-  return !["stories", "story", "live"].includes(fold(formato ?? ""));
+function pilarDiretoDaSerie(serie) {
+  if (!serie) return null;
+  if (typeof serie.pilar_principal_id === "string" && serie.pilar_principal_id) {
+    return serie.pilar_principal_id;
+  }
+  const primeiro = Array.isArray(serie.serie_pilares) ? serie.serie_pilares[0]?.pilar_id : null;
+  return typeof primeiro === "string" && primeiro ? primeiro : null;
+}
+function pilarHerdadoNaCadeia(serieId, series) {
+  if (!serieId) return null;
+  const porId = new Map(series.map((item) => [String(item.id), item]));
+  let cursor = serieId;
+  const vistos = /* @__PURE__ */ new Set();
+  while (cursor && !vistos.has(cursor)) {
+    vistos.add(cursor);
+    const serie = porId.get(cursor);
+    if (!serie) return null;
+    if (serie.tipo_agrupamento !== "familia") {
+      if (serie.sem_pilar === true) return null;
+      const pilar = pilarDiretoDaSerie(serie);
+      if (pilar) return pilar;
+    }
+    cursor = typeof serie.parent_id === "string" && serie.parent_id ? serie.parent_id : null;
+  }
+  return null;
+}
+function pilarEfetivo(row, lookups) {
+  const congelada = Boolean(row.classificacao_congelada_em);
+  const stored = typeof row.pilar_id === "string" && row.pilar_id ? row.pilar_id : null;
+  const origem = typeof row.pilar_origem === "string" && row.pilar_origem ? row.pilar_origem : stored ? "escolhida" : "herdada";
+  if (origem === "nenhuma") return { pilar_id: null, pilar: null, pilar_origem: "nenhuma" };
+  if (origem === "escolhida") return { pilar_id: stored, pilar: lookups.pilarName(stored), pilar_origem: "escolhida" };
+  if (congelada) {
+    return { pilar_id: stored, pilar: lookups.pilarName(stored), pilar_origem: origem };
+  }
+  const herdado = pilarHerdadoNaCadeia(
+    typeof row.series_id === "string" ? row.series_id : null,
+    lookups.series
+  );
+  const resolvido = herdado ?? stored;
+  return { pilar_id: resolvido, pilar: lookups.pilarName(resolvido), pilar_origem: resolvido ? origem : "indefinida" };
 }
 function funcaoEfetiva(row, lookups) {
   const congelada = Boolean(row.classificacao_congelada_em);
@@ -664,12 +4163,14 @@ var CONTENT_LIST_COLUMNS = [
   "status",
   "series_id",
   "pilar_id",
+  "pilar_origem",
   "formato_visual",
   "energia_necessaria",
   "funcao",
   "funcao_origem",
   "classificacao_congelada_em",
   "conta_na_grade",
+  "conta_na_grade_origem",
   "legenda_base",
   "link",
   "publish_date",
@@ -679,6 +4180,13 @@ var CONTENT_LIST_COLUMNS = [
   "recorded_at",
   "posted_at",
   "tags",
+  "edicao_concluida_em",
+  "edicao_dispensada",
+  "origem_conteudo_id",
+  "tipo_derivacao",
+  "depende_da_origem",
+  "versao_vigente",
+  "status_entered_at",
   "biblioteca_item_id",
   "livro_ids",
   "archived_at",
@@ -687,23 +4195,36 @@ var CONTENT_LIST_COLUMNS = [
   "updated_at",
   "content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, status, post_url, post_codigo, legenda_propria, conta_na_grade)"
 ].join(", ");
-function displayStatus(row) {
+function displayStatus(row, hoje = todaySaoPaulo()) {
   const status = normalizeStatus(row.status);
   if (status === "Publicado" || row.posted_at) return "Publicado";
-  if (row.publish_date && row.publish_date > (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) return "Programado";
+  if (row.publish_date && row.publish_date > hoje) return "Programado";
   return status;
 }
 function contentSummary(row, lookups) {
+  const pilarRes = pilarEfetivo(row, lookups);
+  const pronto = estaProntoParaPublicar({
+    status: normalizeStatus(row.status),
+    formatoVisual: row.formato_visual ?? null,
+    writingMode: row.writing_mode ?? null,
+    recordedAt: row.recorded_at ?? null,
+    postedAt: row.posted_at ?? null,
+    edicaoConcluidaEm: row.edicao_concluida_em ?? null,
+    edicaoDispensada: row.edicao_dispensada === true
+  });
   return {
     id: row.id,
     titulo: row.title,
     status: normalizeStatus(row.status),
     status_exibido: displayStatus(row),
-    pilar: lookups.pilarName(row.pilar_id),
+    pilar: pilarRes.pilar,
+    pilar_origem: pilarRes.pilar_origem,
     serie: lookups.serieName(row.series_id),
     formato: row.formato_visual ?? null,
+    energia: row.energia_necessaria ?? null,
     ...funcaoEfetiva(row, lookups),
     conta_na_grade: row.conta_na_grade !== false,
+    conta_na_grade_origem: row.conta_na_grade_origem ?? "regra",
     legenda_base: row.legenda_base ?? null,
     data_publicacao: row.publish_date ?? null,
     hora_publicacao: horaCurta(row.publish_time),
@@ -711,7 +4232,13 @@ function contentSummary(row, lookups) {
     data_gravacao: row.recording_date ?? null,
     hora_gravacao: horaCurta(row.recording_time),
     gravado_em: row.recorded_at ?? null,
+    edicao_concluida_em: row.edicao_concluida_em ?? null,
+    pronto_para_publicar: pronto,
     postado_em: row.posted_at ?? null,
+    origem_conteudo_id: row.origem_conteudo_id ?? null,
+    tipo_derivacao: row.tipo_derivacao ?? null,
+    depende_da_origem: row.depende_da_origem === true,
+    versao_vigente: row.versao_vigente !== false,
     tags: row.tags ?? [],
     biblioteca_item_id: row.biblioteca_item_id ?? null,
     livro_ids: livrosDoConteudo(row),
@@ -734,45 +4261,79 @@ function contentSummary(row, lookups) {
   };
 }
 
+// ../src/features/planejamento/lib/redesPostIt.ts
+var REDES_DO_POSTIT = [
+  "instagram",
+  "instagram-video",
+  "instagram-carrossel",
+  "tiktok",
+  "tiktok-video",
+  "tiktok-carrossel",
+  "youtube",
+  "youtube-shorts",
+  "blog",
+  "outra"
+];
+var CONHECIDAS = new Set(REDES_DO_POSTIT);
+function normalizarRedesPostIt(value) {
+  if (!Array.isArray(value)) return [];
+  const vistas = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const rede = item.trim().toLowerCase();
+    if (!CONHECIDAS.has(rede) || vistas.has(rede)) continue;
+    vistas.add(rede);
+    out.push(rede);
+  }
+  return out;
+}
+
 // src/tools/agenda.ts
 var dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
 var timeSchema = z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM");
 var janelaSchema = z.enum(JANELAS);
 var statusPublicacaoSchema = z.enum(PUBLICACAO_STATUS);
 function avisoEm(inicio, dias) {
-  return addDays(inicio, -dias);
+  return addDays2(inicio, -dias);
 }
-function addDays(date, days) {
+function addDays2(date, days) {
   const value = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
 }
 function today() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(/* @__PURE__ */ new Date());
+  return todaySaoPaulo();
 }
 function tabelaAusente(error, nome) {
   if (!error) return false;
-  const message = error.message?.toLowerCase() ?? "";
-  const missing = message.includes("does not exist") || message.includes("schema cache") || message.includes("could not find");
-  if (missing && message.includes(nome)) return true;
+  const message2 = error.message?.toLowerCase() ?? "";
+  const missing = message2.includes("does not exist") || message2.includes("schema cache") || message2.includes("could not find");
+  if (missing && message2.includes(nome)) return true;
   throw new Error(`${nome}: ${error.message}`);
 }
-var REDES_POSTIT = ["instagram", "tiktok", "youtube", "blog", "outra"];
-function redesDoPostit(value) {
-  if (!Array.isArray(value)) return [];
-  const escolhidas = new Set(value.filter((item) => typeof item === "string").map((item) => item.trim().toLowerCase()));
-  return REDES_POSTIT.filter((rede) => escolhidas.has(rede));
-}
-function postitView(row) {
+var REDES_POSTIT_ENUM = REDES_DO_POSTIT;
+var objetivoPostitSchema = z.enum(FUNCOES);
+function postitView(row, lookups) {
+  const serieId = typeof row.serie_id === "string" && row.serie_id ? row.serie_id : null;
+  const pilarId = typeof row.pilar_id === "string" && row.pilar_id ? row.pilar_id : null;
+  const contaIds = Array.isArray(row.conta_ids) ? row.conta_ids.filter((id) => typeof id === "string" && id.trim().length > 0) : [];
   return {
     id: row.id,
     texto: row.texto ?? "",
     data: row.date ?? null,
+    ordem: typeof row.ordem === "number" ? row.ordem : null,
     conteudo_id: row.content_id ?? null,
-    serie_id: row.serie_id ?? null,
-    pilar_id: row.pilar_id ?? null,
+    serie_id: serieId,
+    ...lookups ? { serie: lookups.serieName(serieId) } : {},
+    pilar_id: pilarId,
+    ...lookups ? { pilar: lookups.pilarName(pilarId) } : {},
     objetivo: row.objetivo ?? null,
-    redes: redesDoPostit(row.redes),
+    redes: normalizarRedesPostIt(row.redes),
+    conta_ids: contaIds,
+    ...lookups ? { contas: contaIds.map((id) => lookups.platformName(id)) } : {},
+    pauta_definida: typeof row.pauta_definida === "boolean" ? row.pauta_definida : null,
+    fixado: row.fixado === true,
     atualizado_em: row.updated_at ?? null
   };
 }
@@ -791,17 +4352,17 @@ function registerAgenda(server) {
     tool(async (args, session) => {
       const { client, userId } = session;
       const de = args.de ?? today();
-      const ate = args.ate ?? addDays(de, 14);
+      const ate = args.ate ?? addDays2(de, 14);
       const lookups = await loadLookups(session);
-      const contentColumns = "id, title, status, publish_date, publish_time, recording_date, recording_time, posted_at, pilar_id, series_id, formato_visual, funcao, funcao_origem, conta_na_grade";
+      const contentColumns = "id, title, status, publish_date, publish_time, recording_date, recording_time, posted_at, pilar_id, pilar_origem, series_id, formato_visual, funcao, funcao_origem, classificacao_congelada_em, conta_na_grade";
       const platformColumns = "id, platform_id, publish_date, publish_time, publication_kind, status, post_url, conta_na_grade, contents!inner(id, title, status, posted_at, deleted_at, archived_at)";
       const [publicacoes, porPlataforma, gravacoes, compromissos, projetos, postits] = await Promise.all([
         readCompat("publica\xE7\xF5es", contentColumns, (columns) => client.from("contents").select(columns).eq("user_id", userId).is("deleted_at", null).is("archived_at", null).gte("publish_date", de).lte("publish_date", ate)),
         readCompat("publica\xE7\xF5es por plataforma", platformColumns, (columns) => client.from("content_plataformas").select(columns).gte("publish_date", de).lte("publish_date", ate).is("contents.deleted_at", null).is("contents.archived_at", null)),
         readCompat("grava\xE7\xF5es", contentColumns, (columns) => client.from("contents").select(columns).eq("user_id", userId).is("deleted_at", null).is("archived_at", null).gte("recording_date", de).lte("recording_date", ate)),
         client.from("agenda_items").select("*").eq("user_id", userId).is("deleted_at", null).gte("date", de).lte("date", ate),
-        readCompat("projetos", "id, nome, tipo, status, data_inicio, data_fim, aviso_dias", (columns) => client.from("projetos").select(columns).eq("user_id", userId).is("deleted_at", null).gte("data_inicio", addDays(de, -120)).lte("data_inicio", addDays(ate, 120))),
-        client.from("planejamento_postits").select("id, texto, date, content_id").eq("user_id", userId).gte("date", de).lte("date", ate)
+        readCompat("projetos", "id, nome, tipo, status, data_inicio, data_fim, aviso_dias", (columns) => client.from("projetos").select(columns).eq("user_id", userId).is("deleted_at", null).gte("data_inicio", addDays2(de, -120)).lte("data_inicio", addDays2(ate, 120))),
+        client.from("planejamento_postits").select("*").eq("user_id", userId).gte("date", de).lte("date", ate)
       ]);
       const dias = {};
       const push = (date, item) => {
@@ -815,10 +4376,10 @@ function registerAgenda(server) {
           conteudo_id: row.id,
           titulo: row.title,
           status: displayStatus(row),
-          pilar: lookups.pilarName(row.pilar_id),
+          pilar: pilarEfetivo(row, lookups).pilar,
           serie: lookups.serieName(row.series_id),
           formato: row.formato_visual ?? null,
-          funcao: row.funcao ?? null,
+          funcao: funcaoEfetiva(row, lookups).funcao,
           conta_na_grade: row.conta_na_grade === false ? false : true
         });
       }
@@ -890,9 +4451,7 @@ function registerAgenda(server) {
           if (!row.date) continue;
           push(row.date, {
             tipo: "post-it",
-            postit_id: row.id,
-            texto: row.texto ?? "",
-            conteudo_id: row.content_id ?? null
+            ...postitView(row, lookups)
           });
         }
       }
@@ -971,7 +4530,7 @@ function registerAgenda(server) {
       for (const item of args.plataformas ?? []) {
         const platformId = resolvePlatform(lookups, item.plataforma);
         const date = item.data ?? args.data;
-        const match = existing.find((row) => row.platform_id === platformId && (row.publication_kind ?? "post") === item.tipo);
+        const match2 = existing.find((row) => row.platform_id === platformId && (row.publication_kind ?? "post") === item.tipo);
         const fields = {
           publish_date: date,
           publish_time: date ? horaEscolhida(item.hora ?? args.hora, item.janela ?? args.janela) ?? null : null,
@@ -986,10 +4545,10 @@ function registerAgenda(server) {
             post_url: item.link_do_post || null,
             post_codigo: parsePostCode(item.link_do_post)
           } : {},
-          ...item.status === "publicada" ? { realizada_manual_em: match?.realizada_manual_em ?? now } : {}
+          ...item.status === "publicada" ? { realizada_manual_em: match2?.realizada_manual_em ?? now } : {}
         };
-        if (match) {
-          omitidasPlataforma.push(...await writeCompat("atualizar plataforma", fields, (payload) => client.from("content_plataformas").update(payload).eq("id", match.id)));
+        if (match2) {
+          omitidasPlataforma.push(...await writeCompat("atualizar plataforma", fields, (payload) => client.from("content_plataformas").update(payload).eq("id", match2.id)));
         } else {
           omitidasPlataforma.push(...await writeCompat("adicionar plataforma", {
             id: newId(),
@@ -997,7 +4556,7 @@ function registerAgenda(server) {
             platform_id: platformId,
             legenda: "",
             hashtags: "",
-            status: "agendada",
+            status: "prevista",
             ...fields
           }, (payload) => client.from("content_plataformas").insert(payload)));
         }
@@ -1012,11 +4571,16 @@ function registerAgenda(server) {
         const row = fresh.data;
         const publicadas = (row.content_plataformas ?? []).filter((item) => item.status === "publicada");
         const postUrl = publicadas.find((item) => item.post_url)?.post_url ?? null;
-        const serie = row.series_id ? lookups.series.find((item) => item.id === row.series_id) : null;
+        const serieId = typeof row.series_id === "string" ? row.series_id : null;
+        const serie = serieId ? lookups.series.find((item) => item.id === serieId) : null;
         const realizadas = publicadas.map((item) => item.realizada_api_em ?? item.realizada_manual_em ?? now);
+        const herancaResolvida = {
+          funcao: funcaoHerdavelNaCadeia(serieId, lookups.series),
+          pilarId: pilarHerdadoNaCadeia(serieId, lookups.series)
+        };
         omitidasConteudo.push(...await writeCompat(
           "congelar publica\xE7\xE3o",
-          { ...patchPrimeiraPublicacao(row, serie, now, realizadas.length ? realizadas : [now], postUrl), updated_at: now },
+          { ...patchPrimeiraPublicacao(row, serie, now, realizadas.length ? realizadas : [now], postUrl, herancaResolvida), updated_at: now },
           (payload) => client.from("contents").update(payload).eq("id", content.id).eq("user_id", userId)
         ));
       }
@@ -1202,6 +4766,7 @@ function registerAgenda(server) {
         de: dateSchema.optional(),
         ate: dateSchema.optional(),
         sem_data: z.boolean().default(false).describe("true = s\xF3 os que ainda n\xE3o t\xEAm dia"),
+        fixado: z.boolean().optional().describe("Filtra por post-its fixados (true) ou n\xE3o fixados (false)"),
         limite: z.number().int().min(1).max(100).default(50)
       },
       annotations: { readOnlyHint: true }
@@ -1213,35 +4778,46 @@ function registerAgenda(server) {
         if (args.de) query = query.gte("date", args.de);
         if (args.ate) query = query.lte("date", args.ate);
       }
+      if (args.fixado !== void 0) query = query.eq("fixado", args.fixado);
+      const lookups = await loadLookups(session);
       const result = await query;
       if (tabelaAusente(result.error, "planejamento_postits")) {
         return json({ itens: [], colunas_ausentes_no_banco: ["planejamento_postits"] });
       }
-      return json({ itens: (result.data ?? []).map(postitView) });
+      return json({ itens: (result.data ?? []).map((row) => postitView(row, lookups)) });
     })
   );
   server.registerTool(
     "salvar_postit",
     {
       title: "Salvar post-it",
-      description: "Cria ou atualiza um post-it de planejamento. Sem id, cria. data e conteudo_id aceitam null para limpar. O roteiro ligado n\xE3o muda de status. redes guarda s\xF3 a plataforma (instagram, tiktok, youtube, outra), sem conta; [] limpa.",
+      description: "Cria ou atualiza um post-it de planejamento. Sem id, cria. Campos omitidos numa atualiza\xE7\xE3o s\xE3o preservados; envie null (ou [] em redes/conta_ids) para limpar explicitamente. O roteiro ligado n\xE3o muda de status. redes aceita todas as 10 op\xE7\xF5es do app (instagram, instagram-video, instagram-carrossel, tiktok, tiktok-video, tiktok-carrossel, youtube, youtube-shorts, blog, outra).",
       inputSchema: {
         id: z.string().uuid().optional().describe("Vazio cria um post-it novo"),
         texto: z.string().optional(),
         data: dateSchema.nullable().optional(),
+        ordem: z.number().int().min(0).nullable().optional().describe("Posi\xE7\xE3o do post-it no dia"),
         conteudo_id: z.string().nullable().optional().describe("Roteiro puxado pelo post-it, sem mudar o status"),
-        redes: z.array(z.enum(REDES_POSTIT)).optional().describe("Redes onde vai sair. S\xF3 a plataforma")
+        serie: z.string().nullable().optional().describe('Nome ou id da s\xE9rie (null ou "" limpa)'),
+        pilar: z.string().nullable().optional().describe('Nome ou id do pilar (null ou "" limpa)'),
+        objetivo: objetivoPostitSchema.nullable().optional().describe("Fun\xE7\xE3o editorial (null limpa)"),
+        redes: z.array(z.enum(REDES_POSTIT_ENUM)).optional().describe("Redes/formatos previstos ([] limpa)"),
+        conta_ids: z.array(z.string().min(1)).optional().describe("Contas/plataformas espec\xEDficas (nomes ou ids; [] limpa)"),
+        pauta_definida: z.boolean().nullable().optional().describe("true/false ou null para voltar \xE0 infer\xEAncia pelo texto"),
+        fixado: z.boolean().optional().describe("true fixa o post-it no planejamento (n\xE3o \xE9 movido automaticamente)")
       }
     },
     tool(async (args, session) => {
       const { client, userId } = session;
       const creating = !args.id;
-      if (creating && args.texto === void 0 && args.data === void 0 && args.conteudo_id === void 0) {
+      const hasAnyField = args.texto !== void 0 || args.data !== void 0 || args.ordem !== void 0 || args.conteudo_id !== void 0 || args.serie !== void 0 || args.pilar !== void 0 || args.objetivo !== void 0 || args.redes !== void 0 || args.conta_ids !== void 0 || args.pauta_definida !== void 0 || args.fixado !== void 0;
+      if (creating && !hasAnyField) {
         args = { ...args, texto: "" };
       }
-      if (!creating && args.texto === void 0 && args.data === void 0 && args.conteudo_id === void 0 && args.redes === void 0) {
+      if (!creating && !hasAnyField) {
         throw new Error("Nenhum campo para atualizar.");
       }
+      const lookups = await loadLookups(session);
       if (args.conteudo_id) {
         const content = await client.from("contents").select("id").eq("user_id", userId).eq("id", args.conteudo_id).maybeSingle();
         if (content.error) throw new Error(`roteiro: ${content.error.message}`);
@@ -1258,9 +4834,22 @@ function registerAgenda(server) {
         payload.texto = args.texto;
       }
       if (args.data !== void 0) payload.date = args.data;
+      if (args.ordem !== void 0) payload.ordem = args.ordem;
       if (args.conteudo_id !== void 0) payload.content_id = args.conteudo_id;
-      if (args.redes !== void 0) payload.redes = redesDoPostit(args.redes);
-      const saved = await (creating ? client.from("planejamento_postits").insert(payload).select("*").single() : client.from("planejamento_postits").update(payload).eq("id", id).eq("user_id", userId).select("*").maybeSingle());
+      if (args.serie !== void 0) payload.serie_id = args.serie === null ? null : resolveSerie(lookups, args.serie) ?? null;
+      if (args.pilar !== void 0) payload.pilar_id = args.pilar === null ? null : resolvePilar(lookups, args.pilar) ?? null;
+      if (args.objetivo !== void 0) payload.objetivo = args.objetivo;
+      if (args.redes !== void 0) payload.redes = normalizarRedesPostIt(args.redes);
+      if (args.conta_ids !== void 0) {
+        payload.conta_ids = [...new Set(args.conta_ids.map((ref) => resolvePlatform(lookups, ref)))];
+      }
+      if (args.pauta_definida !== void 0) payload.pauta_definida = args.pauta_definida;
+      if (args.fixado !== void 0) payload.fixado = args.fixado;
+      let saved = await (creating ? client.from("planejamento_postits").insert(payload).select("*").single() : client.from("planejamento_postits").update(payload).eq("id", id).eq("user_id", userId).select("*").maybeSingle());
+      if (args.fixado !== void 0 && saved.error && /fixado/.test(saved.error.message ?? "")) {
+        const { fixado: _fixado, ...semFixado } = payload;
+        saved = await (creating ? client.from("planejamento_postits").insert(semFixado).select("*").single() : client.from("planejamento_postits").update(semFixado).eq("id", id).eq("user_id", userId).select("*").maybeSingle());
+      }
       if (tabelaAusente(saved.error, "planejamento_postits")) {
         throw new Error("O banco ainda n\xE3o tem post-its. Rode supabase/migrations/20261004223000_planejamento_postits.sql.");
       }
@@ -1269,7 +4858,7 @@ function registerAgenda(server) {
       }
       if (saved.error) throw new Error(`post-it: ${saved.error.message}`);
       if (!saved.data) throw new Error(`Post-it n\xE3o encontrado: ${id}`);
-      return json(postitView(saved.data));
+      return json(postitView(saved.data, lookups));
     })
   );
   server.registerTool(
@@ -1294,7 +4883,7 @@ function registerAgenda(server) {
 
 // src/tools/biblioteca.ts
 import { z as z2 } from "zod";
-var TIPOS = ["livro", "filme", "s\xE9rie", "anime", "manga", "outro"];
+var TIPOS2 = ["livro", "filme", "s\xE9rie", "anime", "manga", "outro"];
 var STATUS_POR_TIPO = {
   livro: ["Quero ler", "Lendo", "Lido", "Abandonado"],
   manga: ["Quero ler", "Lendo", "Lido", "Abandonado"],
@@ -1408,32 +4997,32 @@ function fichaDaLinha(row) {
 }
 function colunasDaFicha(stored) {
   const lista = (value) => Array.isArray(value) ? value : [];
-  const texto2 = (value) => typeof value === "string" ? value : null;
+  const texto3 = (value) => typeof value === "string" ? value : null;
   return {
-    editora: texto2(stored.editora),
-    ano_publicacao: texto2(stored.anoPublicacao),
-    isbn: texto2(stored.isbn),
-    idioma: texto2(stored.idioma),
-    traducao: texto2(stored.traducao),
-    serie_colecao: texto2(stored.serieColecao),
+    editora: texto3(stored.editora),
+    ano_publicacao: texto3(stored.anoPublicacao),
+    isbn: texto3(stored.isbn),
+    idioma: texto3(stored.idioma),
+    traducao: texto3(stored.traducao),
+    serie_colecao: texto3(stored.serieColecao),
     colecao_status: stored.colecaoStatus === "sim" || stored.colecaoStatus === "nao" ? stored.colecaoStatus : null,
-    colecao_nome: texto2(stored.colecaoNome),
-    genero_autor: texto2(stored.generoAutor),
-    pais_autor: texto2(stored.paisAutor),
-    raca_autor: texto2(stored.racaAutor),
-    duracao: texto2(stored.duracao),
-    episodios: texto2(stored.episodios),
-    duracao_por_episodio: texto2(stored.duracaoPorEpisodio),
-    roteirista: texto2(stored.roteirista),
-    distribuidora: texto2(stored.distribuidora),
-    plataforma: texto2(stored.plataforma),
-    data_lancamento: texto2(stored.dataLancamento),
-    pais_origem: texto2(stored.paisOrigem),
+    colecao_nome: texto3(stored.colecaoNome),
+    genero_autor: texto3(stored.generoAutor),
+    pais_autor: texto3(stored.paisAutor),
+    raca_autor: texto3(stored.racaAutor),
+    duracao: texto3(stored.duracao),
+    episodios: texto3(stored.episodios),
+    duracao_por_episodio: texto3(stored.duracaoPorEpisodio),
+    roteirista: texto3(stored.roteirista),
+    distribuidora: texto3(stored.distribuidora),
+    plataforma: texto3(stored.plataforma),
+    data_lancamento: texto3(stored.dataLancamento),
+    pais_origem: texto3(stored.paisOrigem),
     faz_parte_de_serie: stored.fazParteDeSerie === "sim" || stored.fazParteDeSerie === "nao" ? stored.fazParteDeSerie : null,
-    nome_da_serie: texto2(stored.nomeDaSerie),
+    nome_da_serie: texto3(stored.nomeDaSerie),
     tags_personalizadas: lista(stored.tagsPersonalizadas),
-    quem_indicou: texto2(stored.quemIndicou),
-    motivo_escolha: texto2(stored.motivoEscolha),
+    quem_indicou: texto3(stored.quemIndicou),
+    motivo_escolha: texto3(stored.motivoEscolha),
     capitulos_cobertos: lista(stored.capitulosCobertos)
   };
 }
@@ -1447,19 +5036,23 @@ function registerBiblioteca(server) {
     "buscar_biblioteca",
     {
       title: "Buscar na biblioteca",
-      description: "Procura livros, filmes, s\xE9ries, animes e mang\xE1s da biblioteca por t\xEDtulo, autor, tipo, status ou g\xEAnero.",
+      description: "Procura livros, filmes, s\xE9ries, animes e mang\xE1s da biblioteca por t\xEDtulo, autor, tipo, status, g\xEAnero, tag, potencial de conte\xFAdo ou itens sem conte\xFAdos vinculados.",
       inputSchema: {
         busca: z2.string().optional().describe("T\xEDtulo ou autor"),
-        tipo: z2.enum(TIPOS).optional(),
+        tipo: z2.enum(TIPOS2).optional(),
         status: z2.string().optional().describe("Ex.: Lendo, Lido, Quero ler, Assistindo"),
         genero: z2.string().optional(),
-        ordem: z2.enum(["recentes", "titulo", "autor"]).default("recentes"),
+        tag: z2.string().optional().describe("Procura em tags_personalizadas"),
+        potencial_conteudo: z2.number().int().min(1).max(3).optional().describe("Potencial m\xEDnimo de conte\xFAdo (1 a 3)"),
+        sem_conteudos: z2.boolean().optional().describe("true = apenas itens sem nenhum conte\xFAdo vinculado"),
+        ordem: z2.enum(["recentes", "titulo", "autor", "potencial"]).default("recentes"),
         limite: z2.number().int().min(1).max(100).default(30),
         pagina: z2.number().int().min(1).default(1)
       },
       annotations: { readOnlyHint: true }
     },
     tool(async (args, session) => {
+      const precisaFiltroEmMemoria = Boolean(args.tag || args.sem_conteudos);
       let query = session.client.from("biblioteca_items").select(
         args.genero ? "*, item_generos!inner(genero_id, biblioteca_generos!inner(nome))" : "*, item_generos(genero_id, biblioteca_generos(nome))",
         { count: "exact" }
@@ -1467,14 +5060,49 @@ function registerBiblioteca(server) {
       if (args.tipo) query = query.eq("tipo", args.tipo);
       if (args.status) query = query.eq("status", args.status);
       if (args.genero) query = query.ilike("item_generos.biblioteca_generos.nome", args.genero);
+      if (args.potencial_conteudo !== void 0) query = query.gte("potencial_conteudo", args.potencial_conteudo);
       const busca = args.busca?.replace(/[,()*%\\]/g, " ").trim();
       if (busca) query = query.or(`titulo.ilike.%${busca}%,autor_diretor.ilike.%${busca}%`);
-      const order = { recentes: ["updated_at", false], titulo: ["titulo", true], autor: ["autor_diretor", true] };
+      const order = {
+        recentes: ["updated_at", false],
+        titulo: ["titulo", true],
+        autor: ["autor_diretor", true],
+        potencial: ["potencial_conteudo", false]
+      };
       const [column, ascending] = order[args.ordem];
       const from = (args.pagina - 1) * args.limite;
-      const result = await query.order(column, { ascending }).range(from, from + args.limite - 1);
-      const rows = check("buscar biblioteca", result) ?? [];
-      return json({ total: result.count ?? rows.length, pagina: args.pagina, itens: rows.map((row) => itemSummary(row)) });
+      const result = await (precisaFiltroEmMemoria ? query.order(column, { ascending, nullsFirst: false }).limit(2e3) : query.order(column, { ascending, nullsFirst: false }).range(from, from + args.limite - 1));
+      let rows = check("buscar biblioteca", result) ?? [];
+      let total = result.count ?? rows.length;
+      if (args.tag) {
+        const alvo = args.tag.trim().toLowerCase();
+        rows = rows.filter((row) => {
+          const tags = Array.isArray(row.tags_personalizadas) ? row.tags_personalizadas : [];
+          return tags.some((t) => typeof t === "string" && t.toLowerCase().includes(alvo));
+        });
+      }
+      if (args.sem_conteudos) {
+        const usadosRes = await readCompat(
+          "conte\xFAdos vinculados",
+          "biblioteca_item_id, livro_ids",
+          (columns) => session.client.from("contents").select(columns).eq("user_id", session.userId).is("deleted_at", null).limit(5e3)
+        );
+        const usados = /* @__PURE__ */ new Set();
+        for (const c of usadosRes.data ?? []) {
+          if (typeof c.biblioteca_item_id === "string" && c.biblioteca_item_id) usados.add(c.biblioteca_item_id);
+          if (Array.isArray(c.livro_ids)) {
+            for (const lid of c.livro_ids) {
+              if (typeof lid === "string" && lid) usados.add(lid);
+            }
+          }
+        }
+        rows = rows.filter((row) => !usados.has(String(row.id)));
+      }
+      if (precisaFiltroEmMemoria) {
+        total = rows.length;
+        rows = rows.slice(from, from + args.limite);
+      }
+      return json({ total, pagina: args.pagina, itens: rows.map((row) => itemSummary(row)) });
     })
   );
   server.registerTool(
@@ -1518,7 +5146,7 @@ function registerBiblioteca(server) {
       title: "Adicionar \xE0 biblioteca",
       description: "Cadastra um livro, filme, s\xE9rie, anime, mang\xE1 ou outro item. Status por tipo: " + Object.entries(STATUS_POR_TIPO).map(([tipo, list]) => `${tipo}: ${list.join("/")}`).join("; "),
       inputSchema: {
-        tipo: z2.enum(TIPOS),
+        tipo: z2.enum(TIPOS2),
         titulo: z2.string().min(1),
         autor: z2.string().optional().describe("Autor(a) ou diretor(a)"),
         status: z2.string().optional().describe("Padr\xE3o: Quero ler / Quero ver / Quero consumir"),
@@ -1652,10 +5280,799 @@ function registerBiblioteca(server) {
       return json({ id: row.id, tipo: row.tipo, texto: row.texto, capitulo: row.capitulo_ref });
     })
   );
+  server.registerTool(
+    "listar_anotacoes",
+    {
+      title: "Listar anota\xE7\xF5es da biblioteca",
+      description: "Busca global de anota\xE7\xF5es da biblioteca com filtros por item, tipo, potencial de conte\xFAdo, destilada e texto, incluindo os conte\xFAdos vinculados em anotacao_conteudos.",
+      inputSchema: {
+        item_id: z2.string().optional().describe("Filtra por item da biblioteca"),
+        tipo: z2.enum(TIPOS_ANOTACAO).optional(),
+        potencial_conteudo: z2.boolean().optional().describe("true = marcadas com potencial de conte\xFAdo"),
+        destilada: z2.boolean().optional(),
+        busca: z2.string().optional().describe("Busca no texto da anota\xE7\xE3o ou cap\xEDtulo"),
+        limite: z2.number().int().min(1).max(200).default(50)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    tool(async (args, session) => {
+      let query = session.client.from("anotacoes").select("id, item_id, tipo, texto, capitulo_ref, content_potential, destilada, created_at, deleted_at, biblioteca_items(id, titulo, tipo)").eq("user_id", session.userId).is("deleted_at", null).order("created_at", { ascending: false }).limit(args.limite);
+      if (args.item_id) query = query.eq("item_id", args.item_id);
+      if (args.tipo) query = query.eq("tipo", args.tipo);
+      if (args.potencial_conteudo !== void 0) query = query.eq("content_potential", args.potencial_conteudo);
+      if (args.destilada !== void 0) query = query.eq("destilada", args.destilada);
+      const busca = args.busca?.replace(/[,()*%\\]/g, " ").trim();
+      if (busca) query = query.or(`texto.ilike.%${busca}%,capitulo_ref.ilike.%${busca}%`);
+      const rows = check("listar anota\xE7\xF5es", await query) ?? [];
+      const anotacaoIds = rows.map((r) => String(r.id));
+      const usosPorAnotacao = /* @__PURE__ */ new Map();
+      let tabelaUsosAusente = false;
+      if (anotacaoIds.length > 0) {
+        const links = await session.client.from("anotacao_conteudos").select("anotacao_id, content_id, contents(id, title)").eq("user_id", session.userId).in("anotacao_id", anotacaoIds);
+        if (links.error) {
+          if (/anotacao_conteudos|does not exist|schema cache|could not find/i.test(links.error.message ?? "")) {
+            tabelaUsosAusente = true;
+          } else {
+            throw new Error(`anotacao_conteudos: ${links.error.message}`);
+          }
+        } else {
+          for (const link of links.data ?? []) {
+            const aid = String(link.anotacao_id);
+            const lista = usosPorAnotacao.get(aid) ?? [];
+            lista.push({
+              conteudo_id: String(link.content_id),
+              titulo: typeof link.contents?.title === "string" ? link.contents.title : null
+            });
+            usosPorAnotacao.set(aid, lista);
+          }
+        }
+      }
+      return json({
+        total: rows.length,
+        ...tabelaUsosAusente ? { aviso: "Tabela anotacao_conteudos ainda n\xE3o aplicada no banco." } : {},
+        itens: rows.map((row) => ({
+          id: row.id,
+          item_id: row.item_id,
+          item_titulo: row.biblioteca_items?.titulo ?? null,
+          item_tipo: row.biblioteca_items?.tipo ?? null,
+          tipo: row.tipo,
+          texto: row.texto,
+          capitulo: row.capitulo_ref ?? null,
+          potencial_conteudo: Boolean(row.content_potential),
+          destilada: Boolean(row.destilada),
+          usos: usosPorAnotacao.get(String(row.id)) ?? [],
+          criada_em: row.created_at
+        }))
+      });
+    })
+  );
+  server.registerTool(
+    "gerenciar_anotacao",
+    {
+      title: "Gerenciar anota\xE7\xE3o",
+      description: "Edita, move de obra, vincula/desvincula conte\xFAdos (N:N em anotacao_conteudos, mantendo a anota\xE7\xE3o reutiliz\xE1vel) ou exclui uma anota\xE7\xE3o da biblioteca.",
+      inputSchema: {
+        acao: z2.enum(["editar", "mover", "vincular_conteudo", "desvincular_conteudo", "excluir"]),
+        id: z2.string().min(1).describe("Id da anota\xE7\xE3o"),
+        texto: z2.string().min(1).optional().describe("Para acao=editar"),
+        tipo: z2.enum(TIPOS_ANOTACAO).optional().describe("Para acao=editar"),
+        capitulo: z2.string().nullable().optional().describe("Para acao=editar (null limpa)"),
+        potencial_conteudo: z2.boolean().optional().describe("Para acao=editar"),
+        destilada: z2.boolean().optional().describe("Para acao=editar"),
+        novo_item_id: z2.string().min(1).optional().describe("Para acao=mover: id do item de destino na biblioteca"),
+        conteudo_id: z2.string().min(1).optional().describe("Para acao=vincular_conteudo ou desvincular_conteudo")
+      }
+    },
+    tool(async (args, session) => {
+      const atual = check("anota\xE7\xE3o", await session.client.from("anotacoes").select("*").eq("user_id", session.userId).eq("id", args.id).is("deleted_at", null).maybeSingle());
+      if (!atual) throw new Error(`Anota\xE7\xE3o n\xE3o encontrada: ${args.id}`);
+      if (args.acao === "editar") {
+        const patch = {};
+        if (args.texto !== void 0) patch.texto = args.texto.trim();
+        if (args.tipo !== void 0) patch.tipo = args.tipo;
+        if (args.capitulo !== void 0) patch.capitulo_ref = args.capitulo?.trim() || null;
+        if (args.potencial_conteudo !== void 0) patch.content_potential = args.potencial_conteudo;
+        if (args.destilada !== void 0) patch.destilada = args.destilada;
+        if (Object.keys(patch).length === 0) throw new Error("Nenhum campo para atualizar na anota\xE7\xE3o.");
+        await writeCompat("editar anota\xE7\xE3o", { ...patch, updated_at: nowIso() }, (row) => session.client.from("anotacoes").update(row).eq("id", args.id).eq("user_id", session.userId));
+        const salva = check("anota\xE7\xE3o", await session.client.from("anotacoes").select("*").eq("id", args.id).eq("user_id", session.userId).single());
+        return json({
+          id: salva.id,
+          item_id: salva.item_id,
+          tipo: salva.tipo,
+          texto: salva.texto,
+          capitulo: salva.capitulo_ref ?? null,
+          potencial_conteudo: Boolean(salva.content_potential),
+          destilada: Boolean(salva.destilada)
+        });
+      }
+      if (args.acao === "mover") {
+        if (!args.novo_item_id) throw new Error("Informe novo_item_id para mover a anota\xE7\xE3o.");
+        await fetchItem(session, args.novo_item_id);
+        await writeCompat("mover anota\xE7\xE3o", { item_id: args.novo_item_id, updated_at: nowIso() }, (row) => session.client.from("anotacoes").update(row).eq("id", args.id).eq("user_id", session.userId));
+        return json({ movida: true, id: args.id, de_item_id: atual.item_id, para_item_id: args.novo_item_id });
+      }
+      if (args.acao === "vincular_conteudo") {
+        if (!args.conteudo_id) throw new Error("Informe conteudo_id para vincular.");
+        const content = check("conte\xFAdo", await session.client.from("contents").select("id, title").eq("user_id", session.userId).eq("id", args.conteudo_id).maybeSingle());
+        if (!content) throw new Error(`Conte\xFAdo n\xE3o encontrado: ${args.conteudo_id}`);
+        const res = await session.client.from("anotacao_conteudos").upsert(
+          { anotacao_id: args.id, content_id: args.conteudo_id, user_id: session.userId },
+          { onConflict: "anotacao_id,content_id" }
+        );
+        if (res.error) throw new Error(`vincular anota\xE7\xE3o: ${res.error.message}`);
+        return json({ vinculada: true, anotacao_id: args.id, conteudo_id: args.conteudo_id, titulo: content.title });
+      }
+      if (args.acao === "desvincular_conteudo") {
+        if (!args.conteudo_id) throw new Error("Informe conteudo_id para desvincular.");
+        const res = await session.client.from("anotacao_conteudos").delete().eq("user_id", session.userId).eq("anotacao_id", args.id).eq("content_id", args.conteudo_id);
+        if (res.error) throw new Error(`desvincular anota\xE7\xE3o: ${res.error.message}`);
+        return json({ desvinculada: true, anotacao_id: args.id, conteudo_id: args.conteudo_id });
+      }
+      const soft = await session.client.from("anotacoes").update({ deleted_at: nowIso() }).eq("id", args.id).eq("user_id", session.userId);
+      if (soft.error) {
+        if (columnAbsence(soft.error)?.column === "deleted_at") {
+          check("excluir anota\xE7\xE3o", await session.client.from("anotacoes").delete().eq("id", args.id).eq("user_id", session.userId));
+        } else {
+          throw new Error(`excluir anota\xE7\xE3o: ${soft.error.message}`);
+        }
+      }
+      return json({ excluida: true, id: args.id });
+    })
+  );
+}
+
+// src/tools/configEditorial.ts
+import { z as z3 } from "zod";
+
+// src/temas.ts
+function tabelaDeTemasAusente(error) {
+  const message2 = error?.message?.toLowerCase() ?? "";
+  if (!message2) return false;
+  const missing = message2.includes("schema cache") || message2.includes("does not exist") || message2.includes("could not find");
+  return missing && (message2.includes("content_temas") || message2.includes("temas"));
+}
+async function carregarTemas(session) {
+  const result = await session.client.from("temas").select("id, nome").eq("user_id", session.userId).order("nome");
+  if (result.error) {
+    if (tabelaDeTemasAusente(result.error)) return { itens: [], ausente: true };
+    throw new Error(`temas: ${result.error.message}`);
+  }
+  return {
+    ausente: false,
+    itens: (result.data ?? []).map((row) => ({ id: String(row.id), nome: String(row.nome ?? "") }))
+  };
+}
+function acharTema(itens, ref) {
+  const nome = normalizarNomeTema(ref);
+  return itens.find((tema) => tema.id === ref) ?? itens.find((tema) => chaveTema(tema.nome) === chaveTema(nome)) ?? null;
+}
+async function temasDosConteudos(session, contentIds) {
+  const porConteudo = /* @__PURE__ */ new Map();
+  if (contentIds.length === 0) return { porConteudo, ausente: false };
+  const result = await session.client.from("content_temas").select("content_id, temas(id, nome)").in("content_id", [...contentIds]);
+  if (result.error) {
+    if (tabelaDeTemasAusente(result.error)) return { porConteudo, ausente: true };
+    throw new Error(`content_temas: ${result.error.message}`);
+  }
+  for (const row of result.data ?? []) {
+    const tema = row.temas;
+    if (!tema?.id) continue;
+    const contentId = String(row.content_id);
+    const lista = porConteudo.get(contentId) ?? [];
+    lista.push({ id: String(tema.id), nome: String(tema.nome ?? "") });
+    porConteudo.set(contentId, lista);
+  }
+  return { porConteudo, ausente: false };
+}
+async function anexarTemas(session, rows) {
+  const { porConteudo, ausente } = await temasDosConteudos(session, rows.map((row) => String(row.id)));
+  if (ausente) return { rows, ausente };
+  return {
+    ausente: false,
+    rows: rows.map((row) => ({ ...row, temas: porConteudo.get(String(row.id)) ?? [] }))
+  };
+}
+async function gravarTemasDoConteudo(session, contentId, pedidos) {
+  const catalogo = await carregarTemas(session);
+  if (catalogo.ausente) return { temas: [], ausente: true };
+  const { ids, criados } = resolverTemas(catalogo.itens, pedidos, newId);
+  const now = nowIso();
+  if (criados.length > 0) {
+    const inserted = await session.client.from("temas").insert(criados.map((tema) => ({
+      id: tema.id,
+      user_id: session.userId,
+      nome: tema.nome,
+      created_at: now,
+      updated_at: now
+    })));
+    if (inserted.error) {
+      if (tabelaDeTemasAusente(inserted.error)) return { temas: [], ausente: true };
+      throw new Error(`criar temas: ${inserted.error.message}`);
+    }
+  }
+  const removed = await session.client.from("content_temas").delete().eq("content_id", contentId);
+  if (removed.error) {
+    if (tabelaDeTemasAusente(removed.error)) return { temas: [], ausente: true };
+    throw new Error(`content_temas: ${removed.error.message}`);
+  }
+  if (ids.length > 0) {
+    const linked = await session.client.from("content_temas").insert(
+      ids.map((temaId) => ({ content_id: contentId, tema_id: temaId }))
+    );
+    if (linked.error) throw new Error(`content_temas: ${linked.error.message}`);
+  }
+  const porId = new Map([...catalogo.itens, ...criados].map((tema) => [tema.id, tema]));
+  return { temas: ids.map((id) => porId.get(id)).filter((tema) => Boolean(tema)), ausente: false };
+}
+async function idsComTema(session, ref) {
+  const catalogo = await carregarTemas(session);
+  if (catalogo.ausente) return { ids: [], ausente: true };
+  const tema = acharTema(catalogo.itens, ref);
+  if (!tema) return { ids: [], ausente: false };
+  const semAcento = (nome) => chaveTema(nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const alvo = semAcento(tema.nome);
+  const temaIds = [.../* @__PURE__ */ new Set([tema.id, ...catalogo.itens.filter((item) => semAcento(item.nome) === alvo).map((item) => item.id)])];
+  const links = await session.client.from("content_temas").select("content_id").in("tema_id", temaIds);
+  if (links.error) {
+    if (tabelaDeTemasAusente(links.error)) return { ids: [], ausente: true };
+    throw new Error(`roteiros do tema: ${links.error.message}`);
+  }
+  return { ids: [...new Set((links.data ?? []).map((row) => String(row.content_id)))], ausente: false };
+}
+
+// src/tools/configEditorial.ts
+var dateSchema3 = z3.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+var escopoPausaSchema = z3.enum(["publicacao", "producao", "gravacao", "conta", "serie"]);
+async function lerEditorialConta(session, columns) {
+  const res = await readCompat("editorial_conta", columns, (cols) => session.client.from("editorial_conta").select(cols).eq("user_id", session.userId).maybeSingle());
+  return { data: res.data ?? null, omitidas: res.omitidas };
+}
+async function gravarEditorialConta(session, patch) {
+  return writeCompat("editorial_conta", { user_id: session.userId, ...patch, updated_at: nowIso() }, (row) => session.client.from("editorial_conta").upsert(row, { onConflict: "user_id" }));
+}
+async function registrarLogOperacao(session, input) {
+  const id = newId();
+  const res = await session.client.from("editorial_operacoes_log").insert({
+    id,
+    user_id: session.userId,
+    tipo: input.tipo,
+    origem: "mcp",
+    resumo: input.resumo,
+    snapshot_antes: input.snapshotAntes,
+    afetados_count: input.afetadosCount
+  });
+  if (res.error) {
+    if (/editorial_operacoes_log|does not exist|schema cache|could not find/i.test(res.error.message ?? "")) {
+      return null;
+    }
+    throw new Error(`editorial_operacoes_log: ${res.error.message}`);
+  }
+  return id;
+}
+function registerConfigEditorial(server) {
+  server.registerTool(
+    "atualizar_direcao_editorial",
+    {
+      title: "Atualizar dire\xE7\xE3o editorial",
+      description: "Atualiza o DNA da voz (promessa_central, publico, tom, nao_faco, alertas) e/ou o perfil_editorial e publico_linguagem em editorial_conta. Campos omitidos s\xE3o preservados.",
+      inputSchema: {
+        promessa_central: z3.string().nullable().optional(),
+        publico: z3.string().nullable().optional(),
+        tom: z3.string().nullable().optional(),
+        nao_faco: z3.array(z3.string()).optional(),
+        alertas: z3.array(z3.string()).optional(),
+        publico_linguagem: z3.string().nullable().optional(),
+        perfil_editorial: z3.record(z3.string(), z3.unknown()).optional().describe(
+          "Campos do perfil editorial (ex.: motivacaoPublico, linguagens, assuntos). Mesclado com o valor atual; null em uma chave limpa."
+        )
+      }
+    },
+    tool(async (args, session) => {
+      const mexeVoz = args.promessa_central !== void 0 || args.publico !== void 0 || args.tom !== void 0 || args.nao_faco !== void 0 || args.alertas !== void 0;
+      const mexeConta = args.perfil_editorial !== void 0 || args.publico_linguagem !== void 0;
+      if (!mexeVoz && !mexeConta) throw new Error("Nenhum campo enviado para atualizar.");
+      const omitidas = [];
+      let vozSalva = null;
+      let contaSalva = null;
+      if (mexeVoz) {
+        const atual = check("DNA da voz", await session.client.from("dna_voz").select("*").eq("user_id", session.userId).maybeSingle());
+        const payload = {
+          user_id: session.userId,
+          promessa_central: args.promessa_central !== void 0 ? args.promessa_central?.trim() ?? "" : atual?.promessa_central ?? "",
+          publico: args.publico !== void 0 ? args.publico?.trim() ?? "" : atual?.publico ?? "",
+          tom: args.tom !== void 0 ? args.tom?.trim() ?? "" : atual?.tom ?? "",
+          nao_faco: args.nao_faco !== void 0 ? args.nao_faco : atual?.nao_faco ?? [],
+          alertas: args.alertas !== void 0 ? args.alertas : atual?.alertas ?? [],
+          updated_at: nowIso()
+        };
+        if (atual?.id) {
+          check("atualizar DNA da voz", await session.client.from("dna_voz").update(payload).eq("id", atual.id).eq("user_id", session.userId));
+        } else {
+          check("criar DNA da voz", await session.client.from("dna_voz").insert({ id: newId(), ...payload }));
+        }
+        vozSalva = check("DNA da voz", await session.client.from("dna_voz").select("*").eq("user_id", session.userId).maybeSingle());
+      }
+      if (mexeConta) {
+        const atual = await lerEditorialConta(session, "perfil_editorial, publico_linguagem");
+        const patch = {};
+        if (args.publico_linguagem !== void 0) {
+          patch.publico_linguagem = args.publico_linguagem?.trim() || null;
+        }
+        if (args.perfil_editorial !== void 0) {
+          const base = atual.data?.perfil_editorial && typeof atual.data.perfil_editorial === "object" && !Array.isArray(atual.data.perfil_editorial) ? { ...atual.data.perfil_editorial } : {};
+          for (const [k, v] of Object.entries(args.perfil_editorial)) {
+            if (v === null) delete base[k];
+            else base[k] = v;
+          }
+          patch.perfil_editorial = base;
+        }
+        omitidas.push(...await gravarEditorialConta(session, patch));
+        contaSalva = (await lerEditorialConta(session, "perfil_editorial, publico_linguagem")).data;
+      }
+      return json({
+        ...vozSalva ? {
+          dna_da_voz: {
+            promessa_central: vozSalva.promessa_central ?? "",
+            publico: vozSalva.publico ?? "",
+            tom: vozSalva.tom ?? "",
+            nao_faco: vozSalva.nao_faco ?? [],
+            alertas: vozSalva.alertas ?? []
+          }
+        } : {},
+        ...contaSalva ? {
+          publico_linguagem: contaSalva.publico_linguagem ?? null,
+          perfil_editorial: contaSalva.perfil_editorial ?? null
+        } : {},
+        ...omitidas.length ? { campos_ignorados: omitidas } : {}
+      });
+    })
+  );
+  server.registerTool(
+    "atualizar_metas_editoriais",
+    {
+      title: "Atualizar metas editoriais",
+      description: "Atualiza metas semanais de postagem/grava\xE7\xE3o, reserva de prontos, reserva fora de s\xE9ries, rede de refer\xEAncia, dias e limite de grava\xE7\xE3o, anteced\xEAncia, hashtags fora de s\xE9ries, vig\xEAncias (editorial_vigencia), metas por conta/formato (editorial_conta_meta), pausas (editorial_pausa) e destinos padr\xE3o (editorial_destino_padrao). Campos omitidos s\xE3o preservados.",
+      inputSchema: {
+        minimo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+        limite_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+        maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+        gravacao_minimo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+        gravacao_meta_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+        gravacao_maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+        reserva_prontos: z3.number().int().min(0).max(200).nullable().optional(),
+        reserva_fora_series_semanal: z3.number().int().min(0).max(50).nullable().optional(),
+        rede_referencia: z3.string().nullable().optional().describe("Nome ou id da plataforma de refer\xEAncia (null limpa)"),
+        dias_gravacao: z3.array(z3.number().int().min(1).max(7)).optional().describe("Dias ISO da semana (1=seg ... 7=dom)"),
+        limite_gravacoes_dia: z3.number().int().min(1).max(50).nullable().optional(),
+        antecedencia_postagem_dias: z3.number().int().min(0).max(90).nullable().optional(),
+        hashtags_fora_series: z3.string().nullable().optional(),
+        vigencia: z3.object({
+          vigente_desde: dateSchema3,
+          minimo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          limite_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          gravacao_minimo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          gravacao_meta_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          gravacao_maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          proporcao_funcoes: z3.record(z3.enum(FUNCOES), z3.number().int().min(0).max(100)).nullable().optional(),
+          remover: z3.boolean().optional()
+        }).optional(),
+        metas_conta: z3.array(z3.object({
+          plataforma: z3.string().min(1).describe("Nome ou id da plataforma"),
+          vigente_desde: dateSchema3.optional().describe("Padr\xE3o: data de hoje"),
+          minimo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          limite_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
+          parcelas_formato: z3.record(z3.string(), z3.number().int().min(0).max(100)).nullable().optional(),
+          faixas_formato: z3.record(z3.string(), z3.unknown()).nullable().optional(),
+          remover: z3.boolean().optional()
+        })).optional(),
+        pausas: z3.object({
+          criar: z3.array(z3.object({
+            inicio: dateSchema3,
+            fim: dateSchema3,
+            escopo: escopoPausaSchema.default("publicacao"),
+            plataforma: z3.string().optional().describe("Nome ou id (quando escopo=conta)"),
+            serie: z3.string().optional().describe("Nome ou id (quando escopo=serie)"),
+            nota: z3.string().optional()
+          })).optional(),
+          remover_ids: z3.array(z3.string().min(1)).optional()
+        }).optional(),
+        destinos_padrao: z3.array(z3.string().min(1)).optional().describe("Substitui a lista de plataformas padr\xE3o")
+      }
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const omitidas = [];
+      const resumo = {};
+      const patchConta = {};
+      if (args.minimo_semanal !== void 0) patchConta.minimo_semanal = args.minimo_semanal;
+      if (args.limite_semanal !== void 0) patchConta.limite_semanal = args.limite_semanal;
+      if (args.maximo_semanal !== void 0) patchConta.maximo_semanal = args.maximo_semanal;
+      if (args.gravacao_minimo_semanal !== void 0) patchConta.gravacao_minimo_semanal = args.gravacao_minimo_semanal;
+      if (args.gravacao_meta_semanal !== void 0) patchConta.gravacao_meta_semanal = args.gravacao_meta_semanal;
+      if (args.gravacao_maximo_semanal !== void 0) patchConta.gravacao_maximo_semanal = args.gravacao_maximo_semanal;
+      if (args.reserva_prontos !== void 0) patchConta.reserva_prontos = args.reserva_prontos;
+      if (args.reserva_fora_series_semanal !== void 0) patchConta.reserva_fora_series_semanal = args.reserva_fora_series_semanal;
+      if (args.rede_referencia !== void 0) {
+        patchConta.rede_referencia_id = args.rede_referencia ? resolvePlatform(lookups, args.rede_referencia) : null;
+      }
+      if (args.dias_gravacao !== void 0) patchConta.dias_gravacao = [...new Set(args.dias_gravacao)].sort((a, b) => a - b);
+      if (args.limite_gravacoes_dia !== void 0) patchConta.limite_gravacoes_dia = args.limite_gravacoes_dia;
+      if (args.antecedencia_postagem_dias !== void 0) patchConta.antecedencia_postagem_dias = args.antecedencia_postagem_dias;
+      if (args.hashtags_fora_series !== void 0) patchConta.hashtags_fora_series = args.hashtags_fora_series?.trim() || null;
+      if (Object.keys(patchConta).length > 0) {
+        omitidas.push(...await gravarEditorialConta(session, patchConta));
+        resumo.editorial_conta = patchConta;
+      }
+      if (args.vigencia) {
+        const v = args.vigencia;
+        if (v.remover) {
+          check("remover vig\xEAncia", await session.client.from("editorial_vigencia").delete().eq("user_id", session.userId).eq("vigente_desde", v.vigente_desde));
+          resumo.vigencia_removida = v.vigente_desde;
+        } else {
+          const rowVig = {
+            user_id: session.userId,
+            vigente_desde: v.vigente_desde,
+            ...v.minimo_semanal !== void 0 ? { minimo_semanal: v.minimo_semanal } : {},
+            ...v.limite_semanal !== void 0 ? { limite_semanal: v.limite_semanal } : {},
+            ...v.maximo_semanal !== void 0 ? { maximo_semanal: v.maximo_semanal } : {},
+            ...v.gravacao_minimo_semanal !== void 0 ? { gravacao_minimo_semanal: v.gravacao_minimo_semanal } : {},
+            ...v.gravacao_meta_semanal !== void 0 ? { gravacao_meta_semanal: v.gravacao_meta_semanal } : {},
+            ...v.gravacao_maximo_semanal !== void 0 ? { gravacao_maximo_semanal: v.gravacao_maximo_semanal } : {},
+            ...v.proporcao_funcoes !== void 0 ? { proporcao_funcoes: v.proporcao_funcoes } : {}
+          };
+          omitidas.push(...await writeCompat("editorial_vigencia", rowVig, (row) => session.client.from("editorial_vigencia").upsert(row, { onConflict: "user_id,vigente_desde" })));
+          resumo.vigencia_salva = v.vigente_desde;
+        }
+      }
+      if (args.metas_conta?.length) {
+        const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(/* @__PURE__ */ new Date());
+        const salvas = [];
+        for (const item of args.metas_conta) {
+          const platformId = resolvePlatform(lookups, item.plataforma);
+          const vigenteDesde = item.vigente_desde ?? hoje;
+          if (item.remover) {
+            check("remover meta de conta", await session.client.from("editorial_conta_meta").delete().eq("user_id", session.userId).eq("platform_id", platformId).eq("vigente_desde", vigenteDesde));
+          } else {
+            const rowMeta = {
+              user_id: session.userId,
+              platform_id: platformId,
+              vigente_desde: vigenteDesde,
+              ...item.minimo_semanal !== void 0 ? { minimo_semanal: item.minimo_semanal } : {},
+              ...item.limite_semanal !== void 0 ? { limite_semanal: item.limite_semanal } : {},
+              ...item.maximo_semanal !== void 0 ? { maximo_semanal: item.maximo_semanal } : {},
+              ...item.parcelas_formato !== void 0 ? { parcelas_formato: item.parcelas_formato } : {},
+              ...item.faixas_formato !== void 0 ? { faixas_formato: item.faixas_formato } : {}
+            };
+            omitidas.push(...await writeCompat("editorial_conta_meta", rowMeta, (row) => session.client.from("editorial_conta_meta").upsert(row, { onConflict: "user_id,platform_id,vigente_desde" })));
+            salvas.push(lookups.platformName(platformId));
+          }
+        }
+        resumo.metas_conta = salvas;
+      }
+      if (args.pausas) {
+        if (args.pausas.remover_ids?.length) {
+          check("remover pausas", await session.client.from("editorial_pausa").delete().eq("user_id", session.userId).in("id", args.pausas.remover_ids));
+          resumo.pausas_removidas = args.pausas.remover_ids.length;
+        }
+        if (args.pausas.criar?.length) {
+          const criadas = [];
+          for (const p of args.pausas.criar) {
+            if (p.inicio > p.fim) throw new Error(`Pausa inv\xE1lida: inicio (${p.inicio}) > fim (${p.fim}).`);
+            const id = newId();
+            const row = {
+              id,
+              user_id: session.userId,
+              inicio: p.inicio,
+              fim: p.fim,
+              escopo: p.escopo,
+              platform_id: p.plataforma ? resolvePlatform(lookups, p.plataforma) : null,
+              serie_id: p.serie ? resolveSerie(lookups, p.serie) ?? null : null,
+              nota: p.nota?.trim() ?? ""
+            };
+            check("criar pausa", await session.client.from("editorial_pausa").insert(row));
+            criadas.push({ id, inicio: p.inicio, fim: p.fim, escopo: p.escopo });
+          }
+          resumo.pausas_criadas = criadas;
+        }
+      }
+      if (args.destinos_padrao !== void 0) {
+        const ids = [...new Set(args.destinos_padrao.map((ref) => resolvePlatform(lookups, ref)))];
+        check("limpar destinos padr\xE3o", await session.client.from("editorial_destino_padrao").delete().eq("user_id", session.userId));
+        if (ids.length > 0) {
+          check("salvar destinos padr\xE3o", await session.client.from("editorial_destino_padrao").insert(ids.map((platformId) => ({ user_id: session.userId, platform_id: platformId }))));
+        }
+        resumo.destinos_padrao = ids.map((id) => lookups.platformName(id));
+      }
+      if (Object.keys(resumo).length === 0) throw new Error("Nenhum campo enviado para atualizar.");
+      return json({ atualizado: resumo, ...omitidas.length ? { campos_ignorados: omitidas } : {} });
+    })
+  );
+  server.registerTool(
+    "gerenciar_regras_editoriais",
+    {
+      title: "Gerenciar regras editoriais",
+      description: "CRUD de regras de ouro (golden_rules), configura\xE7\xE3o de avisos em editorial_conta.avisos (incluindo limite por s\xE9rie da Regra de Ouro e satura\xE7\xE3o), regras de concentra\xE7\xE3o (editorial_conta.concentracao) e exce\xE7\xF5es de concentra\xE7\xE3o (concentracao_excecao).",
+      inputSchema: {
+        regras_ouro: z3.object({
+          criar: z3.array(z3.object({
+            titulo: z3.string().nullable().optional(),
+            descricao: z3.string().min(1),
+            cor: z3.string().optional(),
+            tipo: z3.string().optional(),
+            condicao: z3.string().optional(),
+            periodo: z3.string().optional(),
+            valor: z3.number().nullable().optional(),
+            minimo: z3.number().nullable().optional(),
+            maximo: z3.number().nullable().optional(),
+            ativa: z3.boolean().default(true)
+          })).optional(),
+          atualizar: z3.array(z3.object({
+            id: z3.string().min(1),
+            titulo: z3.string().nullable().optional(),
+            descricao: z3.string().min(1).optional(),
+            cor: z3.string().nullable().optional(),
+            tipo: z3.string().nullable().optional(),
+            condicao: z3.string().nullable().optional(),
+            periodo: z3.string().nullable().optional(),
+            valor: z3.number().nullable().optional(),
+            minimo: z3.number().nullable().optional(),
+            maximo: z3.number().nullable().optional(),
+            ativa: z3.boolean().optional()
+          })).optional(),
+          remover_ids: z3.array(z3.string().min(1)).optional()
+        }).optional(),
+        avisos: z3.record(z3.string(), z3.unknown()).optional().describe(
+          "Mesclado em editorial_conta.avisos (ex.: limite_por_serie, saturacao). null em uma chave remove."
+        ),
+        concentracao: z3.record(z3.string(), z3.unknown()).optional().describe(
+          "Mesclado em editorial_conta.concentracao. null em uma chave remove."
+        ),
+        excecoes_concentracao: z3.object({
+          criar: z3.array(z3.object({
+            tipo: z3.string().min(1),
+            alvo_id: z3.string().nullable().optional(),
+            plataforma: z3.string().optional(),
+            inicio: dateSchema3,
+            fim: dateSchema3,
+            nota: z3.string().optional()
+          })).optional(),
+          remover_ids: z3.array(z3.string().min(1)).optional()
+        }).optional()
+      }
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const omitidas = [];
+      const resumo = {};
+      if (args.regras_ouro) {
+        const criadas = [];
+        const atualizadas = [];
+        for (const r of args.regras_ouro.criar ?? []) {
+          const id = newId();
+          omitidas.push(...await writeCompat("criar regra de ouro", {
+            id,
+            user_id: session.userId,
+            titulo: r.titulo ?? null,
+            descricao: r.descricao.trim(),
+            cor: r.cor ?? null,
+            tipo: r.tipo ?? "editorial",
+            condicao: r.condicao ?? null,
+            periodo: r.periodo ?? null,
+            valor: r.valor ?? null,
+            minimo: r.minimo ?? null,
+            maximo: r.maximo ?? null,
+            ativa: r.ativa
+          }, (row) => session.client.from("golden_rules").insert(row)));
+          criadas.push(id);
+        }
+        for (const r of args.regras_ouro.atualizar ?? []) {
+          const patch = {};
+          if (r.titulo !== void 0) patch.titulo = r.titulo;
+          if (r.descricao !== void 0) patch.descricao = r.descricao.trim();
+          if (r.cor !== void 0) patch.cor = r.cor;
+          if (r.tipo !== void 0) patch.tipo = r.tipo;
+          if (r.condicao !== void 0) patch.condicao = r.condicao;
+          if (r.periodo !== void 0) patch.periodo = r.periodo;
+          if (r.valor !== void 0) patch.valor = r.valor;
+          if (r.minimo !== void 0) patch.minimo = r.minimo;
+          if (r.maximo !== void 0) patch.maximo = r.maximo;
+          if (r.ativa !== void 0) patch.ativa = r.ativa;
+          if (Object.keys(patch).length > 0) {
+            omitidas.push(...await writeCompat("atualizar regra de ouro", patch, (row) => session.client.from("golden_rules").update(row).eq("id", r.id).eq("user_id", session.userId)));
+            atualizadas.push(r.id);
+          }
+        }
+        if (args.regras_ouro.remover_ids?.length) {
+          check("remover regras de ouro", await session.client.from("golden_rules").delete().eq("user_id", session.userId).in("id", args.regras_ouro.remover_ids));
+        }
+        resumo.regras_ouro = {
+          criadas,
+          atualizadas,
+          removidas: args.regras_ouro.remover_ids?.length ?? 0
+        };
+      }
+      if (args.avisos !== void 0 || args.concentracao !== void 0) {
+        const atual = await lerEditorialConta(session, "avisos, concentracao");
+        const patch = {};
+        if (args.avisos !== void 0) {
+          const base = atual.data?.avisos && typeof atual.data.avisos === "object" && !Array.isArray(atual.data.avisos) ? { ...atual.data.avisos } : {};
+          for (const [k, v] of Object.entries(args.avisos)) {
+            if (v === null) delete base[k];
+            else base[k] = v;
+          }
+          patch.avisos = base;
+          resumo.avisos = base;
+        }
+        if (args.concentracao !== void 0) {
+          const base = atual.data?.concentracao && typeof atual.data.concentracao === "object" && !Array.isArray(atual.data.concentracao) ? { ...atual.data.concentracao } : {};
+          for (const [k, v] of Object.entries(args.concentracao)) {
+            if (v === null) delete base[k];
+            else base[k] = v;
+          }
+          patch.concentracao = base;
+          resumo.concentracao = base;
+        }
+        omitidas.push(...await gravarEditorialConta(session, patch));
+      }
+      if (args.excecoes_concentracao) {
+        if (args.excecoes_concentracao.remover_ids?.length) {
+          check("remover exce\xE7\xF5es de concentra\xE7\xE3o", await session.client.from("concentracao_excecao").delete().eq("user_id", session.userId).in("id", args.excecoes_concentracao.remover_ids));
+          resumo.excecoes_removidas = args.excecoes_concentracao.remover_ids.length;
+        }
+        if (args.excecoes_concentracao.criar?.length) {
+          const criadas = [];
+          for (const ex of args.excecoes_concentracao.criar) {
+            if (ex.inicio > ex.fim) throw new Error(`Exce\xE7\xE3o inv\xE1lida: inicio (${ex.inicio}) > fim (${ex.fim}).`);
+            const id = newId();
+            check("criar exce\xE7\xE3o de concentra\xE7\xE3o", await session.client.from("concentracao_excecao").insert({
+              id,
+              user_id: session.userId,
+              tipo: ex.tipo,
+              alvo_id: ex.alvo_id ?? null,
+              platform_id: ex.plataforma ? resolvePlatform(lookups, ex.plataforma) : null,
+              inicio: ex.inicio,
+              fim: ex.fim,
+              nota: ex.nota?.trim() ?? ""
+            }));
+            criadas.push({ id, tipo: ex.tipo, inicio: ex.inicio, fim: ex.fim });
+          }
+          resumo.excecoes_criadas = criadas;
+        }
+      }
+      if (Object.keys(resumo).length === 0) throw new Error("Nenhum campo enviado para atualizar.");
+      return json({ atualizado: resumo, ...omitidas.length ? { campos_ignorados: omitidas } : {} });
+    })
+  );
+  server.registerTool(
+    "gerenciar_temas",
+    {
+      title: "Gerenciar temas editoriais",
+      description: "Lista temas com contagem de uso e sugest\xF5es de semelhantes, renomeia, mescla dois temas (via RPC mesclar_temas com simular=true por padr\xE3o) ou exclui (bloqueia se estiver em uso sem confirmar_em_uso=true).",
+      inputSchema: {
+        acao: z3.enum(["listar", "renomear", "mesclar", "excluir"]),
+        sem_uso: z3.boolean().optional().describe("Para acao=listar: true retorna s\xF3 temas sem conte\xFAdos"),
+        busca: z3.string().optional().describe("Para acao=listar: filtra por nome ou busca semelhantes"),
+        tema: z3.string().optional().describe("Nome ou id do tema (para renomear ou excluir)"),
+        novo_nome: z3.string().min(1).optional().describe("Para acao=renomear"),
+        origem: z3.string().optional().describe("Nome ou id do tema de origem (para mesclar)"),
+        destino: z3.string().optional().describe("Nome ou id do tema de destino (para mesclar)"),
+        simular: z3.boolean().default(true).describe("Para acao=mesclar: true s\xF3 simula e mostra quantos conte\xFAdos ser\xE3o movidos"),
+        confirmar_em_uso: z3.boolean().default(false).describe("Para acao=excluir: true permite excluir mesmo se estiver em uso")
+      }
+    },
+    tool(async (args, session) => {
+      const catalogo = await carregarTemas(session);
+      if (catalogo.ausente) throw new Error("A tabela de temas ainda n\xE3o existe no banco.");
+      if (args.acao === "listar") {
+        const [contentsRes, linksRes] = await Promise.all([
+          session.client.from("contents").select("id, deleted_at").eq("user_id", session.userId).is("deleted_at", null).limit(5e3),
+          session.client.from("content_temas").select("content_id, tema_id").limit(1e4)
+        ]);
+        const ativos = new Set((contentsRes.data ?? []).map((r) => String(r.id)));
+        const temasPorConteudo = /* @__PURE__ */ new Map();
+        for (const link of linksRes.data ?? []) {
+          const cid = String(link.content_id);
+          if (!ativos.has(cid)) continue;
+          const lista = temasPorConteudo.get(cid) ?? [];
+          lista.push(String(link.tema_id));
+          temasPorConteudo.set(cid, lista);
+        }
+        const contentsInput = [...ativos].map((id) => ({ id, temaIds: temasPorConteudo.get(id) ?? [], deletedAt: null }));
+        let stats = estatisticasDeTemas(catalogo.itens, contentsInput, "uso");
+        if (args.sem_uso === true) stats = stats.filter((s) => s.semUso);
+        if (args.sem_uso === false) stats = stats.filter((s) => !s.semUso);
+        const semelhantes = args.busca ? temasSemelhantes(args.busca, catalogo.itens) : [];
+        if (args.busca) {
+          const termo = args.busca.trim().toLowerCase();
+          stats = stats.filter((s) => s.nome.toLowerCase().includes(termo));
+        }
+        return json({
+          total: stats.length,
+          itens: stats.map((s) => ({
+            id: s.temaId,
+            nome: s.nome,
+            contagem: s.contagem,
+            sem_uso: s.semUso,
+            semelhantes: temasSemelhantes(s.nome, catalogo.itens.filter((t) => t.id !== s.temaId)).map((m) => ({
+              id: m.tema.id,
+              nome: m.tema.nome,
+              motivo: m.motivo
+            }))
+          })),
+          ...args.busca ? {
+            semelhantes_a_busca: semelhantes.map((m) => ({ id: m.tema.id, nome: m.tema.nome, motivo: m.motivo }))
+          } : {}
+        });
+      }
+      if (args.acao === "renomear") {
+        if (!args.tema || !args.novo_nome?.trim()) throw new Error("Informe tema e novo_nome.");
+        const alvo2 = acharTema(catalogo.itens, args.tema);
+        if (!alvo2) throw new Error(`Tema n\xE3o encontrado: ${args.tema}`);
+        const novoNome = args.novo_nome.trim();
+        const duplicado = acharTema(catalogo.itens.filter((t) => t.id !== alvo2.id), novoNome);
+        if (duplicado) throw new Error(`J\xE1 existe um tema chamado "${duplicado.nome}". Use acao=mesclar para unificar.`);
+        check("renomear tema", await session.client.from("temas").update({ nome: novoNome, updated_at: nowIso() }).eq("id", alvo2.id).eq("user_id", session.userId));
+        return json({ renomeado: true, id: alvo2.id, de: alvo2.nome, para: novoNome });
+      }
+      if (args.acao === "mesclar") {
+        if (!args.origem || !args.destino) throw new Error("Informe origem e destino para mesclar.");
+        const origem = acharTema(catalogo.itens, args.origem);
+        const destino = acharTema(catalogo.itens, args.destino);
+        if (!origem) throw new Error(`Tema de origem n\xE3o encontrado: ${args.origem}`);
+        if (!destino) throw new Error(`Tema de destino n\xE3o encontrado: ${args.destino}`);
+        if (origem.id === destino.id) throw new Error("Origem e destino devem ser temas diferentes.");
+        const linksRes = check("v\xEDnculos do tema", await session.client.from("content_temas").select("content_id").eq("tema_id", origem.id)) ?? [];
+        const afetadosCount = linksRes.length;
+        if (args.simular) {
+          return json({
+            simulado: true,
+            origem: { id: origem.id, nome: origem.nome },
+            destino: { id: destino.id, nome: destino.nome },
+            conteudos_vinculados_na_origem: afetadosCount,
+            aviso: "Nenhuma altera\xE7\xE3o feita. Chame novamente com simular=false para executar."
+          });
+        }
+        const rpcRes = await session.client.rpc("mesclar_temas", {
+          p_origem_id: origem.id,
+          p_destino_id: destino.id
+        });
+        if (rpcRes.error) {
+          throw new Error(`mesclar_temas: ${rpcRes.error.message}`);
+        }
+        const operacaoId = await registrarLogOperacao(session, {
+          tipo: "mesclar_temas",
+          resumo: `Mesclou tema "${origem.nome}" em "${destino.nome}"`,
+          snapshotAntes: { origem, destino, content_ids: linksRes.map((r) => r.content_id) },
+          afetadosCount
+        });
+        return json({
+          mesclado: true,
+          origem: { id: origem.id, nome: origem.nome },
+          destino: { id: destino.id, nome: destino.nome },
+          vinculos_movidos: rpcRes.data ?? afetadosCount,
+          operacao_id: operacaoId
+        });
+      }
+      if (!args.tema) throw new Error("Informe o tema a excluir.");
+      const alvo = acharTema(catalogo.itens, args.tema);
+      if (!alvo) throw new Error(`Tema n\xE3o encontrado: ${args.tema}`);
+      const links = check("uso do tema", await session.client.from("content_temas").select("content_id").eq("tema_id", alvo.id)) ?? [];
+      if (links.length > 0 && !args.confirmar_em_uso) {
+        throw new Error(
+          `O tema "${alvo.nome}" est\xE1 em uso em ${links.length} conte\xFAdo(s). Envie confirmar_em_uso=true para excluir mesmo assim, ou use acao=mesclar.`
+        );
+      }
+      check("excluir tema", await session.client.from("temas").delete().eq("id", alvo.id).eq("user_id", session.userId));
+      return json({ excluido: true, id: alvo.id, nome: alvo.nome, vinculos_removidos: links.length });
+    })
+  );
 }
 
 // src/tools/conteudos.ts
-import { z as z5 } from "zod";
+import { z as z6 } from "zod";
 
 // src/carrossel.ts
 function modoEscrita(row) {
@@ -1694,9 +6111,9 @@ function telaTemConteudo(tela) {
 }
 function textoDasTelas(telas) {
   return telas.map((tela, index) => {
-    const texto2 = htmlToText(tela.html);
-    return texto2 ? `${rotuloTela(index)}
-${texto2}` : "";
+    const texto3 = htmlToText(tela.html);
+    return texto3 ? `${rotuloTela(index)}
+${texto3}` : "";
   }).filter(Boolean).join("\n\n");
 }
 function roteiroDoConteudo(row, formato) {
@@ -1728,18 +6145,6 @@ function rascunhoDasNotas(row) {
   if (modoEscrita(row) === "carrossel") return null;
   if (htmlToText(row.script) || !htmlToText(row.notes)) return null;
   return textToHtml(row.notes);
-}
-
-// ../src/utils/uuid.ts
-function generateUUID() {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
-    const r = Math.random() * 16 | 0;
-    const v = c === "x" ? r : r & 3 | 8;
-    return v.toString(16);
-  });
 }
 
 // ../src/features/contents/lib/youtubeScript.ts
@@ -1880,102 +6285,6 @@ function notasAoVoltarParaIdeia(row) {
   return joinIdeaNotes({ scriptHtml, draftHtml, notes }, htmlToText);
 }
 
-// src/temas.ts
-function tabelaDeTemasAusente(error) {
-  const message = error?.message?.toLowerCase() ?? "";
-  if (!message) return false;
-  const missing = message.includes("schema cache") || message.includes("does not exist") || message.includes("could not find");
-  return missing && (message.includes("content_temas") || message.includes("temas"));
-}
-async function carregarTemas(session) {
-  const result = await session.client.from("temas").select("id, nome").eq("user_id", session.userId).order("nome");
-  if (result.error) {
-    if (tabelaDeTemasAusente(result.error)) return { itens: [], ausente: true };
-    throw new Error(`temas: ${result.error.message}`);
-  }
-  return {
-    ausente: false,
-    itens: (result.data ?? []).map((row) => ({ id: String(row.id), nome: String(row.nome ?? "") }))
-  };
-}
-function acharTema(itens, ref) {
-  const nome = normalizarNomeTema(ref);
-  return itens.find((tema) => tema.id === ref) ?? itens.find((tema) => chaveTema(tema.nome) === chaveTema(nome)) ?? null;
-}
-async function temasDosConteudos(session, contentIds) {
-  const porConteudo = /* @__PURE__ */ new Map();
-  if (contentIds.length === 0) return { porConteudo, ausente: false };
-  const result = await session.client.from("content_temas").select("content_id, temas(id, nome)").in("content_id", [...contentIds]);
-  if (result.error) {
-    if (tabelaDeTemasAusente(result.error)) return { porConteudo, ausente: true };
-    throw new Error(`content_temas: ${result.error.message}`);
-  }
-  for (const row of result.data ?? []) {
-    const tema = row.temas;
-    if (!tema?.id) continue;
-    const contentId = String(row.content_id);
-    const lista = porConteudo.get(contentId) ?? [];
-    lista.push({ id: String(tema.id), nome: String(tema.nome ?? "") });
-    porConteudo.set(contentId, lista);
-  }
-  return { porConteudo, ausente: false };
-}
-async function anexarTemas(session, rows) {
-  const { porConteudo, ausente } = await temasDosConteudos(session, rows.map((row) => String(row.id)));
-  if (ausente) return { rows, ausente };
-  return {
-    ausente: false,
-    rows: rows.map((row) => ({ ...row, temas: porConteudo.get(String(row.id)) ?? [] }))
-  };
-}
-async function gravarTemasDoConteudo(session, contentId, pedidos) {
-  const catalogo = await carregarTemas(session);
-  if (catalogo.ausente) return { temas: [], ausente: true };
-  const { ids, criados } = resolverTemas(catalogo.itens, pedidos, newId);
-  const now = nowIso();
-  if (criados.length > 0) {
-    const inserted = await session.client.from("temas").insert(criados.map((tema) => ({
-      id: tema.id,
-      user_id: session.userId,
-      nome: tema.nome,
-      created_at: now,
-      updated_at: now
-    })));
-    if (inserted.error) {
-      if (tabelaDeTemasAusente(inserted.error)) return { temas: [], ausente: true };
-      throw new Error(`criar temas: ${inserted.error.message}`);
-    }
-  }
-  const removed = await session.client.from("content_temas").delete().eq("content_id", contentId);
-  if (removed.error) {
-    if (tabelaDeTemasAusente(removed.error)) return { temas: [], ausente: true };
-    throw new Error(`content_temas: ${removed.error.message}`);
-  }
-  if (ids.length > 0) {
-    const linked = await session.client.from("content_temas").insert(
-      ids.map((temaId) => ({ content_id: contentId, tema_id: temaId }))
-    );
-    if (linked.error) throw new Error(`content_temas: ${linked.error.message}`);
-  }
-  const porId = new Map([...catalogo.itens, ...criados].map((tema) => [tema.id, tema]));
-  return { temas: ids.map((id) => porId.get(id)).filter((tema) => Boolean(tema)), ausente: false };
-}
-async function idsComTema(session, ref) {
-  const catalogo = await carregarTemas(session);
-  if (catalogo.ausente) return { ids: [], ausente: true };
-  const tema = acharTema(catalogo.itens, ref);
-  if (!tema) return { ids: [], ausente: false };
-  const semAcento = (nome) => chaveTema(nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const alvo = semAcento(tema.nome);
-  const temaIds = [.../* @__PURE__ */ new Set([tema.id, ...catalogo.itens.filter((item) => semAcento(item.nome) === alvo).map((item) => item.id)])];
-  const links = await session.client.from("content_temas").select("content_id").in("tema_id", temaIds);
-  if (links.error) {
-    if (tabelaDeTemasAusente(links.error)) return { ids: [], ausente: true };
-    throw new Error(`roteiros do tema: ${links.error.message}`);
-  }
-  return { ids: [...new Set((links.data ?? []).map((row) => String(row.content_id)))], ausente: false };
-}
-
 // src/tagsTemas.ts
 var TAGS_DE_PRODUCAO = /* @__PURE__ */ new Set(["gravar", "editar"]);
 function limpar(tag) {
@@ -2006,72 +6315,6 @@ function juntarTemas(...listas) {
     out.push(nome);
   }
   return out;
-}
-
-// ../src/features/editorial/lib/serieArvore.ts
-function raizSemTipoEhFamilia(serieId, series) {
-  const raiz = series.find((serie) => serie.id === serieId);
-  if (raiz?.usaTemporadas === true) return false;
-  const filhos = series.filter((serie) => serie.parentId === serieId);
-  if (filhos.some((filho) => filho.tipoAgrupamento === "quadro")) return false;
-  return filhos.some((filho) => series.some((neto) => neto.parentId === filho.id));
-}
-function filhosDaSerie(serieId, series) {
-  return series.filter((serie) => serie.parentId === serieId).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, "pt-BR"));
-}
-function idsDaSubarvore(serieId, series) {
-  const porPai = /* @__PURE__ */ new Map();
-  for (const serie of series) {
-    const pai = serie.parentId?.trim();
-    if (!pai) continue;
-    const lista = porPai.get(pai) ?? [];
-    lista.push(serie.id);
-    porPai.set(pai, lista);
-  }
-  const out = /* @__PURE__ */ new Set([serieId]);
-  const fila = [serieId];
-  while (fila.length > 0) {
-    const atual = fila.pop();
-    for (const filho of porPai.get(atual) ?? []) {
-      if (out.has(filho)) continue;
-      out.add(filho);
-      fila.push(filho);
-    }
-  }
-  return out;
-}
-function caminhoDaSerie(serieId, series) {
-  const porId = new Map(series.map((serie) => [serie.id, serie]));
-  const caminho = [];
-  const vistos = /* @__PURE__ */ new Set();
-  let cursor = serieId;
-  while (cursor) {
-    if (vistos.has(cursor)) break;
-    vistos.add(cursor);
-    const no = porId.get(cursor);
-    if (!no) break;
-    caminho.unshift(no);
-    cursor = no.parentId?.trim() || null;
-  }
-  return caminho;
-}
-function ancestraisDaSerie(serieId, series) {
-  const caminho = caminhoDaSerie(serieId, series);
-  return caminho.slice(0, -1).reverse();
-}
-function formariaCicloParent(serieId, parentId, series) {
-  if (!parentId) return false;
-  if (parentId === serieId) return true;
-  const porId = new Map(series.map((serie) => [serie.id, serie]));
-  if (!porId.has(parentId)) return false;
-  const vistos = /* @__PURE__ */ new Set([serieId]);
-  let cursor = parentId;
-  while (cursor) {
-    if (vistos.has(cursor)) return true;
-    vistos.add(cursor);
-    cursor = porId.get(cursor)?.parentId?.trim() || null;
-  }
-  return false;
 }
 
 // ../src/features/editorial/lib/temporadas.ts
@@ -2107,80 +6350,6 @@ function temporadaNoEscopo(temporadaId, serieId, series, temporadas) {
   if (!escopo) return false;
   const temporada = temporadas.find((item) => item.id === temporadaId);
   return temporada?.serieId === escopo.id;
-}
-
-// ../src/features/planejamento/lib/redesPostIt.ts
-var REDES_DO_POSTIT = [
-  "instagram",
-  "instagram-video",
-  "instagram-carrossel",
-  "tiktok",
-  "tiktok-video",
-  "tiktok-carrossel",
-  "youtube",
-  "youtube-shorts",
-  "blog",
-  "outra"
-];
-var CONHECIDAS = new Set(REDES_DO_POSTIT);
-function normalizarRedesPostIt(value) {
-  if (!Array.isArray(value)) return [];
-  const vistas = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const item of value) {
-    if (typeof item !== "string") continue;
-    const rede = item.trim().toLowerCase();
-    if (!CONHECIDAS.has(rede) || vistas.has(rede)) continue;
-    vistas.add(rede);
-    out.push(rede);
-  }
-  return out;
-}
-
-// ../src/features/editorial/lib/regraDeOuro.ts
-var LIMITE_REGRA_DE_OURO_PADRAO = 1;
-var LIMITE_REGRA_DE_OURO_MAXIMO = 7;
-function normalizarLimiteDaRegraDeOuro(valor) {
-  if (typeof valor !== "number" || !Number.isInteger(valor)) return null;
-  return valor >= 1 && valor <= LIMITE_REGRA_DE_OURO_MAXIMO ? valor : null;
-}
-var CHAVE_LIMITE_REGRA_DE_OURO = "regra-de-ouro-limite";
-function limiteDaRegraNosAvisos(avisos2) {
-  if (!avisos2 || typeof avisos2 !== "object" || Array.isArray(avisos2)) return LIMITE_REGRA_DE_OURO_PADRAO;
-  return normalizarLimiteDaRegraDeOuro(avisos2[CHAVE_LIMITE_REGRA_DE_OURO]) ?? LIMITE_REGRA_DE_OURO_PADRAO;
-}
-var MAXIMO_DA_REGRA_DE_OURO = {
-  semana: 1,
-  quinzena: 2,
-  mes: 4,
-  bimestre: 8,
-  trimestre: 13,
-  semestre: 26
-};
-function ehUnidadeDaMeta(valor) {
-  return typeof valor === "string" && Object.prototype.hasOwnProperty.call(MAXIMO_DA_REGRA_DE_OURO, valor);
-}
-function tetoDaRegraDeOuro(unidade, limitePorSemana = LIMITE_REGRA_DE_OURO_PADRAO) {
-  if (!ehUnidadeDaMeta(unidade)) return null;
-  return MAXIMO_DA_REGRA_DE_OURO[unidade] * Math.max(1, Math.trunc(limitePorSemana) || 1);
-}
-var NOME_DA_JANELA = {
-  semana: "por semana",
-  quinzena: "a cada 14 dias",
-  mes: "por m\xEAs",
-  bimestre: "por bimestre",
-  trimestre: "por trimestre",
-  semestre: "por semestre"
-};
-var INICIO_DO_ERRO = "Regra de Ouro: no m\xE1ximo";
-function erroDaRegraDeOuro(vezes, unidade, limitePorSemana = LIMITE_REGRA_DE_OURO_PADRAO) {
-  if (typeof vezes !== "number" || !Number.isFinite(vezes) || !ehUnidadeDaMeta(unidade)) return null;
-  const teto = tetoDaRegraDeOuro(unidade, limitePorSemana);
-  if (teto == null || vezes <= teto) return null;
-  const porSemana = Math.max(1, Math.trunc(limitePorSemana) || 1);
-  const limite = `${INICIO_DO_ERRO} ${porSemana} ${porSemana === 1 ? "epis\xF3dio" : "epis\xF3dios"} por semana da mesma s\xE9rie`;
-  if (unidade === "semana") return `${limite}.`;
-  return `${limite} (at\xE9 ${teto} ${NOME_DA_JANELA[unidade]}).`;
 }
 
 // ../src/features/editorial/lib/metaDaOnda.ts
@@ -2252,7 +6421,7 @@ function frequenciaParaGravar(input) {
     recomendada: frase(vezes, unidade)
   };
 }
-function dia(valor) {
+function dia2(valor) {
   return typeof valor === "string" && /^\d{4}-\d{2}-\d{2}/.test(valor) ? valor.slice(0, 10) : null;
 }
 function ritmoProprioDaOnda(onda) {
@@ -2272,8 +6441,8 @@ function ondaDasLinhas(temporadaId, acompanhamentos, metas) {
     frequenciaUnidade: unidade,
     frequenciaAPartirDe: unidade ? aPartirDe : null,
     frequenciaAncora: unidade && typeof meta?.ancora === "string" && meta.ancora ? meta.ancora.slice(0, 10) : null,
-    inicio: dia(acompanhamento?.inicio),
-    termino: dia(acompanhamento?.termino),
+    inicio: dia2(acompanhamento?.inicio),
+    termino: dia2(acompanhamento?.termino),
     distanciaMaxDias: typeof acompanhamento?.distancia_max_dias === "number" && acompanhamento.distancia_max_dias > 0 ? acompanhamento.distancia_max_dias : null,
     evitarDiasSeguidos: acompanhamento?.evitar_dias_seguidos === true
   };
@@ -2326,7 +6495,7 @@ function acompanhaNoGeralDaLinha(row) {
 var MIGRACAO_CONTAS = "20261015120000_contas_legendas_metricas";
 var MIGRACAO_ORDEM_EPISODIO = "20261102210000_ordem_episodio";
 var MIGRACAO_MOVER_EPISODIOS = "20261102230000_mover_episodios_rpc";
-function texto(value) {
+function texto2(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 function tipoValido(value) {
@@ -2336,13 +6505,18 @@ function serieDaLinha(row) {
   return {
     id: String(row.id),
     name: typeof row.name === "string" ? row.name : null,
-    parentId: texto(row.parent_id),
+    parentId: texto2(row.parent_id),
     tipoAgrupamento: tipoValido(row.tipo_agrupamento),
     usaTemporadas: row.usa_temporadas === true,
     ativa: row.ativa !== false,
-    funcaoPadrao: texto(row.funcao_padrao),
-    pilarPrincipalId: texto(row.pilar_principal_id),
-    pilarIds: Array.isArray(row.serie_pilares) ? row.serie_pilares.map((sp) => texto(sp?.pilar_id)).filter((id) => Boolean(id)) : [],
+    status: texto2(row.status),
+    estadoEditorial: texto2(row.estado_editorial),
+    retomarEm: typeof row.retomar_em === "string" && row.retomar_em ? row.retomar_em.slice(0, 10) : null,
+    frequenciaMinimo: typeof row.frequencia_minimo === "number" ? row.frequencia_minimo : null,
+    frequenciaMaximo: typeof row.frequencia_maximo === "number" ? row.frequencia_maximo : null,
+    funcaoPadrao: texto2(row.funcao_padrao),
+    pilarPrincipalId: texto2(row.pilar_principal_id),
+    pilarIds: Array.isArray(row.serie_pilares) ? row.serie_pilares.map((sp) => texto2(sp?.pilar_id)).filter((id) => Boolean(id)) : [],
     semPilar: row.sem_pilar === true,
     focoRedes: normalizarRedesPostIt(row.foco_redes)
   };
@@ -2353,9 +6527,11 @@ function temporadaDaLinha(row) {
     userId: String(row.user_id ?? ""),
     serieId: String(row.serie_id ?? ""),
     nome: typeof row.nome === "string" ? row.nome : "",
-    descricao: texto(row.descricao),
+    descricao: texto2(row.descricao),
     focoRedes: normalizarRedesPostIt(row.foco_redes),
     frequenciaVezes: typeof row.frequencia_vezes === "number" ? row.frequencia_vezes : null,
+    frequenciaMinimo: typeof row.frequencia_minimo === "number" ? row.frequencia_minimo : null,
+    frequenciaMaximo: typeof row.frequencia_maximo === "number" ? row.frequencia_maximo : null,
     frequenciaUnidade: typeof row.frequencia_unidade === "string" ? row.frequencia_unidade : null,
     frequenciaAPartirDe: typeof row.frequencia_a_partir_de === "string" ? row.frequencia_a_partir_de.slice(0, 10) : null,
     acompanhar: row.acompanhar === true,
@@ -2408,21 +6584,52 @@ function frequenciaRecomendada(vezes, unidade) {
   return fraseDaFrequencia(vezes, unidade);
 }
 function colunasDaFrequencia(pedido, atual, tipo, limitePorSemana = 1) {
-  if (pedido.vezes === void 0 && pedido.unidade === void 0 && pedido.a_partir_de === void 0) return null;
-  const tiraMeta = pedido.unidade === null || pedido.unidade === "sob-demanda" || pedido.unidade === void 0 && pedido.vezes === null;
+  const mexeu = pedido.vezes !== void 0 || pedido.minimo !== void 0 || pedido.maximo !== void 0 || pedido.unidade !== void 0 || pedido.a_partir_de !== void 0 || pedido.remover_frequencia === true;
+  if (!mexeu) return null;
+  const tiraMeta = pedido.remover_frequencia === true || pedido.unidade === null || pedido.unidade === "sob-demanda";
   if (tiraMeta) {
-    return { colunas: {
+    const colunas2 = {
       frequencia_vezes: null,
       frequencia_unidade: null,
       frequencia_a_partir_de: null,
       frequencia_recomendada: tipo === "quadro" || pedido.unidade === "sob-demanda" ? "Sob demanda" : null
-    } };
+    };
+    if (pedido.remover_frequencia === true || pedido.minimo !== void 0 || atual.minimo != null) {
+      colunas2.frequencia_minimo = null;
+    }
+    if (pedido.remover_frequencia === true || pedido.maximo !== void 0 || atual.maximo != null) {
+      colunas2.frequencia_maximo = null;
+    }
+    return { colunas: colunas2 };
+  }
+  const vezes = pedido.vezes !== void 0 ? pedido.vezes : atual.vezes;
+  const minimo = pedido.minimo !== void 0 ? pedido.minimo : atual.minimo ?? null;
+  const maximo = pedido.maximo !== void 0 ? pedido.maximo : atual.maximo ?? null;
+  if (vezes === null && minimo === null && maximo === null && pedido.unidade === void 0 && !pedido.a_partir_de) {
+    const colunas2 = {
+      frequencia_vezes: null,
+      frequencia_unidade: null,
+      frequencia_a_partir_de: null,
+      frequencia_recomendada: tipo === "quadro" ? "Sob demanda" : null
+    };
+    if (pedido.minimo !== void 0 || atual.minimo != null) colunas2.frequencia_minimo = null;
+    if (pedido.maximo !== void 0 || atual.maximo != null) colunas2.frequencia_maximo = null;
+    return { colunas: colunas2 };
+  }
+  if (minimo !== null && maximo !== null && minimo > maximo) {
+    return { erro: "frequencia_minimo n\xE3o pode ser maior que frequencia_maximo." };
+  }
+  if (minimo !== null && vezes !== null && minimo > vezes) {
+    return { erro: "frequencia_minimo n\xE3o pode ser maior que frequencia_vezes." };
+  }
+  if (maximo !== null && vezes !== null && vezes > maximo) {
+    return { erro: "frequencia_vezes n\xE3o pode ser maior que frequencia_maximo." };
   }
   const unidadeAtual = atual.unidade && atual.unidade !== "sob-demanda" ? atual.unidade : null;
-  const unidade = pedido.unidade ?? unidadeAtual ?? (pedido.vezes != null ? "semana" : null);
-  if (!unidade) return { erro: "A data de in\xEDcio s\xF3 vale com uma meta: informe frequencia_vezes e frequencia_unidade." };
-  const vezesPedidas = pedido.vezes !== void 0 ? pedido.vezes : atual.vezes;
-  const vezes = vezesPedidas && vezesPedidas > 0 ? vezesPedidas : 1;
+  const temAlgumAlvo = vezes != null || minimo != null || maximo != null;
+  const unidade = pedido.unidade ?? unidadeAtual ?? (temAlgumAlvo ? "semana" : null);
+  if (!unidade) return { erro: "A data de in\xEDcio s\xF3 vale com uma meta: informe frequencia_vezes (ou frequencia_minimo/frequencia_maximo) e frequencia_unidade." };
+  const vezesFinal = temAlgumAlvo ? vezes : 1;
   const aPartirDe = pedido.a_partir_de !== void 0 ? pedido.a_partir_de : atual.aPartirDe;
   if (unidade === "quinzena" && !aPartirDe) {
     return { erro: "Meta a cada 14 dias precisa de frequencia_a_partir_de: \xE9 a data em que o primeiro ciclo come\xE7a." };
@@ -2430,31 +6637,37 @@ function colunasDaFrequencia(pedido, atual, tipo, limitePorSemana = 1) {
   if (tipo === "quadro") {
     return { erro: "Quadro \xE9 sob demanda e n\xE3o tem meta. Use frequencia_unidade=sob-demanda (ou null) ou defina a meta na s\xE9rie." };
   }
-  if (tipo === "familia") {
-    return { erro: "Fam\xEDlia \xE9 s\xF3 um agrupamento visual e n\xE3o tem meta. Defina a meta na s\xE9rie." };
-  }
   if (tipo === "serie") {
-    const regraDeOuro = erroDaRegraDeOuro(vezes, unidade, limitePorSemana);
+    const referenciaRegra = vezesFinal ?? maximo ?? minimo ?? 1;
+    const regraDeOuro = erroDaRegraDeOuro(referenciaRegra, unidade, limitePorSemana);
     if (regraDeOuro) return { erro: regraDeOuro };
   }
-  return { colunas: {
-    frequencia_vezes: vezes,
+  const alvoResumo = vezesFinal ?? minimo ?? maximo ?? 1;
+  const colunas = {
+    frequencia_vezes: vezesFinal,
     frequencia_unidade: unidade,
     frequencia_a_partir_de: aPartirDe || null,
-    frequencia_recomendada: frequenciaRecomendada(vezes, unidade)
-  } };
+    frequencia_recomendada: frequenciaRecomendada(alvoResumo, unidade)
+  };
+  if (pedido.minimo !== void 0 || minimo !== null) colunas.frequencia_minimo = minimo;
+  if (pedido.maximo !== void 0 || maximo !== null) colunas.frequencia_maximo = maximo;
+  return { colunas };
 }
 function frequenciaDaLinha(row) {
   const vezes = typeof row.frequencia_vezes === "number" ? row.frequencia_vezes : null;
-  const unidade = texto(row.frequencia_unidade);
-  const recomendada = texto(row.frequencia_recomendada);
+  const minimo = typeof row.frequencia_minimo === "number" ? row.frequencia_minimo : null;
+  const maximo = typeof row.frequencia_maximo === "number" ? row.frequencia_maximo : null;
+  const unidade = texto2(row.frequencia_unidade);
+  const recomendada = texto2(row.frequencia_recomendada);
   const sobDemanda = !unidade && (recomendada ?? "").toLowerCase() === "sob demanda";
   return {
     vezes,
+    minimo,
+    maximo,
     unidade: sobDemanda ? "sob-demanda" : unidade,
-    a_partir_de: texto(row.frequencia_a_partir_de),
+    a_partir_de: texto2(row.frequencia_a_partir_de),
     resumo: recomendada,
-    definida: Boolean(unidade) || Boolean(recomendada && !sobDemanda)
+    definida: Boolean(unidade) || vezes != null || minimo != null || maximo != null || Boolean(recomendada && !sobDemanda)
   };
 }
 function avisoDaContinuidade(acompanhar, tipo, frequenciaDefinida) {
@@ -2487,17 +6700,17 @@ function episodioDaLinha(row) {
   return {
     id: String(row.id),
     title: typeof row.title === "string" ? row.title : "",
-    seriesId: texto(row.series_id),
-    temporadaId: texto(row.temporada_id),
+    seriesId: texto2(row.series_id),
+    temporadaId: texto2(row.temporada_id),
     ordemEpisodio: typeof row.ordem_episodio === "number" ? row.ordem_episodio : row.ordem_episodio === null ? null : void 0,
-    pilarId: texto(row.pilar_id),
-    pilarOrigem: texto(row.pilar_origem),
-    funcao: texto(row.funcao),
-    funcaoOrigem: texto(row.funcao_origem),
-    classificacaoCongeladaEm: texto(row.classificacao_congelada_em),
+    pilarId: texto2(row.pilar_id),
+    pilarOrigem: texto2(row.pilar_origem),
+    funcao: texto2(row.funcao),
+    funcaoOrigem: texto2(row.funcao_origem),
+    classificacaoCongeladaEm: texto2(row.classificacao_congelada_em),
     createdAt: typeof row.created_at === "string" ? row.created_at : "",
-    archivedAt: texto(row.archived_at),
-    deletedAt: texto(row.deleted_at)
+    archivedAt: texto2(row.archived_at),
+    deletedAt: texto2(row.deleted_at)
   };
 }
 function compararOrdemEpisodio(a, b) {
@@ -2510,7 +6723,7 @@ function compararOrdemEpisodio(a, b) {
 }
 var FUNCOES_EDITORIAIS = ["atrair", "converter", "aprofundar", "comunidade", "acao", "reter"];
 var ehFuncao = (value) => typeof value === "string" && FUNCOES_EDITORIAIS.includes(value);
-function propriaEAncestrais(serieId, series) {
+function propriaEAncestrais2(serieId, series) {
   const porId = new Map(series.map((serie) => [serie.id, serie]));
   const propria = porId.get(serieId);
   const acima = ancestraisDaSerie(serieId, series).map((no) => porId.get(no.id)).filter((s) => Boolean(s));
@@ -2524,7 +6737,7 @@ function pilarResolvido(content, series) {
   if (content.pilarOrigem === "nenhuma") return null;
   const serieId = content.seriesId?.trim();
   if (!serieId) return content.pilarId ?? null;
-  for (const serie of propriaEAncestrais(serieId, series)) {
+  for (const serie of propriaEAncestrais2(serieId, series)) {
     const pilar = pilarDaSerie(serie);
     if (pilar) return pilar;
     if (serie.semPilar) break;
@@ -2537,7 +6750,7 @@ function funcaoResolvida(content, series) {
   if (origem === "nenhuma") return null;
   const serieId = content.seriesId?.trim();
   if (!serieId) return ehFuncao(content.funcao) ? content.funcao : null;
-  for (const serie of propriaEAncestrais(serieId, series)) {
+  for (const serie of propriaEAncestrais2(serieId, series)) {
     if (serie.funcaoPadrao === "varia") return null;
     if (ehFuncao(serie.funcaoPadrao)) return serie.funcaoPadrao;
   }
@@ -2659,38 +6872,38 @@ function arvore(raizId, series, visitar) {
 }
 
 // src/tools/temporadas.ts
-import { z as z4 } from "zod";
+import { z as z5 } from "zod";
 
 // src/tools/editorial.ts
-import { z as z3 } from "zod";
+import { z as z4 } from "zod";
 async function limiteDaRegraDeOuroDoUsuario(session) {
   const { data, error } = await session.client.from("editorial_conta").select("avisos").eq("user_id", session.userId).maybeSingle();
   if (error) return LIMITE_REGRA_DE_OURO_PADRAO;
   return limiteDaRegraNosAvisos(data?.avisos);
 }
 var DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "s\xE1b"];
-var timeSchema2 = z3.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM");
-var dateSchema3 = z3.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
-var colorSchema = z3.string().regex(/^#[0-9a-f]{6}$/i, "Use cor hexadecimal, ex.: #E07A5F");
-var diaSchema = z3.union([z3.enum([...DIAS, "sab"]), z3.number().int().min(0).max(6)]);
+var timeSchema2 = z4.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM");
+var dateSchema4 = z4.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+var colorSchema = z4.string().regex(/^#[0-9a-f]{6}$/i, "Use cor hexadecimal, ex.: #E07A5F");
+var diaSchema = z4.union([z4.enum([...DIAS, "sab"]), z4.number().int().min(0).max(6)]);
 var FREQUENCIAS_SERIE = ["Semanal", "Quinzenal", "Mensal", "Sob demanda"];
-var FUNCOES_SERIE = [...FUNCOES2, "varia"];
-var pilarPlataformaSchema = z3.object({
-  plataforma: z3.string().describe("Nome ou id, ex.: Instagram"),
-  hashtags: z3.string().optional().describe("Preset de hashtags do pilar nessa rede"),
-  melhores_dias: z3.array(diaSchema).optional().describe('Ex.: ["seg","qua","sex"]. Lista vazia = todos os dias'),
+var FUNCOES_SERIE = [...FUNCOES, "varia"];
+var pilarPlataformaSchema = z4.object({
+  plataforma: z4.string().describe("Nome ou id, ex.: Instagram"),
+  hashtags: z4.string().optional().describe("Preset de hashtags do pilar nessa rede"),
+  melhores_dias: z4.array(diaSchema).optional().describe('Ex.: ["seg","qua","sex"]. Lista vazia = todos os dias'),
   janela_inicio: timeSchema2.nullable().optional(),
   janela_fim: timeSchema2.nullable().optional(),
-  remover: z3.boolean().optional().describe("Tira a configura\xE7\xE3o dessa rede do pilar")
+  remover: z4.boolean().optional().describe("Tira a configura\xE7\xE3o dessa rede do pilar")
 });
-var serieHashtagSchema = z3.object({
-  plataforma: z3.string(),
-  hashtags: z3.string().optional().describe("Preset de hashtags da s\xE9rie nessa conta. String vazia limpa"),
-  legenda: z3.string().nullable().optional().describe("Vers\xE3o da legenda da s\xE9rie para essa conta. null ou vazio limpa")
+var serieHashtagSchema = z4.object({
+  plataforma: z4.string(),
+  hashtags: z4.string().optional().describe("Preset de hashtags da s\xE9rie nessa conta. String vazia limpa"),
+  legenda: z4.string().nullable().optional().describe("Vers\xE3o da legenda da s\xE9rie para essa conta. null ou vazio limpa")
 });
-function diaNumero(dia2) {
-  if (typeof dia2 === "number") return dia2;
-  return dia2 === "sab" ? 6 : DIAS.indexOf(dia2);
+function diaNumero(dia4) {
+  if (typeof dia4 === "number") return dia4;
+  return dia4 === "sab" ? 6 : DIAS.indexOf(dia4);
 }
 function avisos(ignorados) {
   return ignorados.length > 0 ? { campos_ignorados: ignorados, aviso: "O banco ainda n\xE3o tem esses campos (migration pendente); o resto foi salvo." } : {};
@@ -2833,50 +7046,68 @@ function idDoPilar(lookups, ref) {
   return resolvePilar(lookups, ref) ?? null;
 }
 var serieFields = {
-  pilares: z3.array(z3.string()).optional().describe("Nomes ou ids. Substitui a lista inteira"),
-  funcao_padrao: z3.enum(FUNCOES_SERIE).nullable().optional().describe(
+  pilares: z4.array(z4.string()).optional().describe("Nomes ou ids. Substitui a lista inteira"),
+  funcao_padrao: z4.enum(FUNCOES_SERIE).nullable().optional().describe(
     "Fun\xE7\xE3o editorial (antigo funil) herdada pelos roteiros da s\xE9rie: atrair/converter = topo, aprofundar/comunidade = meio, acao = fundo, reter = fora do funil, varia = cada roteiro escolhe. Antes de postar, mudar aqui reclassifica os roteiros que herdam."
   ),
-  frequencia: z3.enum(FREQUENCIAS_SERIE).nullable().optional().describe('"Sob demanda" n\xE3o cobra ritmo'),
-  formato_padrao: z3.union([z3.string(), z3.array(z3.string())]).nullable().optional().describe(
+  frequencia: z4.enum(FREQUENCIAS_SERIE).nullable().optional().describe('"Sob demanda" n\xE3o cobra ritmo'),
+  formato_padrao: z4.union([z4.string(), z4.array(z4.string())]).nullable().optional().describe(
     `Formatos de publica\xE7\xE3o da s\xE9rie (um ou v\xE1rios; lista substitui a anterior, null ou [] limpa). ${FORMATO_DESCRICAO} O conte\xFAdo criado na s\xE9rie herda o primeiro.`
   ),
-  energia_padrao: z3.enum(["baixa", "m\xE9dia", "alta"]).nullable().optional().describe("Esfor\xE7o de produ\xE7\xE3o"),
-  motivo_salvar: z3.string().nullable().optional().describe("O que faz a pessoa guardar"),
-  motivo_enviar: z3.string().nullable().optional().describe("O que faz a pessoa enviar"),
-  pilar_principal: z3.string().nullable().optional().describe(
+  energia_padrao: z4.enum(["baixa", "m\xE9dia", "alta"]).nullable().optional().describe("Esfor\xE7o de produ\xE7\xE3o"),
+  motivo_salvar: z4.string().nullable().optional().describe("O que faz a pessoa guardar"),
+  motivo_enviar: z4.string().nullable().optional().describe("O que faz a pessoa enviar"),
+  pilar_principal: z4.string().nullable().optional().describe(
     "Nome ou id. Se pilares n\xE3o vier, a s\xE9rie fica ligada s\xF3 a este pilar."
   ),
-  estrutura_roteiro: z3.string().nullable().optional().describe("Passo a passo do roteiro da s\xE9rie (refer\xEAncia, n\xE3o \xE9 colado no roteiro)"),
-  notas: z3.string().optional(),
+  estrutura_roteiro: z4.string().nullable().optional().describe("Passo a passo do roteiro da s\xE9rie (refer\xEAncia, n\xE3o \xE9 colado no roteiro)"),
+  notas: z4.string().optional(),
   cor: colorSchema.nullable().optional(),
-  capa_url: z3.string().url().nullable().optional(),
-  hashtags: z3.array(serieHashtagSchema).optional().describe("Hashtags e vers\xE3o da legenda por conta; s\xF3 as redes enviadas mudam"),
-  tipo_agrupamento: z3.enum(TIPOS_AGRUPAMENTO).optional().describe(
+  capa_url: z4.string().url().nullable().optional(),
+  hashtags: z4.array(serieHashtagSchema).optional().describe("Hashtags e vers\xE3o da legenda por conta; s\xF3 as redes enviadas mudam"),
+  tipo_agrupamento: z4.enum(TIPOS_AGRUPAMENTO).optional().describe(
     "familia > serie > quadro. Quadro fica dentro de uma s\xE9rie; s\xE9rie pode ficar dentro de uma fam\xEDlia; fam\xEDlia n\xE3o tem pai. Sem tipo, um agrupamento novo dentro de uma s\xE9rie vira quadro (dentro de fam\xEDlia, s\xE9rie)."
   ),
-  parent_id: z3.string().nullable().optional().describe(
+  parent_id: z4.string().nullable().optional().describe(
     "Nome ou id do agrupamento pai: a s\xE9rie de um quadro, ou a fam\xEDlia de uma s\xE9rie. null tira do pai (quadro n\xE3o pode ficar sem s\xE9rie)."
   ),
-  usa_temporadas: z3.boolean().optional().describe("S\xF3 s\xE9rie. Os quadros dela usam as mesmas temporadas"),
-  frequencia_vezes: z3.number().int().min(1).max(60).nullable().optional().describe(
-    'Meta de epis\xF3dios por per\xEDodo. null tira a meta. Regra de Ouro: s\xE9rie no m\xE1ximo o "Limite por s\xE9rie" escolhido no app (Editorial \u203A Rotina de cria\xE7\xE3o; padr\xE3o 1 por semana). Janelas maiores na mesma propor\xE7\xE3o: com limite N, at\xE9 2N a cada 14 dias, 4N por m\xEAs, 8N por bimestre, 13N por trimestre, 26N por semestre. Quadro n\xE3o tem meta (sob demanda)'
+  usa_temporadas: z4.boolean().optional().describe("S\xF3 s\xE9rie. Os quadros dela usam as mesmas temporadas"),
+  frequencia_minimo: z4.number().int().min(1).max(60).nullable().optional().describe(
+    "M\xEDnimo desejado de epis\xF3dios no per\xEDodo (opcional, >= 1). null limpa."
   ),
-  frequencia_unidade: z3.enum(UNIDADES_FREQUENCIA).nullable().optional().describe(
-    "semana, quinzena (a cada 14 dias, exige frequencia_a_partir_de), mes, bimestre, trimestre ou semestre (blocos fechados a partir de janeiro); sob-demanda (ou null) tira a meta. Sem unidade e com vezes, o app usa semana"
+  frequencia_vezes: z4.number().int().min(1).max(60).nullable().optional().describe(
+    'Meta de epis\xF3dios por per\xEDodo (anul\xE1vel quando m\xEDnimo/m\xE1ximo s\xE3o usados). null tira a meta exata. Regra de Ouro: s\xE9rie no m\xE1ximo o "Limite por s\xE9rie" escolhido no app (padr\xE3o 1 por semana). Fam\xEDlia aceita frequ\xEAncia coletiva. Quadro n\xE3o tem meta (sob demanda).'
   ),
-  frequencia_a_partir_de: dateSchema3.nullable().optional().describe("In\xEDcio da meta (AAAA-MM-DD). S\xF3 vale com meta; obrigat\xF3rio na meta a cada 14 dias, onde marca o in\xEDcio do primeiro ciclo"),
-  acompanhar_continuidade: z3.boolean().optional().describe(
+  frequencia_maximo: z4.number().int().min(1).max(60).nullable().optional().describe(
+    "M\xE1ximo desejado de epis\xF3dios no per\xEDodo (opcional, >= 1). null limpa."
+  ),
+  frequencia_unidade: z4.enum(UNIDADES_FREQUENCIA).nullable().optional().describe(
+    "semana, quinzena (a cada 14 dias, exige frequencia_a_partir_de), mes, bimestre, trimestre ou semestre (blocos fechados a partir de janeiro); sob-demanda (ou null) tira a meta. Sem unidade e com alvo, o app usa semana"
+  ),
+  frequencia_a_partir_de: dateSchema4.nullable().optional().describe("In\xEDcio da meta (AAAA-MM-DD). S\xF3 vale com meta; obrigat\xF3rio na meta a cada 14 dias, onde marca o in\xEDcio do primeiro ciclo"),
+  remover_frequencia: z4.boolean().optional().describe(
+    "true limpa frequ\xEAncia (incluindo frequ\xEAncia coletiva da fam\xEDlia) sem apagar a s\xE9rie ou fam\xEDlia."
+  ),
+  modo_participacao: z4.enum(MODOS_PARTICIPACAO).optional().describe(
+    "Como a s\xE9rie participa da grade, independente de situacao: recorrente | alternada | sob-demanda."
+  ),
+  situacao: z4.enum(SITUACOES_SERIE).optional().describe(
+    "Situa\xE7\xE3o operacional independente do modo: ativa | pausada | arquivada. Pausada continua aceitando novas ideias e avisa conflitos de agenda sem cancelar nada."
+  ),
+  retomar_em: dateSchema4.nullable().optional().describe(
+    "Data prevista de retomada de uma s\xE9rie pausada (AAAA-MM-DD). null limpa."
+  ),
+  acompanhar_continuidade: z4.boolean().optional().describe(
     "Entra na Continuidade da Sa\xFAde. Fam\xEDlia n\xE3o entra; sem frequ\xEAncia definida aparece como pend\xEAncia"
   ),
-  legenda_base: z3.string().nullable().optional().describe("Legenda base da s\xE9rie, herdada pelos roteiros dela. null limpa"),
-  youtube_titulo_base: z3.string().nullable().optional().describe(
+  legenda_base: z4.string().nullable().optional().describe("Legenda base da s\xE9rie, herdada pelos roteiros dela. null limpa"),
+  youtube_titulo_base: z4.string().nullable().optional().describe(
     "T\xEDtulo-base do YouTube longo. Epis\xF3dio novo puxa. Shorts continuam na legenda. null limpa. Quadro vazio herda da s\xE9rie."
   ),
-  youtube_descricao_base: z3.string().nullable().optional().describe(
+  youtube_descricao_base: z4.string().nullable().optional().describe(
     "Descri\xE7\xE3o-base do YouTube longo, um modelo por s\xE9rie. null limpa. Quadro vazio herda da s\xE9rie."
   ),
-  foco_redes: z3.array(z3.string()).nullable().optional().describe(
+  foco_redes: z4.array(z4.string()).nullable().optional().describe(
     "Redes do quadro. Os epis\xF3dios novos nascem nelas quando a temporada n\xE3o escolhe as suas. null ou [] tira o foco. Vale instagram, instagram-video, instagram-carrossel, tiktok, tiktok-video, tiktok-carrossel, youtube, youtube-shorts, blog, outra."
   )
 };
@@ -2935,14 +7166,16 @@ function estruturaDaSerie(args, id, atual, lookups, limiteDaRegra = LIMITE_REGRA
   const freqAtual = frequenciaDaLinha(atual ?? {});
   const pedidaFreq = {
     vezes: args.frequencia_vezes,
+    minimo: args.frequencia_minimo,
+    maximo: args.frequencia_maximo,
     unidade: args.frequencia_unidade,
-    a_partir_de: args.frequencia_a_partir_de
+    a_partir_de: args.frequencia_a_partir_de,
+    remover_frequencia: args.remover_frequencia
   };
-  if (tipo === "familia" && (pedidaFreq.vezes != null || pedidaFreq.unidade && pedidaFreq.unidade !== "sob-demanda")) {
-    throw new Error("Fam\xEDlia \xE9 s\xF3 um agrupamento visual e n\xE3o tem meta. Defina a meta na s\xE9rie.");
-  }
   const freq = colunasDaFrequencia(pedidaFreq, {
     vezes: freqAtual.vezes,
+    minimo: freqAtual.minimo,
+    maximo: freqAtual.maximo,
     unidade: freqAtual.unidade,
     aPartirDe: freqAtual.a_partir_de
   }, tipo, limiteDaRegra);
@@ -2950,6 +7183,16 @@ function estruturaDaSerie(args, id, atual, lookups, limiteDaRegra = LIMITE_REGRA
   if (freq) Object.assign(patch, freq.colunas);
   else if (!atual && tipo === "quadro" && args.frequencia === void 0) patch.frequencia_recomendada = "Sob demanda";
   else if (tipo === "familia" && !atual) Object.assign(patch, { frequencia_recomendada: null });
+  if (args.modo_participacao !== void 0) {
+    patch.estado_editorial = args.modo_participacao;
+  }
+  if (args.situacao !== void 0) {
+    patch.status = args.situacao;
+    patch.ativa = args.situacao !== "arquivada";
+  }
+  if (args.retomar_em !== void 0) {
+    patch.retomar_em = args.retomar_em || null;
+  }
   const acompanhar = args.acompanhar_continuidade ?? acompanhaNoGeralDaLinha(atual);
   const definida = frequenciaDaLinha({ ...atual ?? {}, ...patch, ...args.frequencia !== void 0 ? { frequencia_recomendada: args.frequencia } : {} }).definida;
   const continuidade = avisoDaContinuidade(acompanhar, tipo, definida);
@@ -2990,24 +7233,65 @@ function estruturaView(row, lookups) {
   const id = String(row.id);
   const lista = series.some((item) => item.id === id) ? series : [...series, serieDaLinha(row)];
   const freq = frequenciaDaLinha(row);
+  const estado = {
+    estadoEditorial: typeof row.estado_editorial === "string" ? row.estado_editorial : null,
+    status: typeof row.status === "string" ? row.status : null,
+    ativa: row.ativa !== false,
+    retomarEm: typeof row.retomar_em === "string" && row.retomar_em ? row.retomar_em.slice(0, 10) : null
+  };
   return {
     tipo: tipoDaSerie(id, lista),
+    modo_participacao: modoDaSerie(estado),
+    situacao: situacaoDaSerie(estado),
+    situacao_efetiva: situacaoEfetiva(estado, todaySaoPaulo()),
+    retomar_em: estado.retomarEm ?? null,
     pai: row.parent_id ? { id: row.parent_id, nome: lookups.serieName(row.parent_id) } : null,
     quadros: arvore(id, lista, (filhoId, filhos) => ({ id: filhoId, nome: lookups.serieName(filhoId), ...filhos.length ? { quadros: filhos } : {} })).quadros ?? [],
     usa_temporadas: row.usa_temporadas === true,
-    frequencia_detalhada: { vezes: freq.vezes, unidade: freq.unidade, a_partir_de: freq.a_partir_de, resumo: freq.resumo },
+    frequencia_minimo: freq.minimo,
+    frequencia_vezes: freq.vezes,
+    frequencia_maximo: freq.maximo,
+    frequencia_detalhada: {
+      minimo: freq.minimo,
+      vezes: freq.vezes,
+      maximo: freq.maximo,
+      unidade: freq.unidade,
+      a_partir_de: freq.a_partir_de,
+      resumo: freq.resumo
+    },
     acompanhar_continuidade: acompanhaNoGeralDaLinha(row),
     legenda_base: typeof row.legenda_base === "string" && row.legenda_base.trim() ? row.legenda_base : null,
     youtube_titulo_base: typeof row.youtube_titulo_base === "string" && row.youtube_titulo_base.trim() ? row.youtube_titulo_base : null,
     youtube_descricao_base: typeof row.youtube_descricao_base === "string" && row.youtube_descricao_base.trim() ? row.youtube_descricao_base : null
   };
 }
-var percentualSchema = z3.number().int().min(0).max(100).optional();
+async function verificarConflitosDePausa(session, serieId, retomarEm) {
+  const hoje = todaySaoPaulo();
+  const { data: contentsData } = await readCompat(
+    "conflitos de pausa",
+    "id, title, series_id, publish_date, status, content_plataformas(platform_id, publish_date, status)",
+    (columns) => session.client.from("contents").select(columns).eq("user_id", session.userId).eq("series_id", serieId).is("deleted_at", null).is("archived_at", null)
+  );
+  const contents = (contentsData ?? []).map((c) => ({
+    id: String(c.id),
+    title: typeof c.title === "string" ? c.title : null,
+    seriesId: typeof c.series_id === "string" ? c.series_id : null,
+    scheduledDate: typeof c.publish_date === "string" ? c.publish_date : null,
+    status: typeof c.status === "string" ? c.status : null,
+    publications: Array.isArray(c.content_plataformas) ? c.content_plataformas.map((p) => ({
+      platformId: typeof p.platform_id === "string" ? p.platform_id : null,
+      scheduledDate: typeof p.publish_date === "string" ? p.publish_date : null,
+      status: typeof p.status === "string" ? p.status : null
+    })) : []
+  }));
+  return conflitosDePausa(serieId, hoje, retomarEm, contents, []);
+}
+var percentualSchema = z4.number().int().min(0).max(100).optional();
 function lerProporcao(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value;
   const proporcao = {};
-  for (const funcao of FUNCOES2) {
+  for (const funcao of FUNCOES) {
     const valor = raw[funcao];
     if (typeof valor === "number" && Number.isInteger(valor) && valor >= 0 && valor <= 100) proporcao[funcao] = valor;
   }
@@ -3019,7 +7303,7 @@ function somaDe(proporcao) {
 function viewDaProporcao(proporcao) {
   if (!proporcao) return { distribuicao: null, soma: 0, por_etapa: null };
   const porEtapa = {};
-  for (const funcao of FUNCOES2) {
+  for (const funcao of FUNCOES) {
     const valor = proporcao[funcao];
     if (valor == null) continue;
     const etapa = FUNIL_DA_FUNCAO[funcao] ?? "fora";
@@ -3045,7 +7329,7 @@ function registerEditorial(server) {
         comunidade: percentualSchema,
         acao: percentualSchema,
         reter: percentualSchema,
-        limpar: z3.boolean().optional()
+        limpar: z4.boolean().optional()
       }
     },
     tool(async (args, session) => {
@@ -3073,10 +7357,10 @@ function registerEditorial(server) {
       title: "Criar pilar",
       description: "Cria um pilar (tema). Pilar n\xE3o tem frequ\xEAncia nem meta pr\xF3pria: as metas v\xEAm do limite semanal e da propor\xE7\xE3o por fun\xE7\xE3o, e o ritmo das s\xE9ries vem da frequ\xEAncia de cada s\xE9rie.",
       inputSchema: {
-        nome: z3.string().min(1),
-        descricao: z3.string().optional(),
+        nome: z4.string().min(1),
+        descricao: z4.string().optional(),
         cor: colorSchema.optional(),
-        plataformas: z3.array(pilarPlataformaSchema).optional()
+        plataformas: z4.array(pilarPlataformaSchema).optional()
       }
     },
     tool(async (args, session) => {
@@ -3104,12 +7388,12 @@ function registerEditorial(server) {
       title: "Atualizar pilar",
       description: "Edita um pilar. S\xF3 os campos enviados mudam. ativo=false desliga o pilar (sai das regras e seletores; conte\xFAdos ligados continuam). Em plataformas, s\xF3 as redes enviadas mudam, e dentro de cada rede s\xF3 os campos enviados.",
       inputSchema: {
-        pilar: z3.string().describe("Nome ou id do pilar"),
-        nome: z3.string().min(1).optional(),
-        descricao: z3.string().optional(),
+        pilar: z4.string().describe("Nome ou id do pilar"),
+        nome: z4.string().min(1).optional(),
+        descricao: z4.string().optional(),
         cor: colorSchema.optional(),
-        ativo: z3.boolean().optional(),
-        plataformas: z3.array(pilarPlataformaSchema).optional()
+        ativo: z4.boolean().optional(),
+        plataformas: z4.array(pilarPlataformaSchema).optional()
       }
     },
     tool(async (args, session) => {
@@ -3135,7 +7419,7 @@ function registerEditorial(server) {
     {
       title: "Criar s\xE9rie",
       description: "Cria uma s\xE9rie (formato recorrente). Formato, motivos e energia padr\xE3o descrevem a s\xE9rie; formato e energia s\xE3o copiados para os roteiros criados por ela. A estrutura do roteiro fica s\xF3 como refer\xEAncia. pilar_principal \xE9 o pilar que o app mostra; sem a lista pilares, a s\xE9rie fica ligada s\xF3 a ele. Para criar um quadro, envie parent_id com a s\xE9rie (o tipo vira quadro); para uma fam\xEDlia, tipo_agrupamento=familia. Frequ\xEAncia detalhada: frequencia_vezes + frequencia_unidade (semana, quinzena = a cada 14 dias, mes, bimestre, trimestre, semestre, sob-demanda) + frequencia_a_partir_de (obrigat\xF3ria na quinzena). usa_temporadas liga as temporadas (s\xF3 s\xE9rie); legenda_base e hashtags[].legenda guardam a legenda da s\xE9rie e a vers\xE3o por conta.",
-      inputSchema: { nome: z3.string().min(1), ...serieFields }
+      inputSchema: { nome: z4.string().min(1), ...serieFields }
     },
     tool(async (args, session) => {
       const lookups = await loadLookups(session);
@@ -3154,10 +7438,10 @@ function registerEditorial(server) {
       const ignorados = await gravarSerie("criar s\xE9rie", {
         template: "",
         notes: "",
+        ativa: args.situacao === "arquivada" ? false : true,
         ...row,
         id,
-        user_id: session.userId,
-        ativa: true
+        user_id: session.userId
       }, (payload) => session.client.from("series").insert(payload));
       if (args.acompanhar_continuidade !== void 0) await sincronizarAcompanhamentoGeral(session, id, args.acompanhar_continuidade);
       if (args.pilar_principal !== void 0 && args.pilares === void 0) {
@@ -3181,9 +7465,9 @@ function registerEditorial(server) {
       title: "Atualizar s\xE9rie",
       description: "Edita uma s\xE9rie. S\xF3 os campos enviados mudam; null limpa. ativa=false desliga a s\xE9rie (conte\xFAdos ligados continuam). pilares substitui a lista e, se pilar_principal n\xE3o vier, o primeiro vira o principal. pilar_principal sem pilares deixa a s\xE9rie ligada s\xF3 a esse pilar. hashtags muda s\xF3 as redes enviadas (hashtags e legenda por conta). parent_id muda o pai (quadro dentro de s\xE9rie, s\xE9rie dentro de fam\xEDlia), sem ciclo. Frequ\xEAncia: frequencia_vezes/frequencia_unidade/frequencia_a_partir_de; frequencia_unidade=sob-demanda tira a meta. N\xE3o apaga s\xE9rie nem conte\xFAdos; para mover epis\xF3dios use mover_episodios.",
       inputSchema: {
-        serie: z3.string().describe("Nome ou id da s\xE9rie"),
-        nome: z3.string().min(1).optional(),
-        ativa: z3.boolean().optional(),
+        serie: z4.string().describe("Nome ou id da s\xE9rie"),
+        nome: z4.string().min(1).optional(),
+        ativa: z4.boolean().optional(),
         ...serieFields
       }
     },
@@ -3209,10 +7493,13 @@ function registerEditorial(server) {
       }
       if (args.hashtags?.length) await mergeSerieHashtags(session, lookups, id, atual.serie_plataformas ?? [], args.hashtags);
       invalidateLookups();
+      const atualizada = await fetchSerie(session, id);
+      const conflitosPausa = args.situacao === "pausada" ? await verificarConflitosDePausa(session, id, (args.retomar_em !== void 0 ? args.retomar_em : atualizada.retomar_em) ?? null) : [];
       return json({
-        ...serieView(await fetchSerie(session, id), await loadLookups(session)),
+        ...serieView(atualizada, await loadLookups(session)),
         ...avisos(ignorados),
-        ...estrutura.avisos.length ? { avisos_estrutura: estrutura.avisos } : {}
+        ...estrutura.avisos.length ? { avisos_estrutura: estrutura.avisos } : {},
+        ...conflitosPausa.length ? { conflitos_de_pausa: conflitosPausa } : {}
       });
     })
   );
@@ -3229,11 +7516,11 @@ function lerFoco(value) {
   if (estranhos.length > 0) throw new Error(`Rede desconhecida em foco_redes: ${estranhos.join(", ")}. Vale ${FOCO_REDES}.`);
   return foco;
 }
-var idsSchema = z4.array(z4.string().min(1)).min(1).max(200);
+var idsSchema = z5.array(z5.string().min(1)).min(1).max(200);
 function tabelaAusente2(error, nome) {
   if (!error) return false;
-  const message = error.message?.toLowerCase() ?? "";
-  return (message.includes("does not exist") || message.includes("schema cache") || message.includes("could not find")) && message.includes(nome);
+  const message2 = error.message?.toLowerCase() ?? "";
+  return (message2.includes("does not exist") || message2.includes("schema cache") || message2.includes("could not find")) && message2.includes(nome);
 }
 async function carregarTemporadas(session) {
   try {
@@ -3241,19 +7528,26 @@ async function carregarTemporadas(session) {
     const linhas = data ?? [];
     const [acompanhamentos, metas] = linhas.length === 0 ? [null, null] : await Promise.all([
       session.client.from("serie_acompanhamento").select("temporada_id, escopo, ativo, ritmo_proprio").eq("user_id", session.userId).eq("escopo", "temporada"),
-      session.client.from("serie_meta").select("temporada_id, vezes, unidade, a_partir_de").eq("user_id", session.userId).not("temporada_id", "is", null)
+      readCompat("serie_meta", "temporada_id, vezes, minimo, maximo, unidade, a_partir_de", (columns) => session.client.from("serie_meta").select(columns).eq("user_id", session.userId).not("temporada_id", "is", null)).then((r) => ({ data: r.data, error: null })).catch(() => ({ data: [], error: { message: "indisponivel" } }))
     ]);
     const acomp = !acompanhamentos || acompanhamentos.error ? [] : acompanhamentos.data ?? [];
     const meta = !metas || metas.error ? [] : metas.data ?? [];
     const itens = linhas.map((row) => {
       const onda = ondaDasLinhas(String(row.id), acomp, meta);
+      const metaRow = meta.find((m) => m.temporada_id != null && String(m.temporada_id) === String(row.id));
+      const minimo = typeof metaRow?.minimo === "number" && metaRow.minimo > 0 ? metaRow.minimo : null;
+      const maximo = typeof metaRow?.maximo === "number" && metaRow.maximo > 0 ? metaRow.maximo : null;
+      const unidade = onda.frequenciaUnidade ?? (ehUnidadeDaMeta2(metaRow?.unidade) ? metaRow.unidade : null);
+      const aPartirDe = onda.frequenciaAPartirDe ?? (typeof metaRow?.a_partir_de === "string" && metaRow.a_partir_de ? metaRow.a_partir_de.slice(0, 10) : null);
       return temporadaDaLinha({
         ...row,
         acompanhar: onda.acompanhar,
         ritmo_proprio: onda.ritmoProprio,
         frequencia_vezes: onda.frequenciaVezes,
-        frequencia_unidade: onda.frequenciaUnidade,
-        frequencia_a_partir_de: onda.frequenciaAPartirDe
+        frequencia_minimo: minimo,
+        frequencia_maximo: maximo,
+        frequencia_unidade: unidade,
+        frequencia_a_partir_de: aPartirDe
       });
     });
     return { itens, ausente: false };
@@ -3319,7 +7613,9 @@ function temporadaView(temporada, episodios) {
     serie_id: temporada.serieId,
     acompanhar: temporada.acompanhar === true,
     ritmo_proprio: ritmoProprioDaOnda(temporada),
+    frequencia_minimo: temporada.frequenciaMinimo ?? null,
     frequencia_vezes: temporada.frequenciaVezes ?? null,
+    frequencia_maximo: temporada.frequenciaMaximo ?? null,
     frequencia_unidade: temporada.frequenciaUnidade ?? null,
     frequencia_a_partir_de: temporada.frequenciaAPartirDe ?? null,
     ...episodios === null ? {} : { episodios }
@@ -3338,30 +7634,68 @@ function semTabela() {
 }
 var MIGRACAO_ONDA = "20261104200000_temporada_acompanhamento";
 var camposDaOnda = {
-  acompanhar: z4.boolean().optional().describe("Liga o acompanhamento isolado desta temporada na Sa\xFAde."),
-  ritmo_proprio: z4.boolean().optional().describe("Com meta, a wave anda no pr\xF3prio ritmo e os epis\xF3dios dela saem da conta da s\xE9rie (padr\xE3o: ligado). false mant\xE9m os epis\xF3dios contando tamb\xE9m na s\xE9rie."),
-  frequencia_vezes: z4.number().int().min(1).max(60).nullable().optional().describe(
-    'Quantidade da meta. null tira a meta. Regra de Ouro: a wave segue o "Limite por s\xE9rie" escolhido no app (Editorial \u203A Rotina de cria\xE7\xE3o; padr\xE3o 1 por semana). Janelas maiores na mesma propor\xE7\xE3o: com limite N, at\xE9 2N a cada 14 dias, 4N por m\xEAs, 8N por bimestre, 13N por trimestre, 26N por semestre'
+  acompanhar: z5.boolean().optional().describe("Liga o acompanhamento isolado desta temporada na Sa\xFAde."),
+  ritmo_proprio: z5.boolean().optional().describe("Com meta, a wave anda no pr\xF3prio ritmo e os epis\xF3dios dela saem da conta da s\xE9rie (padr\xE3o: ligado). false mant\xE9m os epis\xF3dios contando tamb\xE9m na s\xE9rie."),
+  frequencia_minimo: z5.number().int().min(1).max(60).nullable().optional().describe("M\xEDnimo desejado de epis\xF3dios no per\xEDodo (opcional, >= 1). null limpa."),
+  frequencia_vezes: z5.number().int().min(1).max(60).nullable().optional().describe(
+    'Quantidade alvo da meta (anul\xE1vel quando m\xEDnimo/m\xE1ximo s\xE3o usados). null tira a meta exata. Regra de Ouro: a wave segue o "Limite por s\xE9rie" escolhido no app (padr\xE3o 1 por semana).'
   ),
-  frequencia_unidade: z4.enum(VALORES_UNIDADE).nullable().optional().describe("Per\xEDodo da meta. quinzena = ciclo de 14 dias e exige frequencia_a_partir_de. bimestre, trimestre e semestre s\xE3o blocos fechados a partir de janeiro"),
-  frequencia_a_partir_de: z4.string().nullable().optional().describe("Data de in\xEDcio da meta, yyyy-MM-dd")
+  frequencia_maximo: z5.number().int().min(1).max(60).nullable().optional().describe("M\xE1ximo desejado de epis\xF3dios no per\xEDodo (opcional, >= 1). null limpa."),
+  frequencia_unidade: z5.enum(VALORES_UNIDADE).nullable().optional().describe("Per\xEDodo da meta. quinzena = ciclo de 14 dias. bimestre, trimestre e semestre s\xE3o blocos fechados a partir de janeiro"),
+  frequencia_a_partir_de: z5.string().nullable().optional().describe("Data de in\xEDcio da meta, yyyy-MM-dd")
 };
 function metaDaOnda(args, atual, limiteDaRegra) {
+  const minimo = args.frequencia_minimo === void 0 ? atual?.frequenciaMinimo ?? null : args.frequencia_minimo;
   const vezes = args.frequencia_vezes === void 0 ? atual?.frequenciaVezes ?? null : args.frequencia_vezes;
+  const maximo = args.frequencia_maximo === void 0 ? atual?.frequenciaMaximo ?? null : args.frequencia_maximo;
   const unidade = args.frequencia_unidade === void 0 ? atual?.frequenciaUnidade ?? null : args.frequencia_unidade;
   const inicio = args.frequencia_a_partir_de === void 0 ? atual?.frequenciaAPartirDe ?? null : args.frequencia_a_partir_de;
-  const gravada = frequenciaParaGravar({ vezes, unidade, aPartirDe: inicio, tipo: "temporada", unidadesDaRegra: limiteDaRegra });
-  if ("erro" in gravada) throw new Error(gravada.erro);
+  if (minimo !== null && maximo !== null && minimo > maximo) {
+    throw new Error("frequencia_minimo n\xE3o pode ser maior que frequencia_maximo.");
+  }
+  if (minimo !== null && vezes !== null && minimo > vezes) {
+    throw new Error("frequencia_minimo n\xE3o pode ser maior que frequencia_vezes.");
+  }
+  if (maximo !== null && vezes !== null && vezes > maximo) {
+    throw new Error("frequencia_vezes n\xE3o pode ser maior que frequencia_maximo.");
+  }
+  const temFaixaSemVezes = vezes === null && (minimo !== null || maximo !== null);
+  let gravadaVezes;
+  let gravadaUnidade;
+  let gravadaAPartirDe;
+  if (temFaixaSemVezes) {
+    const unidadeValida = ehUnidadeDaMeta2(unidade) ? unidade : null;
+    if (!unidadeValida) throw new Error("Escolha o per\xEDodo da meta (frequencia_unidade).");
+    const refRegra = maximo ?? minimo ?? 1;
+    const erroRegra = erroDaRegraDeOuro(refRegra, unidadeValida, limiteDaRegra);
+    if (erroRegra) throw new Error(erroRegra);
+    gravadaVezes = null;
+    gravadaUnidade = unidadeValida;
+    gravadaAPartirDe = inicio && /^\d{4}-\d{2}-\d{2}$/.test(inicio) ? inicio : null;
+  } else {
+    const gravada = frequenciaParaGravar({ vezes, unidade, aPartirDe: inicio, tipo: "temporada", unidadesDaRegra: limiteDaRegra });
+    if ("erro" in gravada) throw new Error(gravada.erro);
+    if (gravada.vezes !== null && maximo !== null && gravada.unidade) {
+      const erroRegraMax = erroDaRegraDeOuro(maximo, gravada.unidade, limiteDaRegra);
+      if (erroRegraMax) throw new Error(erroRegraMax);
+    }
+    gravadaVezes = gravada.vezes;
+    gravadaUnidade = gravada.unidade;
+    gravadaAPartirDe = gravada.aPartirDe;
+  }
+  const semMeta = gravadaVezes === null && minimo === null && maximo === null;
   return {
     acompanhar: args.acompanhar === void 0 ? atual?.acompanhar === true : args.acompanhar,
     ritmo_proprio: args.ritmo_proprio === void 0 ? atual?.ritmoProprio !== false : args.ritmo_proprio,
-    frequencia_vezes: gravada.vezes,
-    frequencia_unidade: gravada.unidade,
-    frequencia_a_partir_de: gravada.aPartirDe
+    frequencia_minimo: semMeta ? null : minimo,
+    frequencia_vezes: gravadaVezes,
+    frequencia_maximo: semMeta ? null : maximo,
+    frequencia_unidade: semMeta ? null : gravadaUnidade,
+    frequencia_a_partir_de: semMeta ? null : gravadaAPartirDe
   };
 }
 async function gravarOnda(session, temporadaId, serieId, onda) {
-  const { acompanhamento, meta } = linhasDaOnda({
+  const { acompanhamento: acompBase, meta: metaBase } = linhasDaOnda({
     id: temporadaId,
     userId: session.userId,
     serieId,
@@ -3371,8 +7705,35 @@ async function gravarOnda(session, temporadaId, serieId, onda) {
     frequenciaUnidade: onda.frequencia_unidade,
     frequenciaAPartirDe: onda.frequencia_a_partir_de
   });
+  const temAlvo = onda.frequencia_vezes != null || onda.frequencia_minimo != null || onda.frequencia_maximo != null;
+  const meta = metaBase ? {
+    ...metaBase,
+    ...onda.frequencia_minimo != null ? { minimo: onda.frequencia_minimo } : {},
+    ...onda.frequencia_maximo != null ? { maximo: onda.frequencia_maximo } : {}
+  } : temAlvo && onda.frequencia_unidade ? {
+    user_id: session.userId,
+    serie_id: serieId,
+    temporada_id: temporadaId,
+    platform_id: null,
+    formato: null,
+    vezes: onda.frequencia_vezes,
+    minimo: onda.frequencia_minimo,
+    maximo: onda.frequencia_maximo,
+    unidade: onda.frequencia_unidade,
+    a_partir_de: onda.frequencia_a_partir_de || null
+  } : null;
+  const acompanhamento = acompBase ?? (meta ? {
+    user_id: session.userId,
+    serie_id: serieId,
+    escopo: "temporada",
+    temporada_id: temporadaId,
+    platform_id: null,
+    formato: null,
+    ativo: onda.acompanhar === true,
+    ritmo_proprio: onda.ritmo_proprio !== false
+  } : null);
   const pediu = Boolean(acompanhamento || meta);
-  const semColuna = (message = "") => /temporada_id|ritmo_proprio/.test(message) && /does not exist|schema cache|could not find/i.test(message);
+  const semColuna = (message2 = "") => /temporada_id|ritmo_proprio/.test(message2) && /does not exist|schema cache|could not find/i.test(message2);
   const migracao = () => new Error(`Para acompanhar a temporada \xE0 parte, aplique a migra\xE7\xE3o ${MIGRACAO_ONDA}.`);
   const removidoA = await session.client.from("serie_acompanhamento").delete().eq("user_id", session.userId).eq("temporada_id", temporadaId);
   if (removidoA.error) {
@@ -3389,8 +7750,7 @@ async function gravarOnda(session, temporadaId, serieId, onda) {
     if (error) throw semColuna(error.message) ? migracao() : new Error(`serie_acompanhamento: ${error.message}`);
   }
   if (meta) {
-    const { error } = await session.client.from("serie_meta").insert(meta);
-    if (error) throw semColuna(error.message) ? migracao() : new Error(`serie_meta: ${error.message}`);
+    await writeCompat("serie_meta", meta, (row) => session.client.from("serie_meta").insert(row));
   }
 }
 function registerTemporadas(server) {
@@ -3399,7 +7759,7 @@ function registerTemporadas(server) {
     {
       title: "Listar temporadas",
       description: 'Lista as temporadas de uma s\xE9rie (num quadro, as da s\xE9rie dele), na ordem do app (por nome), com quantos epis\xF3dios cada uma tem. Temporada n\xE3o tem n\xFAmero pr\xF3prio: a ordem \xE9 pelo nome (ex.: "Temporada 1", "Temporada 2").',
-      inputSchema: { serie: z4.string().min(1).describe("Nome ou id da s\xE9rie ou do quadro") },
+      inputSchema: { serie: z5.string().min(1).describe("Nome ou id da s\xE9rie ou do quadro") },
       annotations: { readOnlyHint: true }
     },
     tool(async (args, session) => {
@@ -3423,10 +7783,10 @@ function registerTemporadas(server) {
       title: "Criar temporada",
       description: "Cria uma temporada numa s\xE9rie (num quadro, vai para a s\xE9rie dele; os quadros usam as temporadas da s\xE9rie). Nome repetido na mesma s\xE9rie n\xE3o vale. Como no app, a primeira temporada liga usa_temporadas na s\xE9rie. foco_redes \xE9 opcional: vazio s\xF3 agrupa epis\xF3dios de qualquer quadro, sem ordem. Com redes, a temporada cobre esse grupo (ex.: instagram, tiktok e youtube-shorts; ou s\xF3 youtube para v\xEDdeo longo).",
       inputSchema: {
-        serie: z4.string().min(1).describe("Nome ou id da s\xE9rie ou do quadro"),
-        nome: z4.string().min(1),
-        descricao: z4.string().nullable().optional(),
-        foco_redes: z4.array(z4.string()).optional().describe(`Redes desta temporada. ${FOCO_REDES}`),
+        serie: z5.string().min(1).describe("Nome ou id da s\xE9rie ou do quadro"),
+        nome: z5.string().min(1),
+        descricao: z5.string().nullable().optional(),
+        foco_redes: z5.array(z5.string()).optional().describe(`Redes desta temporada. ${FOCO_REDES}`),
         ...camposDaOnda
       }
     },
@@ -3468,7 +7828,9 @@ function registerTemporadas(server) {
           focoRedes: gravados.includes("foco_redes") ? [] : focoRedes,
           acompanhar: onda.acompanhar,
           ritmoProprio: onda.ritmo_proprio,
+          frequenciaMinimo: onda.frequencia_minimo,
           frequenciaVezes: onda.frequencia_vezes,
+          frequenciaMaximo: onda.frequencia_maximo,
           frequenciaUnidade: onda.frequencia_unidade,
           frequenciaAPartirDe: onda.frequencia_a_partir_de,
           createdAt: nowIso()
@@ -3484,11 +7846,11 @@ function registerTemporadas(server) {
       title: "Atualizar temporada",
       description: "Renomeia uma temporada, muda a descri\xE7\xE3o, o foco de redes ou a meta da wave (acompanhar, quantidade, per\xEDodo e data de in\xEDcio). Nome repetido na mesma s\xE9rie n\xE3o vale. Os epis\xF3dios n\xE3o mudam. foco_redes null tira o foco.",
       inputSchema: {
-        temporada: z4.string().min(1).describe("Id da temporada (ou o nome, junto com serie)"),
-        serie: z4.string().optional().describe("Nome ou id da s\xE9rie, para achar a temporada pelo nome"),
-        nome: z4.string().min(1).optional(),
-        descricao: z4.string().nullable().optional(),
-        foco_redes: z4.array(z4.string()).nullable().optional().describe(`Redes desta temporada, ou null para tirar. ${FOCO_REDES}`),
+        temporada: z5.string().min(1).describe("Id da temporada (ou o nome, junto com serie)"),
+        serie: z5.string().optional().describe("Nome ou id da s\xE9rie, para achar a temporada pelo nome"),
+        nome: z5.string().min(1).optional(),
+        descricao: z5.string().nullable().optional(),
+        foco_redes: z5.array(z5.string()).nullable().optional().describe(`Redes desta temporada, ou null para tirar. ${FOCO_REDES}`),
         ...camposDaOnda
       }
     },
@@ -3499,7 +7861,7 @@ function registerTemporadas(server) {
       const escopoId = args.serie ? serieDasTemporadas(resolveSerie(lookups, args.serie), seriesNo(lookups)).id : null;
       const atual = resolverTemporada(args.temporada, escopoId, temporadas.itens);
       if (!atual) throw new Error(`Temporada n\xE3o encontrada: ${args.temporada}`);
-      const mexeNaOnda = args.acompanhar !== void 0 || args.ritmo_proprio !== void 0 || args.frequencia_vezes !== void 0 || args.frequencia_unidade !== void 0 || args.frequencia_a_partir_de !== void 0;
+      const mexeNaOnda = args.acompanhar !== void 0 || args.ritmo_proprio !== void 0 || args.frequencia_minimo !== void 0 || args.frequencia_vezes !== void 0 || args.frequencia_maximo !== void 0 || args.frequencia_unidade !== void 0 || args.frequencia_a_partir_de !== void 0;
       if (args.nome === void 0 && args.descricao === void 0 && args.foco_redes === void 0 && !mexeNaOnda) throw new Error("Nenhum campo para atualizar.");
       const nome = args.nome?.trim() ?? atual.nome;
       const repetida = acharTemporadaPorNome(atual.serieId, nome, temporadas.itens);
@@ -3517,7 +7879,9 @@ function registerTemporadas(server) {
         ...onda ? {
           acompanhar: onda.acompanhar,
           ritmoProprio: onda.ritmo_proprio,
+          frequenciaMinimo: onda.frequencia_minimo,
           frequenciaVezes: onda.frequencia_vezes,
+          frequenciaMaximo: onda.frequencia_maximo,
           frequenciaUnidade: onda.frequencia_unidade,
           frequenciaAPartirDe: onda.frequencia_a_partir_de
         } : {}
@@ -3530,9 +7894,9 @@ function registerTemporadas(server) {
       title: "Remover temporada",
       description: "Exclui uma temporada sem apagar roteiro, como no app: primeiro os epis\xF3dios dela v\xE3o para mover_para (outra temporada da mesma s\xE9rie, ou null = sem temporada) numa opera\xE7\xE3o tudo ou nada; s\xF3 depois a temporada \xE9 exclu\xEDda. Roteiro, quadro, legendas, contas, datas e etapa n\xE3o mudam.",
       inputSchema: {
-        temporada: z4.string().min(1).describe("Id da temporada (ou o nome, junto com serie)"),
-        serie: z4.string().optional(),
-        mover_para: z4.string().nullable().optional().describe("Id ou nome de outra temporada da mesma s\xE9rie; null ou vazio = sem temporada")
+        temporada: z5.string().min(1).describe("Id da temporada (ou o nome, junto com serie)"),
+        serie: z5.string().optional(),
+        mover_para: z5.string().nullable().optional().describe("Id ou nome de outra temporada da mesma s\xE9rie; null ou vazio = sem temporada")
       },
       annotations: { destructiveHint: true }
     },
@@ -3572,10 +7936,10 @@ function registerTemporadas(server) {
       title: "Mover e reordenar epis\xF3dios",
       description: 'Move epis\xF3dios de uma s\xE9rie entre quadros e temporadas e/ou muda a ordem, numa opera\xE7\xE3o s\xF3 do banco (tudo ou nada), como o app. quadro: id ou nome de um quadro ativo da s\xE9rie, ou null/"" para deixar direto na s\xE9rie. temporada: id ou nome de uma temporada da s\xE9rie; null tira da temporada. Ao mudar de quadro, s\xF3 pilar e objetivo herdados passam a vir do destino (escolha manual e publicados ficam); a temporada continua se ainda valer, sen\xE3o sai (vem avisado). Quem muda de quadro vai para o fim da ordem. ordem: ids na nova sequ\xEAncia (todos os epis\xF3dios da s\xE9rie, ou s\xF3 alguns: eles trocam de lugar entre si). Roteiro, legendas, contas, datas e etapa n\xE3o mudam. Nada \xE9 apagado.',
       inputSchema: {
-        serie: z4.string().min(1).describe("Nome ou id da s\xE9rie (num quadro, vale a s\xE9rie dele)"),
+        serie: z5.string().min(1).describe("Nome ou id da s\xE9rie (num quadro, vale a s\xE9rie dele)"),
         episodios: idsSchema.optional().describe("Ids dos epis\xF3dios a mover de quadro ou temporada"),
-        quadro: z4.string().nullable().optional(),
-        temporada: z4.string().nullable().optional(),
+        quadro: z5.string().nullable().optional(),
+        temporada: z5.string().nullable().optional(),
         ordem: idsSchema.optional().describe('Ids na nova ordem. Reordenar n\xE3o mexe em "Editados por \xFAltimo"')
       }
     },
@@ -3657,6 +8021,613 @@ function registerTemporadas(server) {
   );
 }
 
+// ../src/features/contents/lib/relacionados.ts
+function ehNovaVersao(content) {
+  return content.tipoDerivacao === "nova-versao";
+}
+function timestampOrdenacao(content) {
+  const bruto = content.createdAt ?? content.updatedAt;
+  if (!bruto) return 0;
+  const parsed = Date.parse(bruto);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+function arvoreDeRelacionados(contentId, contents) {
+  const ativos = contents.filter((c) => c.deletedAt == null);
+  const porId = /* @__PURE__ */ new Map();
+  const filhosPorOrigem = /* @__PURE__ */ new Map();
+  for (const item of ativos) {
+    porId.set(item.id, item);
+    if (item.origemConteudoId && item.origemConteudoId !== item.id) {
+      const lista = filhosPorOrigem.get(item.origemConteudoId);
+      if (lista) {
+        lista.push(item);
+      } else {
+        filhosPorOrigem.set(item.origemConteudoId, [item]);
+      }
+    }
+  }
+  const atual = porId.get(contentId) ?? null;
+  if (!atual) {
+    return {
+      origem: null,
+      derivados: [],
+      versoes: [],
+      versaoAtual: null,
+      versaoVigente: null,
+      ehVersaoVigente: false
+    };
+  }
+  const origem = atual.origemConteudoId && atual.origemConteudoId !== atual.id ? porId.get(atual.origemConteudoId) ?? null : null;
+  const filhosDiretos = filhosPorOrigem.get(atual.id) ?? [];
+  const derivados = filhosDiretos.filter((filho) => !ehNovaVersao(filho));
+  let raizVersao = atual;
+  const visitadosSubida = /* @__PURE__ */ new Set([atual.id]);
+  while (ehNovaVersao(raizVersao) && raizVersao.origemConteudoId) {
+    const pai = porId.get(raizVersao.origemConteudoId);
+    if (!pai || visitadosSubida.has(pai.id)) break;
+    visitadosSubida.add(pai.id);
+    raizVersao = pai;
+  }
+  const versoes = [];
+  const fila = [raizVersao];
+  const visitadosDescida = /* @__PURE__ */ new Set([raizVersao.id]);
+  const temFilhoVersao = /* @__PURE__ */ new Set();
+  while (fila.length > 0) {
+    const corrente = fila.shift();
+    const filhos = filhosPorOrigem.get(corrente.id) ?? [];
+    for (const filho of filhos) {
+      if (!ehNovaVersao(filho) || visitadosDescida.has(filho.id)) continue;
+      visitadosDescida.add(filho.id);
+      temFilhoVersao.add(corrente.id);
+      versoes.push(filho);
+      fila.push(filho);
+    }
+  }
+  let versaoVigente = atual;
+  if (versoes.length > 0) {
+    const folhas = versoes.filter((v) => !temFilhoVersao.has(v.id));
+    const candidatas = folhas.length > 0 ? folhas : versoes;
+    versaoVigente = candidatas.reduce((melhor, candidata) => {
+      const tMelhor = timestampOrdenacao(melhor);
+      const tCandidata = timestampOrdenacao(candidata);
+      if (tCandidata > tMelhor) return candidata;
+      if (tCandidata === tMelhor) return candidata;
+      return melhor;
+    }, candidatas[0]);
+  }
+  return {
+    origem,
+    derivados,
+    versoes,
+    versaoAtual: versaoVigente,
+    versaoVigente,
+    ehVersaoVigente: versaoVigente.id === atual.id
+  };
+}
+
+// ../src/features/editorial/lib/checkEditorialConfig.ts
+function somaDasFuncoes(mapa) {
+  return FUNCOES.reduce((total, funcao) => total + (Number(mapa[funcao]) || 0), 0);
+}
+function checkEditorialConfig(input) {
+  const notas = [];
+  const proporcao = input.settings.proporcaoFuncoes ?? input.settings.distribuicaoFuncoes ?? null;
+  if (proporcao) {
+    const soma = somaDasFuncoes(proporcao);
+    if (soma !== 100) {
+      notas.push({
+        chave: "distribuicao",
+        mensagem: `A distribui\xE7\xE3o por fun\xE7\xE3o soma ${soma}%. Ela fecha em 100%.`
+      });
+    }
+  }
+  const redeId = input.settings.redeReferenciaId?.trim() || null;
+  if (!redeId) {
+    notas.push({
+      chave: "rede-referencia",
+      mensagem: "A rede de refer\xEAncia ainda n\xE3o est\xE1 escolhida."
+    });
+  } else if (input.plataformas) {
+    const rede = input.plataformas.find((plataforma) => plataforma.id === redeId);
+    if (!rede || rede.ativo === false) {
+      notas.push({
+        chave: "rede-referencia",
+        mensagem: "A rede de refer\xEAncia n\xE3o est\xE1 entre as redes ativas."
+      });
+    }
+  }
+  return notas;
+}
+
+// ../src/features/editorial/lib/serieCompleteness.ts
+var OPEN_ITEM_LABELS = {
+  pilar: "pilar",
+  funcao: "objetivo",
+  frequencia: "recorr\xEAncia",
+  formato: "formato",
+  energia: "esfor\xE7o"
+};
+function serieSoAgrupa(serie, series, contents = []) {
+  const temFilho = series.some((item) => item.parentId === serie.id);
+  if (!temFilho) return false;
+  return !contents.some((content) => content.seriesId === serie.id && !content.deletedAt);
+}
+function getSerieOpenItems(serie, opts) {
+  const arvore2 = (opts?.series ?? (serie.id ? [serie] : [])).filter((item) => Boolean(item.id));
+  if (serie.id && tipoNaArvore(serie.id, arvore2) === "familia") return [];
+  const pai = serie.parentId && opts?.series ? opts.series.find((item) => item.id === serie.parentId) ?? null : null;
+  const paiEhSerie = pai && pai.id && tipoNaArvore(pai.id, arvore2) !== "familia" ? pai : null;
+  const soAgrupa = opts?.series && serie.id ? serieSoAgrupa(
+    { id: serie.id },
+    opts.series.filter((item) => Boolean(item.id)),
+    opts.contents ?? []
+  ) : false;
+  const temPilar = Boolean(
+    pilarPrincipalDaSerie(serie) || serie.semPilar || paiEhSerie && (pilarPrincipalDaSerie(paiEhSerie) || paiEhSerie.semPilar)
+  );
+  const temFuncao = Boolean(serie.funcaoPadrao || paiEhSerie?.funcaoPadrao);
+  const temFrequencia = Boolean(
+    serie.frequenciaRecomendada?.trim() || paiEhSerie?.frequenciaRecomendada?.trim()
+  );
+  const temFormato = Boolean(
+    (serie.formatoVisualPadrao ?? []).some((item) => item.trim()) || (paiEhSerie?.formatoVisualPadrao ?? []).some((item) => item.trim())
+  );
+  const temEnergia = Boolean(serie.energiaPadrao || paiEhSerie?.energiaPadrao);
+  const missing = [];
+  if (!temPilar) missing.push("pilar");
+  if (!temFuncao) missing.push("funcao");
+  if (!temFrequencia) missing.push("frequencia");
+  if (!soAgrupa) {
+    if (!temFormato) missing.push("formato");
+    if (!temEnergia) missing.push("energia");
+  }
+  return missing.map((key) => ({ key, label: OPEN_ITEM_LABELS[key] }));
+}
+function formatOpenItems(items) {
+  const labels = items.map((item) => item.label);
+  if (labels.length <= 1) return labels.join("");
+  return `${labels.slice(0, -1).join(", ")} e ${labels[labels.length - 1]}`;
+}
+
+// ../src/features/editorial/lib/diagnosticoEditorial.ts
+var DIAS_CONTEUDO_PARADO = 30;
+var SIMILARIDADE_MINIMA_DUPLICADO = 0.8;
+function diaIso2(value) {
+  if (!value) return null;
+  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match2?.[1] ?? null;
+}
+function hojePadrao(hoje) {
+  return diaIso2(hoje) ?? format(/* @__PURE__ */ new Date(), "yyyy-MM-dd");
+}
+function normalizarTexto(value) {
+  return value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function similaridadeTitulos(a, b) {
+  const normA = normalizarTexto(a);
+  const normB = normalizarTexto(b);
+  if (normA.length < 4 || normB.length < 4) return 0;
+  if (normA === normB) return 1;
+  const tokensA = new Set(normA.split(" ").filter((t) => t.length >= 2));
+  const tokensB = new Set(normB.split(" ").filter((t) => t.length >= 2));
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+  let intersecao = 0;
+  for (const token of tokensA) {
+    if (tokensB.has(token)) intersecao += 1;
+  }
+  const uniao = (/* @__PURE__ */ new Set([...tokensA, ...tokensB])).size;
+  return uniao > 0 ? intersecao / uniao : 0;
+}
+function resolverFormato(content, series) {
+  if (content.formatoVisual?.trim()) return content.formatoVisual.trim();
+  if (content.writingMode === "carrossel") return "Carrossel";
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    const primeiro = (s.formatoVisualPadrao ?? []).map((v) => v.trim()).find(Boolean);
+    if (primeiro) return primeiro;
+  }
+  return null;
+}
+function resolverEnergia(content, series) {
+  if (content.energiaNecessaria) return content.energiaNecessaria;
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    if (s.energiaPadrao) return s.energiaPadrao;
+  }
+  return null;
+}
+function temLegendaResolvida(content, series) {
+  if (content.legendaBase?.trim()) return true;
+  if ((content.plataformas ?? []).some((p) => publicacaoAtiva(p) && Boolean(p.legenda?.trim()))) {
+    return true;
+  }
+  if (!content.seriesId) return false;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    if (s.legendaBase?.trim()) return true;
+  }
+  return false;
+}
+function plataformasAtivas(content) {
+  return (content.plataformas ?? []).filter(publicacaoAtiva);
+}
+function dataPrevistaDoConteudo(content) {
+  const datasPlats = plataformasAtivas(content).map((p) => diaIso2(p.publishDate)).filter((d) => Boolean(d)).sort();
+  return datasPlats[0] ?? diaIso2(content.publishDate);
+}
+function estaProgramadoOuDatado(content) {
+  const ativas = plataformasAtivas(content);
+  const programado = ativas.some((p) => normalizePublicacaoStatus(p.status) === "programada");
+  const dataPrevista = dataPrevistaDoConteudo(content);
+  return {
+    datado: Boolean(dataPrevista) || programado,
+    programado,
+    dataPrevista
+  };
+}
+function diasParadoNaEtapa(content, hoje) {
+  const entrada = diaIso2(content.statusEnteredAt);
+  if (!entrada) return null;
+  const diff = differenceInCalendarDays(parseISO(hoje), parseISO(entrada));
+  return Number.isFinite(diff) && diff >= 0 ? diff : null;
+}
+function temInfoGravacao(content) {
+  if (formatoDispensaGravacao(content)) return true;
+  if (content.recordedAt) return true;
+  if (content.blocoGravacaoId || content.inRecordingBlock) return true;
+  if (content.localGravacao?.trim() || content.notasGravacao?.trim()) return true;
+  return false;
+}
+function diagnosticarAcervo(input) {
+  const series = input.series ?? [];
+  const pilares = input.pilares ?? [];
+  const settings = input.settings ?? {};
+  const hoje = hojePadrao(input.hoje);
+  const itens = [];
+  const ativos = input.contents.filter(
+    (c) => !c.deletedAt && !c.archivedAt && c.versaoVigente !== false
+  );
+  const push = (item) => {
+    itens.push(item);
+  };
+  for (const content of ativos) {
+    const status = normalizeContentStatus(content.status);
+    const tituloRef = content.title?.trim() || content.id;
+    if (status === CONTENT_STATUS.IDEIA) continue;
+    if (status === CONTENT_STATUS.POSTADO || content.postedAt) continue;
+    const pilar = pilarDoConteudo(content, series);
+    const funcao = objetivoDoConteudo(content, series);
+    const formato = resolverFormato(content, series);
+    const energia = resolverEnergia(content, series);
+    if (status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO) {
+      if (!pilar && content.pilarOrigem !== "nenhuma") {
+        push({
+          id: `${content.id}:sem-pilar`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-pilar",
+          severidade: "sugestao",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Defina um pilar para organizar o roteiro no planejamento."
+        });
+      }
+      if (!funcao && content.funcaoOrigem !== "nenhuma") {
+        push({
+          id: `${content.id}:sem-funcao`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-funcao",
+          severidade: "sugestao",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Escolha uma fun\xE7\xE3o editorial para acompanhar o equil\xEDbrio da grade."
+        });
+      }
+      if (!formato) {
+        push({
+          id: `${content.id}:sem-formato`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-formato",
+          severidade: "sugestao",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Defina o formato visual antes de levar para produ\xE7\xE3o."
+        });
+      }
+      if (!energia) {
+        push({
+          id: `${content.id}:sem-energia`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-energia",
+          severidade: "sugestao",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Estime a energia necess\xE1ria para planejar melhor sua semana."
+        });
+      }
+    }
+    if (status === CONTENT_STATUS.PRODUCAO) {
+      if (!formato) {
+        push({
+          id: `${content.id}:sem-formato`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-formato",
+          severidade: "pendencia",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Falta definir o formato visual para produzir este conte\xFAdo."
+        });
+      }
+      if (!energia) {
+        push({
+          id: `${content.id}:sem-energia`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-energia",
+          severidade: "pendencia",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Falta estimar a energia necess\xE1ria na etapa de produ\xE7\xE3o."
+        });
+      }
+      if (!temInfoGravacao(content)) {
+        push({
+          id: `${content.id}:sem-info-gravacao`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-info-gravacao",
+          severidade: "pendencia",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Faltam informa\xE7\xF5es de grava\xE7\xE3o (bloco, local/notas ou registro de grava\xE7\xE3o)."
+        });
+      }
+    }
+    if (status === CONTENT_STATUS.EDICAO) {
+      const finalizado = Boolean(content.edicaoConcluidaEm) || content.edicaoDispensada === true;
+      if (!finalizado) {
+        push({
+          id: `${content.id}:edicao-nao-finalizada`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "edicao-nao-finalizada",
+          severidade: "pendencia",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "A edi\xE7\xE3o ainda n\xE3o foi marcada como conclu\xEDda ou dispensada."
+        });
+      }
+      if (!temLegendaResolvida(content, series)) {
+        push({
+          id: `${content.id}:sem-legenda`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-legenda",
+          severidade: "pendencia",
+          etapa: status,
+          titulo: tituloRef,
+          mensagem: "Adicione uma legenda antes de publicar."
+        });
+      }
+    }
+    const pub = estaProgramadoOuDatado(content);
+    if (pub.datado) {
+      const ativas = plataformasAtivas(content);
+      const vencida = Boolean(pub.dataPrevista && pub.dataPrevista < hoje);
+      const pronto = estaProntoParaPublicar(content);
+      if (ativas.length === 0) {
+        push({
+          id: `${content.id}:sem-plataforma`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "sem-plataforma",
+          severidade: vencida || pub.dataPrevista === hoje ? "impedimento" : "pendencia",
+          etapa: "Publica\xE7\xE3o",
+          titulo: tituloRef,
+          mensagem: "Conte\xFAdo com data prevista, mas sem nenhuma plataforma selecionada."
+        });
+      }
+      if (vencida) {
+        push({
+          id: `${content.id}:data-prevista-vencida`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "data-prevista-vencida",
+          severidade: "impedimento",
+          etapa: "Publica\xE7\xE3o",
+          titulo: tituloRef,
+          mensagem: `A data prevista (${pub.dataPrevista}) j\xE1 passou e o conte\xFAdo n\xE3o foi publicado.`,
+          detalhes: { dataPrevista: pub.dataPrevista }
+        });
+      }
+      if (!pronto) {
+        const urgente = pub.programado || vencida || pub.dataPrevista === hoje;
+        push({
+          id: `${content.id}:publicacao-incompleta`,
+          entidade: "conteudo",
+          entidadeId: content.id,
+          codigo: "publicacao-incompleta",
+          severidade: urgente ? "impedimento" : "pendencia",
+          etapa: "Publica\xE7\xE3o",
+          titulo: tituloRef,
+          mensagem: "Conte\xFAdo datado/programado ainda n\xE3o est\xE1 pronto para publicar.",
+          detalhes: { dataPrevista: pub.dataPrevista, programado: pub.programado }
+        });
+      }
+    }
+    const diasParado = diasParadoNaEtapa(content, hoje);
+    if (diasParado != null && diasParado > DIAS_CONTEUDO_PARADO) {
+      push({
+        id: `${content.id}:conteudo-parado`,
+        entidade: "conteudo",
+        entidadeId: content.id,
+        codigo: "conteudo-parado",
+        severidade: "sugestao",
+        etapa: status,
+        titulo: tituloRef,
+        mensagem: `Parado em ${status} h\xE1 ${diasParado} dias.`,
+        detalhes: { diasParado }
+      });
+    }
+  }
+  const vistosDuplicados = /* @__PURE__ */ new Set();
+  for (let i = 0; i < ativos.length; i += 1) {
+    const a = ativos[i];
+    const tituloA = a.title?.trim() ?? "";
+    if (normalizarTexto(tituloA).length < 4) continue;
+    for (let j = i + 1; j < ativos.length; j += 1) {
+      const b = ativos[j];
+      const tituloB = b.title?.trim() ?? "";
+      const sim = similaridadeTitulos(tituloA, tituloB);
+      if (sim >= SIMILARIDADE_MINIMA_DUPLICADO) {
+        const chavePar = [a.id, b.id].sort().join("::");
+        if (vistosDuplicados.has(chavePar)) continue;
+        vistosDuplicados.add(chavePar);
+        push({
+          id: `duplicado:${chavePar}`,
+          entidade: "conteudo",
+          entidadeId: a.id,
+          codigo: "titulo-duplicado",
+          severidade: "inconsistencia",
+          titulo: tituloA,
+          mensagem: `Poss\xEDvel t\xEDtulo duplicado com "${tituloB}".`,
+          detalhes: { outroContentId: b.id, outroTitulo: tituloB, similaridade: Math.round(sim * 100) }
+        });
+      }
+    }
+  }
+  const contentsParaSerie = ativos.map((c) => ({
+    seriesId: c.seriesId ?? null,
+    deletedAt: c.deletedAt ?? null
+  }));
+  for (const serie of series) {
+    if (!serieOperacional(serie)) continue;
+    const abertos = getSerieOpenItems(serie, { series, contents: contentsParaSerie });
+    if (abertos.length > 0) {
+      push({
+        id: `serie:${serie.id}:incompleta`,
+        entidade: "serie",
+        entidadeId: serie.id,
+        codigo: "serie-incompleta",
+        severidade: "sugestao",
+        titulo: serie.name,
+        mensagem: `S\xE9rie com informa\xE7\xF5es em aberto: ${formatOpenItems(abertos)}.`,
+        detalhes: { camposEmAberto: abertos.map((a) => a.key) }
+      });
+    }
+    if (estadoDaSerie(serie) === "alternada") {
+      const membros = membrosDoRodizio(serie, series);
+      if (membros.length < 2) {
+        push({
+          id: `serie:${serie.id}:alternada-orfa`,
+          entidade: "serie",
+          entidadeId: serie.id,
+          codigo: "alternada-orfa",
+          severidade: "inconsistencia",
+          titulo: serie.name,
+          mensagem: "S\xE9rie marcada como alternada, mas n\xE3o h\xE1 outra s\xE9rie alternada no mesmo grupo."
+        });
+      }
+    }
+  }
+  const redeReferenciaId = settings.preferencias?.redeReferenciaId ?? settings.redeReferenciaId ?? null;
+  const configInput = {
+    pilares,
+    series: series.map((s) => ({
+      id: s.id,
+      name: s.name,
+      ativa: s.ativa ?? true,
+      funcaoPadrao: s.funcaoPadrao,
+      frequenciaRecomendada: s.frequenciaRecomendada,
+      pilarPrincipalId: s.pilarPrincipalId,
+      pilarIds: s.pilarIds ? [...s.pilarIds] : void 0
+    })),
+    settings: {
+      redeReferenciaId,
+      proporcaoFuncoes: settings.proporcaoFuncoes ?? null,
+      distribuicaoFuncoes: settings.distribuicaoFuncoes ?? null
+    },
+    plataformas: input.plataformas
+  };
+  for (const nota of checkEditorialConfig(configInput)) {
+    push({
+      id: `config:${nota.chave}`,
+      entidade: "config",
+      entidadeId: null,
+      codigo: "config-editorial",
+      severidade: "inconsistencia",
+      titulo: "Configura\xE7\xE3o editorial",
+      mensagem: nota.mensagem,
+      detalhes: { chave: nota.chave }
+    });
+  }
+  const contadoresPorSeveridade = {
+    opcional: 0,
+    sugestao: 0,
+    inconsistencia: 0,
+    pendencia: 0,
+    impedimento: 0
+  };
+  const porConteudo = {};
+  for (const item of itens) {
+    contadoresPorSeveridade[item.severidade] += 1;
+    if (item.entidade === "conteudo" && item.entidadeId) {
+      const lista = porConteudo[item.entidadeId] ?? [];
+      lista.push(item);
+      porConteudo[item.entidadeId] = lista;
+    }
+  }
+  return {
+    itens,
+    contadoresPorSeveridade,
+    porConteudo,
+    total: itens.length
+  };
+}
+function filtrarConteudosPorPendencia(contents, series, filtro, hoje) {
+  const hojeRef = hojePadrao(hoje);
+  return contents.filter((content) => {
+    if (content.deletedAt || content.archivedAt) return false;
+    if (content.versaoVigente === false) return false;
+    const status = normalizeContentStatus(content.status);
+    const publicado = status === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
+    switch (filtro) {
+      case "sem-funcao":
+        return !objetivoDoConteudo(content, series) && content.funcaoOrigem !== "nenhuma";
+      case "sem-pilar":
+        return !pilarDoConteudo(content, series) && content.pilarOrigem !== "nenhuma";
+      case "sem-formato":
+        return !resolverFormato(content, series);
+      case "sem-energia":
+        return !resolverEnergia(content, series);
+      case "sem-plataforma":
+        return !publicado && plataformasAtivas(content).length === 0;
+      case "parados": {
+        if (publicado || status === CONTENT_STATUS.IDEIA) return false;
+        const dias = diasParadoNaEtapa(content, hojeRef);
+        return dias != null && dias > DIAS_CONTEUDO_PARADO;
+      }
+      case "data-vencida": {
+        if (publicado) return false;
+        const dataPrevista = dataPrevistaDoConteudo(content);
+        return Boolean(dataPrevista && dataPrevista < hojeRef);
+      }
+    }
+  });
+}
+
 // src/tools/conteudos.ts
 async function ensureReviewStageEnabled(session, status) {
   if (status !== "Revisado") return;
@@ -3664,21 +8635,21 @@ async function ensureReviewStageEnabled(session, status) {
   if (error) throw error;
   if (data?.value !== "true") throw new Error("Ative a etapa Revisados nas Configura\xE7\xF5es do Content OS.");
 }
-var statusSchema = z5.enum(CONTENT_STATUSES);
-var dateSchema4 = z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
-var timeSchema3 = z5.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM");
-var janelaSchema2 = z5.enum(JANELAS);
-var energiaSchema = z5.enum(["baixa", "m\xE9dia", "alta"]);
-var idsSchema2 = z5.array(z5.string().min(1)).min(1).max(50);
-var livrosSchema = z5.array(z5.string().min(1)).max(20);
-var funcaoSchema = z5.enum([...FUNCOES2, "da_serie", "nenhuma"]).describe(
+var statusSchema = z6.enum(CONTENT_STATUSES);
+var dateSchema5 = z6.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+var timeSchema3 = z6.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM");
+var janelaSchema2 = z6.enum(JANELAS);
+var energiaSchema = z6.enum(["baixa", "m\xE9dia", "alta"]);
+var idsSchema2 = z6.array(z6.string().min(1)).min(1).max(50);
+var livrosSchema = z6.array(z6.string().min(1)).max(20);
+var funcaoSchema = z6.enum([...FUNCOES, "da_serie", "nenhuma"]).describe(
   'Fun\xE7\xE3o editorial (antigo funil): atrair e converter = topo; aprofundar e comunidade = meio; acao = fundo; reter fica fora do funil. "da_serie" herda a fun\xE7\xE3o padr\xE3o da s\xE9rie; "nenhuma" marca sem fun\xE7\xE3o.'
 );
 var LIST_COLUMNS = `writing_mode, temporada_id, ordem_episodio, ${CONTENT_LIST_COLUMNS}`;
-var temporadaSchema = z5.string().nullable().optional().describe(
+var temporadaSchema = z6.string().nullable().optional().describe(
   "Id ou nome da temporada da s\xE9rie do conte\xFAdo (num quadro, as da s\xE9rie dele). null ou vazio tira da temporada"
 );
-var ordemEpisodioSchema = z5.number().int().min(1).nullable().optional().describe(
+var ordemEpisodioSchema = z6.number().int().min(1).nullable().optional().describe(
   "Posi\xE7\xE3o do epis\xF3dio na ordem manual da s\xE9rie (1, 2, 3...). Para reordenar v\xE1rios de uma vez, prefira mover_episodios"
 );
 function episodioView(row, temporadas) {
@@ -3703,6 +8674,103 @@ async function temporadaPedida(session, lookups, ref, serieId) {
   const erro = erroDaTemporadaDoConteudo(achada.id, serieId, series, temporadas.itens);
   if (erro) throw new Error(erro);
   return achada.id;
+}
+var TIPOS_DERIVACAO_VALORES = ["derivado", "recorte", "adaptacao", "continuacao", "nova-versao"];
+var tipoDerivacaoSchema = z6.enum(TIPOS_DERIVACAO_VALORES);
+var pilarOrigemSchema = z6.enum(["herdada", "escolhida", "nenhuma"]);
+var pendenciaSchema = z6.enum(["sem-funcao", "sem-pilar", "sem-formato", "sem-energia", "sem-plataforma", "parados", "data-vencida"]);
+function mapSerieParaDiagnostico(row) {
+  return {
+    id: String(row.id),
+    name: typeof row.name === "string" ? row.name : "",
+    parentId: typeof row.parent_id === "string" ? row.parent_id : null,
+    ativa: row.ativa !== false,
+    status: typeof row.status === "string" ? row.status : null,
+    estadoEditorial: typeof row.estado_editorial === "string" ? row.estado_editorial : null,
+    tipoAgrupamento: typeof row.tipo_agrupamento === "string" ? row.tipo_agrupamento : null,
+    usaTemporadas: row.usa_temporadas === true,
+    semPilar: row.sem_pilar === true,
+    pilarPrincipalId: typeof row.pilar_principal_id === "string" ? row.pilar_principal_id : null,
+    pilarIds: Array.isArray(row.serie_pilares) ? row.serie_pilares.map((sp) => String(sp.pilar_id)) : [],
+    funcaoPadrao: typeof row.funcao_padrao === "string" ? row.funcao_padrao : null,
+    frequenciaRecomendada: typeof row.frequencia_recomendada === "string" ? row.frequencia_recomendada : null,
+    formatoVisualPadrao: Array.isArray(row.formato_visual_padrao) ? row.formato_visual_padrao : [],
+    energiaPadrao: typeof row.energia_padrao === "string" ? row.energia_padrao : null,
+    legendaBase: typeof row.legenda_base === "string" ? row.legenda_base : null
+  };
+}
+function mapContentParaDiagnostico(row) {
+  return {
+    _row: row,
+    id: String(row.id),
+    title: typeof row.title === "string" ? row.title : null,
+    status: normalizeStatus(row.status),
+    deletedAt: typeof row.deleted_at === "string" ? row.deleted_at : null,
+    archivedAt: typeof row.archived_at === "string" ? row.archived_at : null,
+    versaoVigente: row.versao_vigente !== false,
+    pilarId: typeof row.pilar_id === "string" ? row.pilar_id : null,
+    pilarOrigem: typeof row.pilar_origem === "string" ? row.pilar_origem : null,
+    seriesId: typeof row.series_id === "string" ? row.series_id : null,
+    funcao: typeof row.funcao === "string" ? row.funcao : null,
+    funcaoOrigem: typeof row.funcao_origem === "string" ? row.funcao_origem : null,
+    classificacaoCongeladaEm: typeof row.classificacao_congelada_em === "string" ? row.classificacao_congelada_em : null,
+    formatoVisual: typeof row.formato_visual === "string" ? row.formato_visual : null,
+    writingMode: typeof row.writing_mode === "string" ? row.writing_mode : null,
+    energiaNecessaria: typeof row.energia_necessaria === "string" ? row.energia_necessaria : null,
+    recordedAt: typeof row.recorded_at === "string" ? row.recorded_at : null,
+    postedAt: typeof row.posted_at === "string" ? row.posted_at : null,
+    edicaoConcluidaEm: typeof row.edicao_concluida_em === "string" ? row.edicao_concluida_em : null,
+    edicaoDispensada: row.edicao_dispensada === true,
+    legendaBase: typeof row.legenda_base === "string" ? row.legenda_base : null,
+    publishDate: typeof row.publish_date === "string" ? row.publish_date : null,
+    statusEnteredAt: typeof row.status_entered_at === "string" ? row.status_entered_at : null,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
+    plataformas: Array.isArray(row.content_plataformas) ? row.content_plataformas.map((p) => ({
+      id: String(p.id ?? ""),
+      contentId: String(row.id),
+      platformId: String(p.platform_id ?? ""),
+      publishDate: typeof p.publish_date === "string" ? p.publish_date : null,
+      publishTime: typeof p.publish_time === "string" ? p.publish_time : null,
+      status: typeof p.status === "string" ? p.status : void 0,
+      legenda: typeof p.legenda === "string" ? p.legenda : "",
+      hashtags: typeof p.hashtags === "string" ? p.hashtags : "",
+      contaNaGrade: p.conta_na_grade !== false
+    })) : []
+  };
+}
+async function carregarRelacionados(session, contentId) {
+  const res = await readCompat(
+    "relacionados",
+    "id, title, status, origem_conteudo_id, tipo_derivacao, depende_da_origem, posted_at, created_at, updated_at, deleted_at",
+    (columns) => session.client.from("contents").select(columns).eq("user_id", session.userId).is("deleted_at", null).limit(2e3)
+  );
+  const items = (res.data ?? []).map((r) => ({
+    id: String(r.id),
+    title: typeof r.title === "string" ? r.title : "",
+    status: typeof r.status === "string" ? normalizeStatus(r.status) : null,
+    origemConteudoId: typeof r.origem_conteudo_id === "string" ? r.origem_conteudo_id : null,
+    tipoDerivacao: typeof r.tipo_derivacao === "string" ? r.tipo_derivacao : null,
+    dependeDaOrigem: r.depende_da_origem === true,
+    postedAt: typeof r.posted_at === "string" ? r.posted_at : null,
+    createdAt: typeof r.created_at === "string" ? r.created_at : null,
+    updatedAt: typeof r.updated_at === "string" ? r.updated_at : null,
+    deletedAt: typeof r.deleted_at === "string" ? r.deleted_at : null
+  }));
+  const arvore2 = arvoreDeRelacionados(contentId, items);
+  const resumo = (item) => item ? {
+    id: item.id,
+    titulo: item.title,
+    status: item.status ?? null,
+    tipo_derivacao: item.tipoDerivacao ?? null,
+    depende_da_origem: Boolean(item.dependeDaOrigem)
+  } : null;
+  return {
+    origem: resumo(arvore2.origem),
+    derivados: arvore2.derivados.map(resumo),
+    versoes: arvore2.versoes.map(resumo),
+    versao_vigente: resumo(arvore2.versaoVigente),
+    eh_versao_vigente: arvore2.ehVersaoVigente
+  };
 }
 function sanitizeSearch(value) {
   return value.replace(/[,()*%\\]/g, " ").trim();
@@ -3792,20 +8860,24 @@ function registerConteudos(server) {
       title: "Listar conte\xFAdos",
       description: 'Lista ideias, roteiros, revisados, conte\xFAdos em produ\xE7\xE3o e publicados do Content OS. Cada item traz fun\xE7\xE3o, origem, se conta na grade, a legenda compartilhada, os livro_ids, os temas, a janela e o hor\xE1rio de grava\xE7\xE3o. Ideias s\xE3o conte\xFAdos com status "Ideia". Retorna resumo sem o texto do roteiro; use ver_conteudo para o texto completo.',
       inputSchema: {
-        status: z5.array(statusSchema).optional().describe("Filtra por status. Vazio = todos."),
-        onde: z5.enum(["ativos", "arquivados", "lixeira"]).default("ativos"),
-        pilar: z5.string().optional().describe("Nome ou id do pilar"),
-        serie: z5.string().optional().describe("Nome ou id da s\xE9rie"),
-        tema: z5.string().optional().describe("Nome ou id do tema, ex.: Halloween"),
-        temporada: z5.string().optional().describe("Id ou nome da temporada (pelo nome, informe tamb\xE9m a s\xE9rie)"),
-        busca: z5.string().optional().describe("Procura no t\xEDtulo e nas notas"),
-        publicacao_de: dateSchema4.optional().describe("Data de publica\xE7\xE3o a partir de"),
-        publicacao_ate: dateSchema4.optional().describe("Data de publica\xE7\xE3o at\xE9"),
-        ordem: z5.enum(["recentes", "antigos", "titulo", "publicacao", "episodio"]).default("recentes").describe(
+        status: z6.array(statusSchema).optional().describe("Filtra por status. Vazio = todos."),
+        onde: z6.enum(["ativos", "arquivados", "lixeira"]).default("ativos"),
+        pilar: z6.string().optional().describe("Nome ou id do pilar"),
+        serie: z6.string().optional().describe("Nome ou id da s\xE9rie"),
+        tema: z6.string().optional().describe("Nome ou id do tema, ex.: Halloween"),
+        temporada: z6.string().optional().describe("Id ou nome da temporada (pelo nome, informe tamb\xE9m a s\xE9rie)"),
+        energia: energiaSchema.optional().describe("Filtra por energia necess\xE1ria (baixa, m\xE9dia, alta)"),
+        formato: z6.string().optional().describe("Filtra por formato visual (ex.: Reels, Carrossel)"),
+        pendencia: pendenciaSchema.optional().describe("Filtra por pend\xEAncia editorial (sem-funcao, sem-pilar, sem-formato, sem-energia, sem-plataforma, parados, data-vencida)"),
+        somente_prontos_livres: z6.boolean().optional().describe("true = apenas conte\xFAdos prontos para publicar, livres de data confirmada e de post-it"),
+        busca: z6.string().optional().describe("Procura no t\xEDtulo e nas notas"),
+        publicacao_de: dateSchema5.optional().describe("Data de publica\xE7\xE3o a partir de"),
+        publicacao_ate: dateSchema5.optional().describe("Data de publica\xE7\xE3o at\xE9"),
+        ordem: z6.enum(["recentes", "antigos", "titulo", "publicacao", "episodio"]).default("recentes").describe(
           "episodio = ordem manual da s\xE9rie (ordem_episodio; sem posi\xE7\xE3o vai para o fim)"
         ),
-        limite: z5.number().int().min(1).max(100).default(30),
-        pagina: z5.number().int().min(1).default(1)
+        limite: z6.number().int().min(1).max(100).default(30),
+        pagina: z6.number().int().min(1).default(1)
       },
       annotations: { readOnlyHint: true }
     },
@@ -3839,6 +8911,7 @@ function registerConteudos(server) {
       }
       const [column, ascending] = order[args.ordem];
       const from = (args.pagina - 1) * args.limite;
+      const precisaFiltroEmMemoria = Boolean(args.pendencia || args.somente_prontos_livres);
       const result = await readCompat("listar conte\xFAdos", LIST_COLUMNS, (columns) => {
         let query = session.client.from("contents").select(columns, { count: "exact" }).eq("user_id", session.userId);
         if (args.onde === "lixeira") {
@@ -3854,16 +8927,56 @@ function registerConteudos(server) {
         if (pilarId) query = query.eq("pilar_id", pilarId);
         const serieId = resolveSerie(lookups, args.serie);
         if (serieId) query = query.eq("series_id", serieId);
+        if (args.energia) query = query.eq("energia_necessaria", args.energia);
+        if (args.formato) query = query.ilike("formato_visual", args.formato.trim());
         const busca = args.busca ? sanitizeSearch(args.busca) : "";
         if (busca) query = query.or(`title.ilike.%${busca}%,notes.ilike.%${busca}%`);
         if (args.publicacao_de) query = query.gte("publish_date", args.publicacao_de);
         if (args.publicacao_ate) query = query.lte("publish_date", args.publicacao_ate);
-        return query.order(column, { ascending, nullsFirst: false }).range(from, from + args.limite - 1);
+        query = query.order(column, { ascending, nullsFirst: false });
+        return precisaFiltroEmMemoria ? query.limit(2e3) : query.range(from, from + args.limite - 1);
       });
-      const loaded = result.data ?? [];
+      let loaded = result.data ?? [];
+      let total = result.count ?? loaded.length;
+      if (args.pendencia) {
+        const seriesDiag = lookups.series.map(mapSerieParaDiagnostico);
+        const filtrados = filtrarConteudosPorPendencia(
+          loaded.map(mapContentParaDiagnostico),
+          seriesDiag,
+          args.pendencia,
+          todaySaoPaulo()
+        );
+        loaded = filtrados.map((item) => item._row);
+      }
+      if (args.somente_prontos_livres) {
+        const postitsRes = await session.client.from("planejamento_postits").select("content_id").eq("user_id", session.userId).not("content_id", "is", null);
+        const reservados = new Set(
+          (postitsRes.error ? [] : postitsRes.data ?? []).map((r) => typeof r.content_id === "string" ? r.content_id : null).filter((id) => Boolean(id))
+        );
+        loaded = loaded.filter((row) => {
+          if (row.versao_vigente === false) return false;
+          if (reservados.has(String(row.id))) return false;
+          if (row.publish_date) return false;
+          const plats = Array.isArray(row.content_plataformas) ? row.content_plataformas : [];
+          if (plats.some((p) => p.publish_date && p.status !== "removida" && p.status !== "nao_publicada")) return false;
+          return estaProntoParaPublicar({
+            status: normalizeStatus(row.status),
+            formatoVisual: row.formato_visual ?? null,
+            writingMode: row.writing_mode ?? null,
+            recordedAt: row.recorded_at ?? null,
+            postedAt: row.posted_at ?? null,
+            edicaoConcluidaEm: row.edicao_concluida_em ?? null,
+            edicaoDispensada: row.edicao_dispensada === true
+          });
+        });
+      }
+      if (precisaFiltroEmMemoria) {
+        total = loaded.length;
+        loaded = loaded.slice(from, from + args.limite);
+      }
       const comTema = await anexarTemas(session, loaded);
       return json({
-        total: result.count ?? loaded.length,
+        total,
         pagina: args.pagina,
         ...result.omitidas.length || comTema.ausente ? { colunas_ausentes_no_banco: [...result.omitidas, ...comTema.ausente ? ["temas"] : []] } : {},
         itens: comTema.rows.map((row) => ({ ...contentSummary(row, lookups), ...episodioView(row, temporadas.itens), modo_escrita: modoEscrita(row) }))
@@ -3876,41 +8989,56 @@ function registerConteudos(server) {
       title: "Ver conte\xFAdo",
       description: "Abre um conte\xFAdo completo: roteiro, notas, refer\xEAncias, temas, temporada, posi\xE7\xE3o do epis\xF3dio, janela, hor\xE1rio de grava\xE7\xE3o e publica\xE7\xF5es por plataforma. modo_escrita diz se o roteiro \xE9 texto corrido ou carrossel. No carrossel, telas traz cada tela na ordem (Tela 1, Tela 2\u2026) com o texto (ou html, se roteiro_formato for html) e as imagens; roteiro junta o texto das telas.",
       inputSchema: {
-        id: z5.string().min(1),
-        roteiro_formato: z5.enum(["texto", "html"]).default("texto")
+        id: z6.string().min(1),
+        roteiro_formato: z6.enum(["texto", "html"]).default("texto")
       },
       annotations: { readOnlyHint: true }
     },
     tool(async (args, session) => {
       const [loaded] = await fetchContents(session, [args.id]);
-      const comTema = await anexarTemas(session, [loaded]);
-      const detail = contentDetail(comTema.rows[0], await loadLookups(session), args.roteiro_formato, (await carregarTemporadas(session)).itens);
+      const [comTema, lookups, temporadas, relacionados] = await Promise.all([
+        anexarTemas(session, [loaded]),
+        loadLookups(session),
+        carregarTemporadas(session),
+        carregarRelacionados(session, args.id)
+      ]);
+      const detail = {
+        ...contentDetail(comTema.rows[0], lookups, args.roteiro_formato, temporadas.itens),
+        relacionados
+      };
       return json(comTema.ausente ? { ...detail, colunas_ausentes_no_banco: ["temas"] } : detail);
     })
   );
   const createShape = {
-    titulo: z5.string().min(1),
-    notas: z5.string().optional().describe("Observa\xE7\xF5es livres. Numa ideia, \xE9 o corpo da ideia."),
-    pilar: z5.string().optional().describe("Nome ou id do pilar"),
-    serie: z5.string().optional().describe("Nome ou id da s\xE9rie"),
-    biblioteca_item_id: z5.string().optional().describe("Livro de origem. Tamb\xE9m entra em livro_ids."),
+    titulo: z6.string().min(1),
+    notas: z6.string().optional().describe("Observa\xE7\xF5es livres. Numa ideia, \xE9 o corpo da ideia."),
+    pilar: z6.string().optional().describe("Nome ou id do pilar"),
+    serie: z6.string().optional().describe("Nome ou id da s\xE9rie"),
+    biblioteca_item_id: z6.string().optional().describe("Livro de origem. Tamb\xE9m entra em livro_ids."),
     livro_ids: livrosSchema.optional().describe("V\xE1rios livros ou itens da biblioteca neste roteiro"),
-    tags: z5.array(z5.string()).optional().describe("Compatibilidade: gravar e editar ficam como marca de produ\xE7\xE3o; o resto vira tema. Prefira temas."),
-    temas: z5.array(z5.string().min(1)).max(20).optional().describe(
+    tags: z6.array(z6.string()).optional().describe("Compatibilidade: gravar e editar ficam como marca de produ\xE7\xE3o; o resto vira tema. Prefira temas."),
+    temas: z6.array(z6.string().min(1)).max(20).optional().describe(
       "Nomes ou ids. Nome novo cria o tema. Tema \xE9 o jeito de agrupar roteiros (ex.: Halloween), com ou sem s\xE9rie; n\xE3o \xE9 s\xE9rie, pilar nem fun\xE7\xE3o."
     ),
     funcao: funcaoSchema.optional().describe("Se n\xE3o vier: herda da s\xE9rie quando ela tem fun\xE7\xE3o padr\xE3o"),
-    conta_na_grade: z5.boolean().optional().describe("false tira o roteiro da grade. Padr\xE3o: fora para Stories, Live e fun\xE7\xE3o reter"),
-    legenda_base: z5.string().nullable().optional().describe("Legenda compartilhada, at\xE9 cada rede adaptar a pr\xF3pria"),
-    link: z5.string().nullable().optional(),
-    notas_de_escrita: z5.string().optional(),
-    data_publicacao: dateSchema4.nullable().optional(),
+    conta_na_grade: z6.boolean().optional().describe("false tira o roteiro da grade. Padr\xE3o: s\xF3 Stories fica fora (Live e Reter contam)"),
+    legenda_base: z6.string().nullable().optional().describe("Legenda compartilhada, at\xE9 cada rede adaptar a pr\xF3pria"),
+    link: z6.string().nullable().optional(),
+    notas_de_escrita: z6.string().optional(),
+    data_publicacao: dateSchema5.nullable().optional(),
     hora_publicacao: timeSchema3.nullable().optional().describe("Hora exata. Ganha da janela se as duas vierem"),
     janela: janelaSchema2.nullable().optional().describe("manha = 09:00, tarde = 14:00, noite = 20:00"),
-    data_gravacao: dateSchema4.nullable().optional(),
+    data_gravacao: dateSchema5.nullable().optional(),
     hora_gravacao: timeSchema3.nullable().optional(),
     temporada: temporadaSchema,
-    ordem_episodio: ordemEpisodioSchema
+    ordem_episodio: ordemEpisodioSchema,
+    pilar_origem: pilarOrigemSchema.optional().describe("Origem do pilar: herdada | escolhida | nenhuma"),
+    origem_conteudo_id: z6.string().nullable().optional().describe("Id do conte\xFAdo original quando este item \xE9 derivado ou nova vers\xE3o"),
+    tipo_derivacao: tipoDerivacaoSchema.nullable().optional().describe("Tipo de rela\xE7\xE3o com origem_conteudo_id: derivado | recorte | adaptacao | continuacao | nova-versao"),
+    depende_da_origem: z6.boolean().optional().describe("true = s\xF3 pode ser publicado ap\xF3s a publica\xE7\xE3o do conte\xFAdo de origem"),
+    versao_vigente: z6.boolean().optional().describe("false marca como vers\xE3o anterior substitu\xEDda (sai do estoque livre)"),
+    edicao_concluida_em: z6.string().nullable().optional().describe("Data/ISO em que a edi\xE7\xE3o foi finalizada (null limpa)"),
+    pronto_para_publicar: z6.boolean().optional().describe("Atalho: true marca edicao_concluida_em agora; false limpa")
   };
   async function createContent(session, input) {
     await ensureReviewStageEnabled(session, input.status);
@@ -3929,9 +9057,19 @@ function registerConteudos(server) {
         pilarOrigem = "escolhida";
       }
     }
-    if (!pilarId && serie?.serie_pilares?.length) pilarId = serie.serie_pilares[0].pilar_id;
+    if (!pilarId && serieId) {
+      const pilarHerdado = pilarHerdadoNaCadeia(serieId, lookups.series);
+      if (pilarHerdado) {
+        pilarId = pilarHerdado;
+        pilarOrigem = "herdada";
+      }
+    }
+    if (input.pilar_origem !== void 0) {
+      pilarOrigem = input.pilar_origem === "nenhuma" ? null : input.pilar_origem;
+      if (input.pilar_origem === "nenhuma") pilarId = null;
+    }
     const formato = input.formato?.trim() || primeiroFormato(serie?.formato_visual_padrao);
-    const herdada = funcaoHerdavel2(serie);
+    const herdada = funcaoHerdavelNaCadeia(serieId, lookups.series);
     const escolha = input.funcao ?? (herdada ? "da_serie" : null);
     const funcao = funcaoColumns(escolha);
     const funcaoInicial = escolha === "da_serie" ? herdada : escolha === "nenhuma" ? null : escolha;
@@ -3950,7 +9088,7 @@ function registerConteudos(server) {
       series_id: serieId,
       slot_type: serie?.slot_padrao ?? null,
       pilar_id: pilarId,
-      ...pilarOrigem ? { pilar_origem: pilarOrigem } : {},
+      ...pilarOrigem || input.pilar_origem === "nenhuma" ? { pilar_origem: input.pilar_origem ?? pilarOrigem } : {},
       biblioteca_item_id: livros[0] ?? null,
       livro_ids: livros,
       formato_visual: formato,
@@ -3970,11 +9108,17 @@ function registerConteudos(server) {
       publish_date_enabled: Boolean(input.data_publicacao),
       ...funcao,
       conta_na_grade: input.conta_na_grade ?? contaNaGradePadrao(formato, funcaoInicial),
+      conta_na_grade_origem: input.conta_na_grade !== void 0 ? "manual" : "regra",
       legenda_base: input.legenda_base ?? null,
       ...modeloYoutube.titulo ? { youtube_titulo: modeloYoutube.titulo } : {},
       ...modeloYoutube.descricao ? { youtube_descricao: modeloYoutube.descricao } : {},
       ...temporadaId ? { temporada_id: temporadaId } : {},
       ...input.ordem_episodio != null ? { ordem_episodio: input.ordem_episodio } : {},
+      ...input.origem_conteudo_id !== void 0 ? { origem_conteudo_id: input.origem_conteudo_id || null } : {},
+      ...input.tipo_derivacao !== void 0 ? { tipo_derivacao: input.tipo_derivacao || null } : {},
+      ...input.depende_da_origem !== void 0 ? { depende_da_origem: input.depende_da_origem } : {},
+      ...input.versao_vigente !== void 0 ? { versao_vigente: input.versao_vigente } : {},
+      ...input.edicao_concluida_em !== void 0 ? { edicao_concluida_em: input.edicao_concluida_em || null } : input.pronto_para_publicar !== void 0 ? { edicao_concluida_em: input.pronto_para_publicar ? now : null } : {},
       created_at: now,
       status_entered_at: now,
       updated_at: now
@@ -4005,10 +9149,10 @@ function registerConteudos(server) {
       inputSchema: {
         ...createShape,
         status: statusSchema.default("Roteiro"),
-        roteiro: z5.string().optional(),
-        formato: z5.string().optional().describe(FORMATO_DESCRICAO),
+        roteiro: z6.string().optional(),
+        formato: z6.string().optional().describe(FORMATO_DESCRICAO),
         energia: energiaSchema.optional(),
-        referencias: z5.string().optional()
+        referencias: z6.string().optional()
       }
     },
     tool(async (args, session) => json(await createContent(session, args)))
@@ -4019,39 +9163,49 @@ function registerConteudos(server) {
       title: "Atualizar conte\xFAdo",
       description: 'Altera campos de um conte\xFAdo existente. S\xF3 os campos enviados mudam. Para limpar pilar, s\xE9rie, data, hora, janela ou livros, envie string vazia, lista vazia ou null. Para mudar status use mudar_status. temas (o agrupamento do roteiro) substitui a lista; nome novo cria o tema. tags \xE9 s\xF3 compatibilidade: o que n\xE3o for gravar/editar vira tema. janela define manha (09:00), tarde (14:00) ou noite (20:00), a menos que hora_publicacao venha junto. funcao \xE9 o antigo funil; null volta para "sem defini\xE7\xE3o". Mudar formato ou fun\xE7\xE3o recalcula conta_na_grade, a menos que ele venha junto. temporada (id ou nome) tem de ser da s\xE9rie do conte\xFAdo (num quadro, da s\xE9rie dele); ordem_episodio \xE9 a posi\xE7\xE3o na ordem manual. Para mover v\xE1rios epis\xF3dios entre quadros ou reordenar, use mover_episodios.',
       inputSchema: {
-        id: z5.string().min(1),
-        titulo: z5.string().min(1).optional(),
-        roteiro: z5.string().optional().describe("Texto do roteiro. Roteiro em modo Carrossel n\xE3o aceita: as telas s\xE3o editadas no app. YouTube longo em blocos usa blocos_youtube."),
-        blocos_youtube: z5.array(z5.object({
-          id: z5.string().optional(),
-          nome: z5.string(),
-          roteiro: z5.string(),
-          referencias: z5.string()
+        id: z6.string().min(1),
+        titulo: z6.string().min(1).optional(),
+        roteiro: z6.string().optional().describe("Texto do roteiro. Roteiro em modo Carrossel n\xE3o aceita: as telas s\xE3o editadas no app. YouTube longo em blocos usa blocos_youtube."),
+        blocos_youtube: z6.array(z6.object({
+          id: z6.string().optional(),
+          nome: z6.string(),
+          roteiro: z6.string(),
+          referencias: z6.string()
         })).optional().describe("Blocos do YouTube longo: nome, roteiro em HTML e refer\xEAncias de imagem, som e v\xEDdeo. Substitui os blocos e reescreve o texto corrido."),
-        modo_roteiro: z5.enum(["substituir", "acrescentar"]).default("substituir"),
-        notas: z5.string().optional(),
-        notas_de_escrita: z5.string().optional(),
-        referencias: z5.string().optional(),
-        pilar: z5.string().nullable().optional(),
-        serie: z5.string().nullable().optional(),
-        formato: z5.string().nullable().optional().describe(FORMATO_DESCRICAO),
+        modo_roteiro: z6.enum(["substituir", "acrescentar"]).default("substituir"),
+        notas: z6.string().optional(),
+        notas_de_escrita: z6.string().optional(),
+        referencias: z6.string().optional(),
+        pilar: z6.string().nullable().optional(),
+        serie: z6.string().nullable().optional(),
+        formato: z6.string().nullable().optional().describe(FORMATO_DESCRICAO),
         energia: energiaSchema.nullable().optional(),
         funcao: funcaoSchema.nullable().optional(),
-        conta_na_grade: z5.boolean().optional().describe("Se a pe\xE7a conta na grade de frequ\xEAncia"),
-        tags: z5.array(z5.string()).optional().describe("Compatibilidade: gravar e editar ficam como marca de produ\xE7\xE3o; o resto vira tema. Os temas vindos daqui somam aos atuais. Prefira temas."),
-        temas: z5.array(z5.string().min(1)).max(20).optional().describe("Substitui os temas. Lista vazia tira todos. Nome novo cria o tema"),
-        link: z5.string().nullable().optional(),
-        data_publicacao: dateSchema4.nullable().optional(),
+        conta_na_grade: z6.boolean().optional().describe("Se a pe\xE7a conta na grade de frequ\xEAncia"),
+        tags: z6.array(z6.string()).optional().describe("Compatibilidade: gravar e editar ficam como marca de produ\xE7\xE3o; o resto vira tema. Os temas vindos daqui somam aos atuais. Prefira temas."),
+        temas: z6.array(z6.string().min(1)).max(20).optional().describe("Substitui os temas. Lista vazia tira todos. Nome novo cria o tema"),
+        link: z6.string().nullable().optional(),
+        data_publicacao: dateSchema5.nullable().optional(),
         hora_publicacao: timeSchema3.nullable().optional(),
         janela: janelaSchema2.nullable().optional().describe("manha, tarde ou noite. null limpa a hora se hora_publicacao n\xE3o vier"),
-        data_gravacao: dateSchema4.nullable().optional(),
+        data_gravacao: dateSchema5.nullable().optional(),
         hora_gravacao: timeSchema3.nullable().optional(),
-        gravado: z5.boolean().optional().describe("true marca como gravado agora; false desfaz"),
-        biblioteca_item_id: z5.string().nullable().optional(),
+        gravado: z6.boolean().optional().describe("true marca como gravado agora; false desfaz"),
+        biblioteca_item_id: z6.string().nullable().optional(),
         livro_ids: livrosSchema.optional().describe("Substitui a lista de livros. O primeiro vira a origem antiga, se ela n\xE3o for enviada junto"),
-        legenda_base: z5.string().nullable().optional(),
+        legenda_base: z6.string().nullable().optional(),
         temporada: temporadaSchema,
-        ordem_episodio: ordemEpisodioSchema
+        ordem_episodio: ordemEpisodioSchema,
+        pilar_origem: pilarOrigemSchema.optional().describe("Origem do pilar: herdada | escolhida | nenhuma"),
+        origem_conteudo_id: z6.string().nullable().optional().describe("Id do conte\xFAdo original (null limpa)"),
+        tipo_derivacao: tipoDerivacaoSchema.nullable().optional().describe("derivado | recorte | adaptacao | continuacao | nova-versao (null limpa)"),
+        depende_da_origem: z6.boolean().optional().describe("true = depende da publica\xE7\xE3o do conte\xFAdo de origem"),
+        versao_vigente: z6.boolean().optional().describe("false marca vers\xE3o substitu\xEDda"),
+        edicao_concluida_em: z6.string().nullable().optional().describe("Data/ISO em que a edi\xE7\xE3o foi conclu\xEDda (null limpa)"),
+        pronto_para_publicar: z6.boolean().optional().describe("true marca edicao_concluida_em agora (se vazio); false limpa"),
+        restaurar_padrao_serie: z6.union([z6.boolean(), z6.array(z6.enum(["pilar", "funcao"]))]).optional().describe(
+          'true (ou ["pilar","funcao"]) volta pilar e/ou fun\xE7\xE3o para heran\xE7a da s\xE9rie ("herdada"), se a classifica\xE7\xE3o n\xE3o estiver congelada.'
+        )
       }
     },
     tool(async (args, session) => {
@@ -4073,15 +9227,52 @@ function registerConteudos(server) {
       if (args.notas !== void 0) patch.notes = args.notas.trim() || null;
       if (args.notas_de_escrita !== void 0) patch.writing_notes = args.notas_de_escrita.trim() || null;
       if (args.referencias !== void 0) patch.referencias = args.referencias || null;
-      if (args.pilar !== void 0) patch.pilar_id = resolvePilar(lookups, args.pilar ?? "");
+      if (args.pilar !== void 0) {
+        patch.pilar_id = resolvePilar(lookups, args.pilar ?? "");
+        patch.pilar_origem = args.pilar_origem ?? (patch.pilar_id ? "escolhida" : "nenhuma");
+      } else if (args.pilar_origem !== void 0) {
+        patch.pilar_origem = args.pilar_origem;
+        if (args.pilar_origem === "nenhuma") patch.pilar_id = null;
+        else if (args.pilar_origem === "herdada") {
+          const serieAlvo = args.serie !== void 0 ? resolveSerie(lookups, args.serie ?? "") ?? null : typeof current.series_id === "string" ? current.series_id : null;
+          patch.pilar_id = pilarHerdadoNaCadeia(serieAlvo, lookups.series);
+        }
+      }
       if (args.serie !== void 0) patch.series_id = resolveSerie(lookups, args.serie ?? "");
+      if (args.restaurar_padrao_serie) {
+        if (current.classificacao_congelada_em) {
+          avisosEpisodio.push("Classifica\xE7\xE3o j\xE1 est\xE1 congelada ap\xF3s publica\xE7\xE3o; restaurar_padrao_serie foi ignorado.");
+        } else {
+          const campos = args.restaurar_padrao_serie === true ? ["pilar", "funcao"] : args.restaurar_padrao_serie;
+          const serieAlvo = (patch.series_id !== void 0 ? patch.series_id : current.series_id) ?? null;
+          if (campos.includes("pilar")) {
+            patch.pilar_origem = "herdada";
+            patch.pilar_id = pilarHerdadoNaCadeia(serieAlvo, lookups.series);
+          }
+          if (campos.includes("funcao")) {
+            patch.funcao_origem = "herdada";
+            patch.funcao = null;
+          }
+        }
+      }
+      if (args.origem_conteudo_id !== void 0) patch.origem_conteudo_id = args.origem_conteudo_id || null;
+      if (args.tipo_derivacao !== void 0) patch.tipo_derivacao = args.tipo_derivacao || null;
+      if (args.depende_da_origem !== void 0) patch.depende_da_origem = args.depende_da_origem;
+      if (args.versao_vigente !== void 0) patch.versao_vigente = args.versao_vigente;
+      if (args.edicao_concluida_em !== void 0) {
+        patch.edicao_concluida_em = args.edicao_concluida_em || null;
+      } else if (args.pronto_para_publicar !== void 0) {
+        patch.edicao_concluida_em = args.pronto_para_publicar ? current.edicao_concluida_em ?? nowIso() : null;
+      }
       if (args.formato !== void 0) patch.formato_visual = args.formato || null;
       if (args.funcao !== void 0) Object.assign(patch, funcaoColumns(args.funcao));
       if (args.conta_na_grade !== void 0) {
         patch.conta_na_grade = args.conta_na_grade;
-      } else if (args.formato !== void 0 || args.funcao !== void 0) {
+        patch.conta_na_grade_origem = "manual";
+      } else if ((args.formato !== void 0 || args.funcao !== void 0) && current.conta_na_grade_origem !== "manual") {
         const next = { ...current, ...patch };
         patch.conta_na_grade = contaNaGradePadrao(next.formato_visual, funcaoEfetiva(next, lookups).funcao);
+        patch.conta_na_grade_origem = "regra";
       }
       if (args.energia !== void 0) patch.energia_necessaria = args.energia;
       const tagsSeparadas = args.tags !== void 0 ? separarTags(args.tags) : null;
@@ -4189,11 +9380,17 @@ function registerConteudos(server) {
         }
         if (args.status === "Publicado" && !row.posted_at) patch.posted_at = now;
         if (args.status === "Publicado" && !row.classificacao_congelada_em) {
+          const serieId = typeof row.series_id === "string" ? row.series_id : null;
           if (row.funcao_origem === "herdada") {
-            patch.funcao = funcaoHerdavelNaCadeia(
-              typeof row.series_id === "string" ? row.series_id : null,
-              lookups.series
-            );
+            patch.funcao = funcaoHerdavelNaCadeia(serieId, lookups.series);
+          }
+          const pilarHerdado = row.pilar_origem === "herdada" || !row.pilar_id && row.pilar_origem !== "nenhuma";
+          if (pilarHerdado) {
+            const resolvido = pilarHerdadoNaCadeia(serieId, lookups.series);
+            if (resolvido) {
+              patch.pilar_id = resolvido;
+              if (!row.pilar_origem) patch.pilar_origem = "herdada";
+            }
           }
           patch.classificacao_congelada_em = now;
         }
@@ -4202,9 +9399,9 @@ function registerConteudos(server) {
         await updateContent(session, row.id, patch);
         if (statusRank(args.status) < statusRank("Edi\xE7\xE3o")) {
           const desmarcado = await session.client.from("recording_block_contents").update({ gravado: false }).eq("content_id", row.id);
-          const message = desmarcado.error?.message ?? "";
-          if (desmarcado.error && !/recording_block_contents|schema cache|does not exist/i.test(message)) {
-            throw new Error(`desmarcar grava\xE7\xE3o: ${message}`);
+          const message2 = desmarcado.error?.message ?? "";
+          if (desmarcado.error && !/recording_block_contents|schema cache|does not exist/i.test(message2)) {
+            throw new Error(`desmarcar grava\xE7\xE3o: ${message2}`);
           }
         }
         changed.push({ id: row.id, titulo: row.title, de: from, para: args.status });
@@ -4217,7 +9414,7 @@ function registerConteudos(server) {
     {
       title: "Arquivar conte\xFAdos",
       description: "Arquiva conte\xFAdos (somem das listas, mas podem voltar). Use desfazer=true para tirar do arquivo.",
-      inputSchema: { ids: idsSchema2, desfazer: z5.boolean().default(false) }
+      inputSchema: { ids: idsSchema2, desfazer: z6.boolean().default(false) }
     },
     tool(async (args, session) => {
       const rows = await fetchContents(session, args.ids);
@@ -4233,7 +9430,7 @@ function registerConteudos(server) {
     {
       title: "Enviar para a lixeira",
       description: "Move conte\xFAdos para a lixeira do app. Nada \xE9 apagado de vez; restaurar=true traz de volta.",
-      inputSchema: { ids: idsSchema2, restaurar: z5.boolean().default(false) },
+      inputSchema: { ids: idsSchema2, restaurar: z6.boolean().default(false) },
       annotations: { destructiveHint: true }
     },
     tool(async (args, session) => {
@@ -4246,8 +9443,873 @@ function registerConteudos(server) {
   );
 }
 
+// src/tools/diagnostico.ts
+import { z as z7 } from "zod";
+
+// ../src/features/planejamento/lib/capacidadeProducao.ts
+var FATOR_DISPONIBILIDADE = {
+  reduzida: 0.6,
+  normal: 1,
+  ampliada: 1.3,
+  "pausa-gravacao": 0
+};
+function pontosDeEnergia(energia) {
+  if (!energia) return null;
+  const norm = energia.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  if (norm === "baixa") return 1;
+  if (norm === "media") return 2;
+  if (norm === "alta") return 3;
+  return null;
+}
+var PONTOS_MEDIOS_POR_ITEM = 2;
+function diaIso3(value) {
+  if (!value) return null;
+  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match2?.[1] ?? null;
+}
+function diasDoIntervalo(inicio, fim) {
+  const dias = [];
+  let cursor = parseISO(inicio);
+  const termo = parseISO(fim);
+  while (cursor <= termo && dias.length < 31) {
+    dias.push(format(cursor, "yyyy-MM-dd"));
+    cursor = addDays(cursor, 1);
+  }
+  return dias;
+}
+function resolverEnergia2(content, series) {
+  if (content.energiaNecessaria) return content.energiaNecessaria;
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    if (s.energiaPadrao) return s.energiaPadrao;
+  }
+  return null;
+}
+function precisaDeProducao(content) {
+  const status = normalizeContentStatus(content.status);
+  if (status === CONTENT_STATUS.POSTADO || content.postedAt) return false;
+  if (estaProntoParaPublicar(content)) return false;
+  if (!formatoDispensaGravacao(content) && content.recordedAt) return false;
+  return true;
+}
+function dataDoConteudoNaSemana(content, semana) {
+  const candidatas = [
+    diaIso3(content.dataGravacaoPrevista),
+    diaIso3(content.publishDate),
+    ...(content.plataformas ?? []).filter(publicacaoAtiva).map((p) => diaIso3(p.publishDate))
+  ].filter((d) => Boolean(d));
+  return candidatas.find((d) => d >= semana.inicio && d <= semana.fim) ?? null;
+}
+function calcularCapacidadeProducao(input) {
+  const semana = input.semana;
+  const series = input.series ?? [];
+  const settings = input.settings ?? {};
+  const disponibilidade = input.disponibilidade ?? "normal";
+  const fatorDisponibilidade = FATOR_DISPONIBILIDADE[disponibilidade];
+  const pausas = input.pausas ?? settings.pausas ?? [];
+  const compromissosAgenda = input.compromissosAgenda ?? [];
+  const diasGravacaoConfigurados = [
+    ...settings.preferencias?.diasGravacao ?? settings.diasGravacao ?? []
+  ];
+  const limiteGravacoesDia = settings.preferencias?.limiteGravacoesDia ?? settings.limiteGravacoesDia ?? null;
+  const gravacaoMetaSemanal = settings.preferencias?.gravacaoMetaSemanal ?? settings.gravacaoMetaSemanal ?? null;
+  const pausasGravacaoSet = new Set(diasDePausa(pausas, { tipo: "gravacao" }, semana));
+  const semanaTodaPausadaPublicacao = intervaloTodoPausado(pausas, { tipo: "publicacao" }, semana);
+  const permitePublicarEstoquePronto = !semanaTodaPausadaPublicacao;
+  const agendaBloqueioSet = /* @__PURE__ */ new Set();
+  for (const comp of compromissosAgenda) {
+    const d = diaIso3(comp.date);
+    if (!d || d < semana.inicio || d > semana.fim) continue;
+    if (comp.diaInteiro || typeof comp.horasOcupadas === "number" && comp.horasOcupadas >= 6) {
+      agendaBloqueioSet.add(d);
+    }
+  }
+  const todosDiasSemana = diasDoIntervalo(semana.inicio, semana.fim);
+  const diasDeGravacaoDaSemana = diasGravacaoConfigurados.length > 0 ? todosDiasSemana.filter((d) => diasGravacaoConfigurados.includes(getISODay(parseISO(d)))) : todosDiasSemana;
+  const diasBloqueadosPausa = [];
+  const diasBloqueadosAgenda = [];
+  const diasGravacaoDisponiveis = [];
+  for (const d of diasDeGravacaoDaSemana) {
+    if (pausasGravacaoSet.has(d)) {
+      diasBloqueadosPausa.push(d);
+      continue;
+    }
+    if (agendaBloqueioSet.has(d)) {
+      diasBloqueadosAgenda.push(d);
+      continue;
+    }
+    diasGravacaoDisponiveis.push(d);
+  }
+  let capacidadeBaseItens = null;
+  if (diasGravacaoConfigurados.length > 0 && limiteGravacoesDia != null) {
+    const tetoPorDias = diasGravacaoDisponiveis.length * limiteGravacoesDia;
+    capacidadeBaseItens = gravacaoMetaSemanal != null ? Math.min(gravacaoMetaSemanal, tetoPorDias) : tetoPorDias;
+  } else if (gravacaoMetaSemanal != null) {
+    const totalDiasBase = Math.max(1, diasDeGravacaoDaSemana.length);
+    const proporcaoDisponivel = diasGravacaoDisponiveis.length / totalDiasBase;
+    capacidadeBaseItens = Math.floor(gravacaoMetaSemanal * proporcaoDisponivel);
+  } else if (limiteGravacoesDia != null) {
+    capacidadeBaseItens = diasGravacaoDisponiveis.length * limiteGravacoesDia;
+  }
+  const capacidadeAjustadaItens = disponibilidade === "pausa-gravacao" ? 0 : capacidadeBaseItens != null ? Math.max(0, Math.floor(capacidadeBaseItens * fatorDisponibilidade)) : null;
+  const capacidadePontosEnergia = capacidadeAjustadaItens != null ? capacidadeAjustadaItens * PONTOS_MEDIOS_POR_ITEM : null;
+  const itensProducao = [];
+  const itensDistribuicao = [];
+  const semEstimativaIds = [];
+  let esforcoProducaoPontos = 0;
+  let totalPublicacoesDistribuicao = 0;
+  for (const content of input.contents) {
+    if (content.deletedAt || content.archivedAt) continue;
+    if (content.versaoVigente === false) continue;
+    const dataNaSemana = dataDoConteudoNaSemana(content, semana);
+    if (!input.considerarTodosConteudos && !dataNaSemana) continue;
+    const titulo = content.title?.trim() || content.id;
+    if (precisaDeProducao(content)) {
+      const energia = resolverEnergia2(content, series);
+      const pontos = pontosDeEnergia(energia);
+      if (pontos == null) {
+        semEstimativaIds.push(content.id);
+      } else {
+        esforcoProducaoPontos += pontos;
+      }
+      itensProducao.push({
+        contentId: content.id,
+        titulo,
+        energia,
+        pontos,
+        dataReferencia: dataNaSemana
+      });
+    } else {
+      const plats = (content.plataformas ?? []).filter(publicacaoAtiva).length;
+      const contagemPub = Math.max(1, plats);
+      totalPublicacoesDistribuicao += contagemPub;
+      itensDistribuicao.push({
+        contentId: content.id,
+        titulo,
+        plataformasAtivas: contagemPub,
+        esforcoGravacao: 0
+      });
+    }
+  }
+  const motivos = [];
+  let sobrecarga = false;
+  if (disponibilidade === "pausa-gravacao") {
+    motivos.push(
+      permitePublicarEstoquePronto ? "Semana em pausa de grava\xE7\xE3o: capacidade de produ\xE7\xE3o zerada, mas publica\xE7\xF5es do estoque pronto seguem liberadas." : "Semana em pausa de grava\xE7\xE3o e publica\xE7\xE3o."
+    );
+    if (itensProducao.length > 0) {
+      sobrecarga = true;
+      motivos.push(
+        `H\xE1 ${itensProducao.length} ${itensProducao.length === 1 ? "item" : "itens"} exigindo produ\xE7\xE3o em uma semana de pausa de grava\xE7\xE3o.`
+      );
+    }
+  }
+  if (diasBloqueadosPausa.length > 0) {
+    motivos.push(
+      `${diasBloqueadosPausa.length} ${diasBloqueadosPausa.length === 1 ? "dia de grava\xE7\xE3o reduzido" : "dias de grava\xE7\xE3o reduzidos"} por pausa editorial.`
+    );
+  }
+  if (diasBloqueadosAgenda.length > 0) {
+    motivos.push(
+      `${diasBloqueadosAgenda.length} ${diasBloqueadosAgenda.length === 1 ? "dia de grava\xE7\xE3o bloqueado" : "dias de grava\xE7\xE3o bloqueados"} por compromissos de agenda.`
+    );
+  }
+  if (capacidadeAjustadaItens != null && itensProducao.length > capacidadeAjustadaItens) {
+    sobrecarga = true;
+    motivos.push(
+      `Demanda de produ\xE7\xE3o (${itensProducao.length} ${itensProducao.length === 1 ? "item" : "itens"}) excede a capacidade da semana (${capacidadeAjustadaItens}).`
+    );
+  }
+  if (capacidadePontosEnergia != null && esforcoProducaoPontos > capacidadePontosEnergia) {
+    sobrecarga = true;
+    motivos.push(
+      `Esfor\xE7o de energia estimado (${esforcoProducaoPontos} pts) excede o limite sustent\xE1vel da semana (${capacidadePontosEnergia} pts).`
+    );
+  }
+  if (semEstimativaIds.length > 0) {
+    motivos.push(
+      `${semEstimativaIds.length} ${semEstimativaIds.length === 1 ? "item de produ\xE7\xE3o est\xE1" : "itens de produ\xE7\xE3o est\xE3o"} sem estimativa de energia.`
+    );
+  }
+  return {
+    semana,
+    disponibilidade,
+    fatorDisponibilidade,
+    diasGravacaoConfigurados,
+    diasGravacaoDisponiveis,
+    diasBloqueadosPausa,
+    diasBloqueadosAgenda,
+    limiteGravacoesDia,
+    gravacaoMetaSemanal,
+    capacidadeBaseItens,
+    capacidadeAjustadaItens,
+    capacidadePontosEnergia,
+    itensProducao,
+    itensDistribuicao,
+    totalItensProducao: itensProducao.length,
+    totalPublicacoesDistribuicao,
+    esforcoProducaoPontos,
+    esforcoDistribuicaoPontos: 0,
+    semEstimativa: {
+      quantidade: semEstimativaIds.length,
+      contentIds: semEstimativaIds
+    },
+    permitePublicarEstoquePronto,
+    sobrecarga,
+    motivos
+  };
+}
+
+// ../src/features/editorial/lib/gradeCounts.ts
+function dia3(value) {
+  if (!value) return null;
+  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match2?.[1] ?? null;
+}
+function noPeriodo(data, periodo) {
+  return Boolean(data && data >= periodo.inicio && data <= periodo.fim);
+}
+var TOLERANCIA_TENDENCIA_PP = 5;
+function montarMapaDistribuicao(contagens, totalClassificados) {
+  const porFuncao = {};
+  for (const funcao of FUNCOES) {
+    const quantidade = contagens[funcao];
+    const percentual = totalClassificados > 0 ? Math.round(quantidade / totalClassificados * 1e3) / 10 : 0;
+    porFuncao[funcao] = { quantidade, percentual };
+  }
+  return { total: totalClassificados, porFuncao };
+}
+function contagensVaziasPorFuncao() {
+  return {
+    atrair: 0,
+    converter: 0,
+    aprofundar: 0,
+    comunidade: 0,
+    acao: 0,
+    reter: 0
+  };
+}
+function distribuicaoJanelaMovel(input) {
+  const dias = typeof input.dias === "number" && Number.isFinite(input.dias) && input.dias >= 1 ? Math.floor(input.dias) : 28;
+  const fim = dia3(input.hoje) ?? format(/* @__PURE__ */ new Date(), "yyyy-MM-dd");
+  const inicio = format(subDays(parseISO(fim), dias - 1), "yyyy-MM-dd");
+  const periodo = { inicio, fim };
+  const series = input.series ?? [];
+  const settings = input.settings ?? {};
+  const redeReferenciaId = settings.preferencias?.redeReferenciaId ?? settings.redeReferenciaId ?? null;
+  const proporcao = settings.proporcaoFuncoes ?? null;
+  const contPlanejado = contagensVaziasPorFuncao();
+  const contRealizado = contagensVaziasPorFuncao();
+  let totalPlanejado = 0;
+  let totalRealizado = 0;
+  let semClassPlanejado = 0;
+  let semClassRealizado = 0;
+  for (const content of input.contents) {
+    if (content.deletedAt || content.archivedAt) continue;
+    if (content.versaoVigente === false) continue;
+    if (content.contaNaGrade === false) continue;
+    const funcao = objetivoDoConteudo(content, series);
+    if (!contaNaGradePadrao(content.formatoVisual, funcao)) continue;
+    const ref = referenciaPublicacao(content, { redeReferenciaId });
+    if (ref.soEmOutrasRedes) continue;
+    const publicado = ref.publicada || normalizeContentStatus(content.status) === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
+    const dataItem = publicado ? dia3(ref.publicacao?.realizadaManualEm) ?? dia3(ref.publicacao?.realizadaApiEm) ?? dia3(content.postedAt) ?? ref.data ?? dia3(content.publishDate) : ref.data ?? dia3(content.publishDate);
+    if (!noPeriodo(dataItem, periodo)) continue;
+    if (funcao) {
+      contPlanejado[funcao] += 1;
+      totalPlanejado += 1;
+      if (publicado) {
+        contRealizado[funcao] += 1;
+        totalRealizado += 1;
+      }
+    } else {
+      semClassPlanejado += 1;
+      if (publicado) semClassRealizado += 1;
+    }
+  }
+  const planejado = montarMapaDistribuicao(contPlanejado, totalPlanejado);
+  const realizado = montarMapaDistribuicao(contRealizado, totalRealizado);
+  const tendencia28d = FUNCOES.map((funcao) => {
+    const metaRaw = proporcao?.[funcao];
+    const metaPercentual = typeof metaRaw === "number" && Number.isFinite(metaRaw) ? metaRaw : null;
+    const real = realizado.porFuncao[funcao];
+    const plan = planejado.porFuncao[funcao];
+    const desvioPercentual = metaPercentual != null ? Math.round((real.percentual - metaPercentual) * 10) / 10 : null;
+    let status = "sem-meta";
+    if (desvioPercentual != null) {
+      if (desvioPercentual < -TOLERANCIA_TENDENCIA_PP) status = "abaixo";
+      else if (desvioPercentual > TOLERANCIA_TENDENCIA_PP) status = "acima";
+      else status = "equilibrado";
+    }
+    return {
+      funcao,
+      rotulo: FUNCAO_LABELS[funcao],
+      metaPercentual,
+      realizadoQuantidade: real.quantidade,
+      realizadoPercentual: real.percentual,
+      planejadoQuantidade: plan.quantidade,
+      planejadoPercentual: plan.percentual,
+      desvioPercentual,
+      status
+    };
+  });
+  return {
+    periodo: { inicio, fim, dias },
+    planejado,
+    realizado,
+    tendencia28d,
+    semClassificacao: {
+      planejado: semClassPlanejado,
+      realizado: semClassRealizado
+    }
+  };
+}
+
+// ../src/features/editorial/lib/apuracaoSerie.ts
+function dentro(data, intervalo) {
+  return data >= intervalo.inicio && data <= intervalo.fim;
+}
+var STATUS_DESCONSIDERADO = /* @__PURE__ */ new Set(["cancelado", "descartado"]);
+var STATUS_PUBLICADO = /* @__PURE__ */ new Set(["publicado", "published", "postado", "realizado"]);
+function dataDoConteudoNoIntervalo(content, intervalo) {
+  let melhorData = null;
+  let publicado = Boolean(content.realizada) || Boolean(content.status && STATUS_PUBLICADO.has(content.status.toLowerCase()));
+  const testar = (raw, ehPub) => {
+    if (!raw) return;
+    const dia4 = raw.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia4)) return;
+    if (!dentro(dia4, intervalo)) return;
+    if (!melhorData || dia4 < melhorData) melhorData = dia4;
+    if (ehPub) publicado = true;
+  };
+  if (Array.isArray(content.publications) && content.publications.length > 0) {
+    for (const pub of content.publications) {
+      if (pub.status && STATUS_DESCONSIDERADO.has(pub.status.toLowerCase())) continue;
+      const pubRealizada = Boolean(pub.publishedAt) || Boolean(pub.status && STATUS_PUBLICADO.has(pub.status.toLowerCase()));
+      testar(pub.publishedAt ?? pub.scheduledDate, pubRealizada);
+    }
+  }
+  if (!melhorData) {
+    testar(content.publishedAt ?? content.data ?? content.scheduledDate, publicado || Boolean(content.publishedAt));
+  }
+  return { data: melhorData, publicado };
+}
+function escalarNumeroNoIntervalo(valor, unidade, aPartirDe, ancora, intervalo) {
+  if (typeof valor !== "number" || !Number.isFinite(valor)) return null;
+  return expectativaNoIntervalo(
+    { vezes: valor, unidade, aPartirDe, ...ancora ? { ancora } : {} },
+    intervalo.inicio,
+    intervalo.fim
+  );
+}
+function apurarFamiliaColetiva(familia, series, contents, postIts, intervalo, pausas = []) {
+  const arvore2 = series.some((s) => s.id === familia.id) ? series : [...series, familia];
+  const idsSubarvore = idsDaSubarvore(familia.id, arvore2);
+  idsSubarvore.add(familia.id);
+  const filhosDiretos = filhosDaSerie(familia.id, arvore2).map((no) => arvore2.find((s) => s.id === no.id)).filter((s) => Boolean(s));
+  const donoDiretoPorId = /* @__PURE__ */ new Map();
+  donoDiretoPorId.set(familia.id, familia.id);
+  for (const filho of filhosDiretos) {
+    donoDiretoPorId.set(filho.id, filho.id);
+    for (const descId of idsDaSubarvore(filho.id, arvore2)) {
+      donoDiretoPorId.set(descId, filho.id);
+    }
+  }
+  const contribMapa = /* @__PURE__ */ new Map();
+  for (const filho of filhosDiretos) {
+    contribMapa.set(filho.id, {
+      serieId: filho.id,
+      nome: filho.name?.trim() || "S\xE9rie",
+      modo: modoDaSerie(filho),
+      situacao: situacaoDaSerie(filho),
+      planejados: 0,
+      confirmados: 0,
+      publicados: 0,
+      total: 0
+    });
+  }
+  const ensureContrib = (serieId) => {
+    const existente = contribMapa.get(serieId);
+    if (existente) return existente;
+    const encontrada = arvore2.find((s) => s.id === serieId);
+    const nova = {
+      serieId,
+      nome: encontrada?.name?.trim() || "Fam\xEDlia",
+      modo: modoDaSerie(encontrada),
+      situacao: situacaoDaSerie(encontrada),
+      planejados: 0,
+      confirmados: 0,
+      publicados: 0,
+      total: 0
+    };
+    contribMapa.set(serieId, nova);
+    return nova;
+  };
+  let planejados = 0;
+  let confirmados = 0;
+  let publicados = 0;
+  const conteudosVistos = /* @__PURE__ */ new Set();
+  const contentIdsContados = /* @__PURE__ */ new Set();
+  for (const content of contents) {
+    if (content.tipo === "repost") continue;
+    if (content.status && STATUS_DESCONSIDERADO.has(content.status.toLowerCase())) continue;
+    const serieId = content.serieId ?? content.seriesId ?? null;
+    if (!serieId || !idsSubarvore.has(serieId)) continue;
+    const { data, publicado } = dataDoConteudoNoIntervalo(content, intervalo);
+    if (!data) continue;
+    const ehReservaPostIt = Boolean(content.postItId) && content.etapa === "planejamento";
+    const chaveUnica = ehReservaPostIt ? `reserva:${content.postItId ?? content.id}` : `conteudo:${content.espacoId ?? content.contentId ?? content.id}`;
+    if (conteudosVistos.has(chaveUnica)) continue;
+    conteudosVistos.add(chaveUnica);
+    if (!ehReservaPostIt) {
+      contentIdsContados.add(content.contentId ?? content.id);
+    }
+    const donoId = donoDiretoPorId.get(serieId) ?? familia.id;
+    const contrib = ensureContrib(donoId);
+    if (ehReservaPostIt) {
+      planejados += 1;
+      contrib.planejados += 1;
+    } else if (publicado) {
+      publicados += 1;
+      contrib.publicados += 1;
+      contrib.total += 1;
+    } else {
+      confirmados += 1;
+      contrib.confirmados += 1;
+      contrib.total += 1;
+    }
+  }
+  const postItsVistos = /* @__PURE__ */ new Set();
+  for (const postIt of postIts) {
+    if (postIt.status && STATUS_DESCONSIDERADO.has(postIt.status.toLowerCase())) continue;
+    if (postIt.contentId && contentIdsContados.has(postIt.contentId)) continue;
+    if (postItsVistos.has(postIt.id)) continue;
+    const serieId = postIt.serieId ?? postIt.seriesId ?? null;
+    if (!serieId || !idsSubarvore.has(serieId)) continue;
+    const rawData = postIt.data ?? postIt.date ?? postIt.scheduledDate ?? null;
+    if (!rawData) continue;
+    const dia4 = rawData.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia4) || !dentro(dia4, intervalo)) continue;
+    postItsVistos.add(postIt.id);
+    const donoId = donoDiretoPorId.get(serieId) ?? familia.id;
+    const contrib = ensureContrib(donoId);
+    planejados += 1;
+    contrib.planejados += 1;
+  }
+  const faixaRaw = faixaColetivaDaFamilia(familia);
+  const faixa = faixaRaw ? {
+    minimo: escalarNumeroNoIntervalo(faixaRaw.minimo, faixaRaw.unidade, faixaRaw.aPartirDe, faixaRaw.ancora, intervalo),
+    meta: escalarNumeroNoIntervalo(faixaRaw.meta, faixaRaw.unidade, faixaRaw.aPartirDe, faixaRaw.ancora, intervalo),
+    maximo: escalarNumeroNoIntervalo(faixaRaw.maximo, faixaRaw.unidade, faixaRaw.aPartirDe, faixaRaw.ancora, intervalo)
+  } : null;
+  const totalConfirmadosEPublicados = confirmados + publicados;
+  const statusFaixa = avaliarFaixaFrequencia(totalConfirmadosEPublicados, faixa);
+  const referenciaMeta = faixa?.meta ?? faixa?.minimo ?? null;
+  const restantesParaMeta = referenciaMeta != null ? Math.max(0, referenciaMeta - totalConfirmadosEPublicados) : 0;
+  const pendenciasIndividuais = [];
+  for (const filho of filhosDiretos) {
+    if (ehQuadroNaArvore(filho.id, arvore2)) continue;
+    if (!entraNaCobranca(filho, intervalo, intervalo.fim)) continue;
+    const freqFilho = lerFrequencia({
+      frequenciaRecomendada: filho.frequenciaRecomendada,
+      minimo: filho.frequenciaMinimo,
+      vezes: filho.frequenciaVezes,
+      maximo: filho.frequenciaMaximo,
+      unidade: filho.frequenciaUnidade,
+      aPartirDe: filho.frequenciaAPartirDe,
+      ancora: filho.frequenciaAncora
+    });
+    if (freqFilho.unidade === "sob-demanda") continue;
+    const minFilho = escalarNumeroNoIntervalo(freqFilho.minimo, freqFilho.unidade, freqFilho.aPartirDe, freqFilho.ancora, intervalo);
+    const metaFilho = escalarNumeroNoIntervalo(freqFilho.vezes, freqFilho.unidade, freqFilho.aPartirDe, freqFilho.ancora, intervalo);
+    const maxFilho = escalarNumeroNoIntervalo(freqFilho.maximo, freqFilho.unidade, freqFilho.aPartirDe, freqFilho.ancora, intervalo);
+    if (minFilho == null && metaFilho == null && maxFilho == null) continue;
+    const realizadoFilho = contribMapa.get(filho.id)?.total ?? 0;
+    const statusFilho = avaliarFaixaFrequencia(realizadoFilho, { minimo: minFilho, meta: metaFilho, maximo: maxFilho });
+    const faltamParaMinimo = minFilho != null ? Math.max(0, minFilho - realizadoFilho) : 0;
+    const faltamParaMeta = metaFilho != null ? Math.max(0, metaFilho - realizadoFilho) : 0;
+    if (statusFilho === "abaixo-minimo" || minFilho == null && metaFilho != null && realizadoFilho < metaFilho) {
+      pendenciasIndividuais.push({
+        serieId: filho.id,
+        nome: filho.name?.trim() || "S\xE9rie",
+        realizado: realizadoFilho,
+        minimo: minFilho,
+        meta: metaFilho,
+        maximo: maxFilho,
+        statusFaixa: statusFilho,
+        faltamParaMinimo,
+        faltamParaMeta
+      });
+    }
+  }
+  const pausadaNoIntervalo = pausas.length > 0 && (intervaloTodoPausado(pausas, { tipo: "publicacao" }, intervalo) || filhosDiretos.length > 0 && filhosDiretos.every((f) => intervaloTodoPausado(pausas, { tipo: "serie", serieIds: /* @__PURE__ */ new Set([f.id]) }, intervalo)));
+  return {
+    familiaId: familia.id,
+    nome: familia.name?.trim() || "Fam\xEDlia",
+    coletivaAtiva: faixa !== null,
+    faixa,
+    statusFaixa,
+    planejados,
+    confirmados,
+    publicados,
+    totalConfirmadosEPublicados,
+    totalComPlanejados: planejados + totalConfirmadosEPublicados,
+    restantesParaMeta,
+    contribuicoesPorSerie: [...contribMapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    pendenciasIndividuais: pendenciasIndividuais.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    pausadaNoIntervalo
+  };
+}
+
+// src/tools/diagnostico.ts
+var dateSchema6 = z7.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+var BLOCOS = [
+  "saude",
+  "estoque",
+  "pendencias",
+  "duplicidades",
+  "conflitos",
+  "capacidade",
+  "distribuicao",
+  "frequencias_compartilhadas",
+  "continuidade",
+  "incompletas"
+];
+var DISPONIBILIDADES = ["normal", "reduzida", "ampliada", "pausa-gravacao"];
+function addDaysIso(date, days) {
+  const value = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+function segundaDaSemana(date) {
+  const value = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
+  const day = value.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  value.setUTCDate(value.getUTCDate() + diff);
+  return value.toISOString().slice(0, 10);
+}
+async function lerOpcional(label, columns, run) {
+  try {
+    const res = await readCompat(label, columns, run);
+    return res.data ?? [];
+  } catch {
+    return [];
+  }
+}
+async function carregarContextoEditorial(session) {
+  const { client, userId } = session;
+  const [lookups, temporadasRes, contentsRes, contaRes, pausas, postits, agenda] = await Promise.all([
+    loadLookups(session),
+    carregarTemporadas(session),
+    readCompat(
+      "conte\xFAdos diagn\xF3stico",
+      `writing_mode, temporada_id, ${CONTENT_LIST_COLUMNS}`,
+      (cols) => client.from("contents").select(cols).eq("user_id", userId).is("deleted_at", null).is("archived_at", null).limit(3e3)
+    ),
+    readCompat(
+      "editorial_conta diagn\xF3stico",
+      "rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias",
+      (cols) => client.from("editorial_conta").select(cols).eq("user_id", userId).maybeSingle()
+    ),
+    lerOpcional(
+      "pausas",
+      "id, inicio, fim, escopo, platform_id, serie_id, nota",
+      (cols) => client.from("editorial_pausa").select(cols).eq("user_id", userId)
+    ),
+    lerOpcional(
+      "postits",
+      "id, date, texto, content_id, serie_id, pilar_id, objetivo, fixado",
+      (cols) => client.from("planejamento_postits").select(cols).eq("user_id", userId)
+    ),
+    lerOpcional(
+      "agenda",
+      "id, date, title, tipo, completed_at",
+      (cols) => client.from("agenda_items").select(cols).eq("user_id", userId).is("deleted_at", null)
+    )
+  ]);
+  const contentsRaw = contentsRes.data ?? [];
+  const conta = contaRes.data ?? null;
+  const pausasMapeadas = pausas.map((p) => ({
+    id: String(p.id),
+    inicio: String(p.inicio).slice(0, 10),
+    fim: String(p.fim).slice(0, 10),
+    escopo: p.escopo ?? "publicacao",
+    platformId: typeof p.platform_id === "string" ? p.platform_id : null,
+    serieId: typeof p.serie_id === "string" ? p.serie_id : null,
+    nota: typeof p.nota === "string" ? p.nota : ""
+  }));
+  const seriesMapeadas = lookups.series.map((s) => ({
+    id: String(s.id),
+    name: typeof s.name === "string" ? s.name : "",
+    parentId: typeof s.parent_id === "string" ? s.parent_id : null,
+    ativa: s.ativa !== false,
+    status: typeof s.status === "string" ? s.status : null,
+    estadoEditorial: typeof s.estado_editorial === "string" ? s.estado_editorial : null,
+    retomarEm: typeof s.retomar_em === "string" && s.retomar_em ? s.retomar_em.slice(0, 10) : null,
+    tipoAgrupamento: typeof s.tipo_agrupamento === "string" ? s.tipo_agrupamento : null,
+    usaTemporadas: s.usa_temporadas === true,
+    semPilar: s.sem_pilar === true,
+    pilarPrincipalId: typeof s.pilar_principal_id === "string" ? s.pilar_principal_id : null,
+    pilarIds: Array.isArray(s.serie_pilares) ? s.serie_pilares.map((sp) => String(sp.pilar_id)) : [],
+    funcaoPadrao: typeof s.funcao_padrao === "string" ? s.funcao_padrao : null,
+    frequenciaRecomendada: typeof s.frequencia_recomendada === "string" ? s.frequencia_recomendada : null,
+    frequenciaMinimo: typeof s.frequencia_minimo === "number" ? s.frequencia_minimo : null,
+    frequenciaVezes: typeof s.frequencia_vezes === "number" ? s.frequencia_vezes : null,
+    frequenciaMaximo: typeof s.frequencia_maximo === "number" ? s.frequencia_maximo : null,
+    frequenciaUnidade: typeof s.frequencia_unidade === "string" ? s.frequencia_unidade : null,
+    frequenciaAPartirDe: typeof s.frequencia_a_partir_de === "string" ? s.frequencia_a_partir_de.slice(0, 10) : null,
+    formatoVisualPadrao: Array.isArray(s.formato_visual_padrao) ? s.formato_visual_padrao : [],
+    energiaPadrao: typeof s.energia_padrao === "string" ? s.energia_padrao : null,
+    legendaBase: typeof s.legenda_base === "string" ? s.legenda_base : null
+  }));
+  const contentsMapeados = contentsRaw.map((row) => ({
+    id: String(row.id),
+    title: typeof row.title === "string" ? row.title : "",
+    status: normalizeStatus(row.status),
+    deletedAt: typeof row.deleted_at === "string" ? row.deleted_at : null,
+    archivedAt: typeof row.archived_at === "string" ? row.archived_at : null,
+    versaoVigente: row.versao_vigente !== false,
+    contaNaGrade: row.conta_na_grade !== false,
+    pilarId: typeof row.pilar_id === "string" ? row.pilar_id : null,
+    pilarOrigem: typeof row.pilar_origem === "string" ? row.pilar_origem : null,
+    seriesId: typeof row.series_id === "string" ? row.series_id : null,
+    funcao: typeof row.funcao === "string" ? row.funcao : null,
+    funcaoOrigem: typeof row.funcao_origem === "string" ? row.funcao_origem : null,
+    classificacaoCongeladaEm: typeof row.classificacao_congelada_em === "string" ? row.classificacao_congelada_em : null,
+    formatoVisual: typeof row.formato_visual === "string" ? row.formato_visual : null,
+    writingMode: typeof row.writing_mode === "string" ? row.writing_mode : null,
+    energiaNecessaria: typeof row.energia_necessaria === "string" ? row.energia_necessaria : null,
+    recordedAt: typeof row.recorded_at === "string" ? row.recorded_at : null,
+    postedAt: typeof row.posted_at === "string" ? row.posted_at : null,
+    edicaoConcluidaEm: typeof row.edicao_concluida_em === "string" ? row.edicao_concluida_em : null,
+    edicaoDispensada: row.edicao_dispensada === true,
+    legendaBase: typeof row.legenda_base === "string" ? row.legenda_base : null,
+    publishDate: typeof row.publish_date === "string" ? row.publish_date : null,
+    dataGravacaoPrevista: typeof row.recording_date === "string" ? row.recording_date : null,
+    origemConteudoId: typeof row.origem_conteudo_id === "string" ? row.origem_conteudo_id : null,
+    dependeDaOrigem: row.depende_da_origem === true,
+    statusEnteredAt: typeof row.status_entered_at === "string" ? row.status_entered_at : null,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
+    plataformas: Array.isArray(row.content_plataformas) ? row.content_plataformas.map((p) => ({
+      id: String(p.id ?? ""),
+      contentId: String(row.id),
+      platformId: String(p.platform_id ?? ""),
+      publishDate: typeof p.publish_date === "string" ? p.publish_date : null,
+      publishTime: typeof p.publish_time === "string" ? p.publish_time : null,
+      status: typeof p.status === "string" ? p.status : void 0,
+      legenda: typeof p.legenda === "string" ? p.legenda : "",
+      hashtags: typeof p.hashtags === "string" ? p.hashtags : "",
+      contaNaGrade: p.conta_na_grade !== false
+    })) : []
+  }));
+  const pilaresMapeados = lookups.pilares.map((p) => ({
+    id: String(p.id),
+    nome: typeof p.nome === "string" ? p.nome : "",
+    ativo: p.ativo !== false
+  }));
+  const postItsMapeados = postits.map((p) => ({
+    id: String(p.id),
+    date: typeof p.date === "string" ? p.date.slice(0, 10) : null,
+    texto: typeof p.texto === "string" ? p.texto : null,
+    contentId: typeof p.content_id === "string" ? p.content_id : null,
+    serieId: typeof p.serie_id === "string" ? p.serie_id : null,
+    pilarId: typeof p.pilar_id === "string" ? p.pilar_id : null,
+    objetivo: typeof p.objetivo === "string" ? p.objetivo : null,
+    fixado: p.fixado === true
+  }));
+  const settingsMapeadas = {
+    redeReferenciaId: typeof conta?.rede_referencia_id === "string" ? conta.rede_referencia_id : null,
+    limiteSemanal: typeof conta?.limite_semanal === "number" ? conta.limite_semanal : null,
+    reservaForaSeriesSemanal: typeof conta?.reserva_fora_series_semanal === "number" ? conta.reserva_fora_series_semanal : null,
+    proporcaoFuncoes: conta?.proporcao_funcoes && typeof conta.proporcao_funcoes === "object" ? conta.proporcao_funcoes : null,
+    diasGravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
+    limiteGravacoesDia: typeof conta?.limite_gravacoes_dia === "number" ? conta.limite_gravacoes_dia : null,
+    gravacaoMetaSemanal: typeof conta?.gravacao_meta_semanal === "number" ? conta.gravacao_meta_semanal : null,
+    gravacaoMaximoSemanal: typeof conta?.gravacao_maximo_semanal === "number" ? conta.gravacao_maximo_semanal : null,
+    pausas: pausasMapeadas
+  };
+  const temporadasParaCapacidade = temporadasRes.itens.map((t) => ({
+    id: t.id,
+    serieId: t.serieId,
+    ritmoProprio: t.ritmoProprio,
+    frequenciaMinimo: t.frequenciaMinimo ?? null,
+    frequenciaVezes: t.frequenciaVezes ?? null,
+    frequenciaMaximo: t.frequenciaMaximo ?? null,
+    frequenciaUnidade: t.frequenciaUnidade ?? null
+  }));
+  return {
+    lookups,
+    contents: contentsMapeados,
+    series: seriesMapeadas,
+    pilares: pilaresMapeados,
+    temporadas: temporadasParaCapacidade,
+    postIts: postItsMapeados,
+    pausas: pausasMapeadas,
+    agenda,
+    settings: settingsMapeadas
+  };
+}
+function registerDiagnostico(server) {
+  server.registerTool(
+    "diagnostico_editorial",
+    {
+      title: "Diagn\xF3stico editorial",
+      description: "Executa o diagn\xF3stico editorial completo (somente leitura) com os mesmos motores puros do app: sa\xFAde, estoque, pend\xEAncias, duplicidades, conflitos de frequ\xEAncia, capacidade semanal de produ\xE7\xE3o, distribui\xE7\xE3o na janela m\xF3vel de 28 dias, frequ\xEAncias compartilhadas (fam\xEDlias), continuidade e s\xE9ries incompletas.",
+      inputSchema: {
+        blocos: z7.array(z7.enum(BLOCOS)).optional().describe("Blocos desejados. Vazio = todos"),
+        de: dateSchema6.optional().describe("In\xEDcio do intervalo (padr\xE3o: segunda-feira da semana atual)"),
+        ate: dateSchema6.optional().describe("Fim do intervalo (padr\xE3o: de + 6 dias)"),
+        disponibilidade_semana: z7.enum(DISPONIBILIDADES).default("normal").describe("Modificador de capacidade da semana")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    tool(async (args, session) => {
+      const want = new Set(args.blocos?.length ? args.blocos : BLOCOS);
+      const hoje = todaySaoPaulo();
+      const inicio = args.de ?? segundaDaSemana(hoje);
+      const fim = args.ate ?? addDaysIso(inicio, 6);
+      const intervalo = { inicio, fim };
+      const ctx = await carregarContextoEditorial(session);
+      const result = { hoje, intervalo };
+      const precisaAcervo = want.has("saude") || want.has("pendencias") || want.has("duplicidades") || want.has("incompletas");
+      const acervo = precisaAcervo ? diagnosticarAcervo({
+        contents: ctx.contents,
+        series: ctx.series,
+        pilares: ctx.pilares,
+        settings: ctx.settings,
+        plataformas: ctx.lookups.platforms.map((p) => ({ id: String(p.id), ativo: p.ativo !== false })),
+        hoje
+      }) : null;
+      if (want.has("saude") && acervo) {
+        result.saude = {
+          total_alertas: acervo.total,
+          contadores_por_severidade: acervo.contadoresPorSeveridade,
+          config: acervo.itens.filter((i) => i.entidade === "config")
+        };
+      }
+      if (want.has("pendencias") && acervo) {
+        result.pendencias = acervo.itens.filter((i) => i.entidade === "conteudo" && i.codigo !== "titulo-duplicado");
+      }
+      if (want.has("duplicidades") && acervo) {
+        result.duplicidades = acervo.itens.filter((i) => i.codigo === "titulo-duplicado");
+      }
+      if (want.has("incompletas") && acervo) {
+        result.incompletas = acervo.itens.filter((i) => i.entidade === "serie");
+      }
+      if (want.has("estoque")) {
+        result.estoque = analisarEstoque({
+          contents: ctx.contents,
+          series: ctx.series,
+          pilares: ctx.pilares,
+          postIts: ctx.postIts,
+          settings: ctx.settings
+        });
+      }
+      if (want.has("capacidade")) {
+        const capacidadeSemana = calcularCapacidadeProducao({
+          semana: intervalo,
+          contents: ctx.contents,
+          series: ctx.series,
+          settings: ctx.settings,
+          disponibilidade: args.disponibilidade_semana,
+          compromissosAgenda: ctx.agenda.map((a) => ({
+            id: String(a.id),
+            date: String(a.date).slice(0, 10),
+            titulo: typeof a.title === "string" ? a.title : null
+          })),
+          pausas: ctx.pausas
+        });
+        const minimaComprometida = capacidadeMinimaComprometida(
+          ctx.series,
+          void 0,
+          ctx.temporadas,
+          hoje
+        );
+        result.capacidade = {
+          producao_semana: capacidadeSemana,
+          minima_comprometida_semanal: minimaComprometida
+        };
+      }
+      if (want.has("distribuicao")) {
+        result.distribuicao = distribuicaoJanelaMovel({
+          contents: ctx.contents,
+          series: ctx.series,
+          settings: ctx.settings,
+          hoje
+        });
+      }
+      if (want.has("conflitos")) {
+        const capacidadeBase = ctx.settings.limiteSemanal ?? 7;
+        result.conflitos = diagnosticarConflitosFrequencia(
+          ctx.series,
+          capacidadeBase,
+          ctx.temporadas,
+          ctx.pausas,
+          intervalo,
+          hoje
+        );
+      }
+      if (want.has("frequencias_compartilhadas") || want.has("continuidade")) {
+        const seriesApuracao = ctx.series;
+        const arvoreRegra = ctx.series.map((s) => ({
+          id: s.id,
+          parentId: s.parentId,
+          tipoAgrupamento: s.tipoAgrupamento,
+          usaTemporadas: s.usaTemporadas,
+          ativa: s.ativa,
+          status: s.status === "pausada" ? null : s.status
+        }));
+        const familiasColetivas = seriesApuracao.filter(
+          (s) => ehFamiliaNaArvore(s.id, arvoreRegra) && Boolean(faixaColetivaDaFamilia(s))
+        );
+        const conteudosColetivos = ctx.contents.map((c) => ({
+          id: c.id,
+          serieId: c.seriesId,
+          seriesId: c.seriesId,
+          scheduledDate: c.publishDate,
+          publishedAt: c.postedAt,
+          status: c.status,
+          publications: c.plataformas.map((p) => ({
+            scheduledDate: p.publishDate ?? null,
+            status: p.status ?? null
+          }))
+        }));
+        const postItsColetivos = ctx.postIts.map((p) => ({
+          id: p.id,
+          date: p.date,
+          contentId: p.contentId,
+          serieId: p.serieId
+        }));
+        const apuracoesFamilias = familiasColetivas.map(
+          (fam) => apurarFamiliaColetiva(fam, seriesApuracao, conteudosColetivos, postItsColetivos, intervalo, ctx.pausas)
+        );
+        if (want.has("frequencias_compartilhadas")) {
+          result.frequencias_compartilhadas = apuracoesFamilias;
+        }
+        if (want.has("continuidade")) {
+          result.continuidade = {
+            familias_coletivas: apuracoesFamilias.map((f) => ({
+              familia_id: f.familiaId,
+              nome: f.nome,
+              status: f.statusFaixa,
+              planejados: f.planejados,
+              confirmados: f.confirmados,
+              publicados: f.publicados,
+              pendencias_individuais: f.pendenciasIndividuais
+            }))
+          };
+        }
+      }
+      return json(result);
+    })
+  );
+}
+
 // src/tools/estrutura.ts
-import { z as z6 } from "zod";
+import { z as z8 } from "zod";
 var DIAS2 = ["dom", "seg", "ter", "qua", "qui", "sex", "s\xE1b"];
 function today2() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(/* @__PURE__ */ new Date());
@@ -4293,11 +10355,20 @@ function descreverFaixas(vigente, metas, lookups, hoje) {
     }))
   };
 }
-function estruturaDaSerieView(row, series, temporadas, lookups) {
+function serieComEstadoDaLinha(row) {
+  return {
+    estadoEditorial: typeof row.estado_editorial === "string" ? row.estado_editorial : null,
+    status: typeof row.status === "string" ? row.status : null,
+    ativa: row.ativa !== false,
+    retomarEm: typeof row.retomar_em === "string" && row.retomar_em ? row.retomar_em.slice(0, 10) : null
+  };
+}
+function estruturaDaSerieView(row, series, temporadas, lookups, hoje) {
   const id = String(row.id);
   const tipo = tipoDaSerie(id, series);
   const freq = frequenciaDaLinha(row);
   const escopo = escopoDe(id, series);
+  const estado = serieComEstadoDaLinha(row);
   const quadros = arvore(id, series, (filhoId, filhos) => ({
     id: filhoId,
     nome: lookups.serieName(filhoId),
@@ -4307,6 +10378,10 @@ function estruturaDaSerieView(row, series, temporadas, lookups) {
   })).quadros ?? [];
   return {
     tipo,
+    modo_participacao: modoDaSerie(estado),
+    situacao: situacaoDaSerie(estado),
+    situacao_efetiva: situacaoEfetiva(estado, hoje),
+    retomar_em: estado.retomarEm ?? null,
     pai: row.parent_id ? { id: row.parent_id, nome: lookups.serieName(row.parent_id) } : null,
     quadros,
     usa_temporadas: row.usa_temporadas === true,
@@ -4316,12 +10391,24 @@ function estruturaDaSerieView(row, series, temporadas, lookups) {
       descricao: item.descricao ?? null,
       foco_redes: item.focoRedes ?? [],
       acompanhar: item.acompanhar === true,
+      frequencia_minimo: item.frequenciaMinimo ?? null,
       frequencia_vezes: item.frequenciaVezes ?? null,
+      frequencia_maximo: item.frequenciaMaximo ?? null,
       frequencia_unidade: item.frequenciaUnidade ?? null,
       frequencia_a_partir_de: item.frequenciaAPartirDe ?? null,
       ...escopo.id !== id ? { da_serie: escopo.name } : {}
     })) : [],
-    frequencia_detalhada: { vezes: freq.vezes, unidade: freq.unidade, a_partir_de: freq.a_partir_de, resumo: freq.resumo },
+    frequencia_minimo: freq.minimo,
+    frequencia_vezes: freq.vezes,
+    frequencia_maximo: freq.maximo,
+    frequencia_detalhada: {
+      minimo: freq.minimo,
+      vezes: freq.vezes,
+      maximo: freq.maximo,
+      unidade: freq.unidade,
+      a_partir_de: freq.a_partir_de,
+      resumo: freq.resumo
+    },
     acompanhar_continuidade: acompanhaNoGeralDaLinha(row),
     legenda_base: typeof row.legenda_base === "string" && row.legenda_base.trim() ? row.legenda_base : null,
     youtube_titulo_base: typeof row.youtube_titulo_base === "string" && row.youtube_titulo_base.trim() ? row.youtube_titulo_base : null,
@@ -4335,8 +10422,10 @@ function registerEstrutura(server) {
       title: "Ver estrutura editorial",
       description: "Mostra o DNA da voz, os pilares, as s\xE9ries (com estrutura de roteiro, fun\xE7\xE3o padr\xE3o, formato, motivos e pilar principal; tipo fam\xEDlia/s\xE9rie/quadro, pai, \xE1rvore de quadros, temporadas, frequ\xEAncia detalhada, continuidade e legenda), os temas, as op\xE7\xF5es fechadas (formatos, janelas, energia), as fun\xE7\xF5es editoriais (antigo funil) com a distribui\xE7\xE3o desejada, as plataformas, as regras de ouro e os ajustes (rede de refer\xEAncia, destinos padr\xE3o, distribui\xE7\xE3o, estoque e faixas). Faixa geral: esfor\xE7o por roteiro. Conta e formato: por publica\xE7\xE3o. Grava\xE7\xE3o (reels, short, v\xEDdeo longo, v\xEDdeo do TikTok) e produ\xE7\xE3o (carrossel, imagem) saem do formato. Stories ficam fora. Meta de grava\xE7\xE3o vazia esconde a faixa. M\xE1ximo vazio avisa acima da meta. Nada bloqueia. Leia antes de escrever roteiros para manter a voz e o formato do perfil.",
       inputSchema: {
-        secoes: z6.array(z6.enum(["voz", "pilares", "series", "temas", "opcoes", "funcoes", "plataformas", "regras", "ajustes"])).optional().describe("Vazio = tudo"),
-        incluir_inativos: z6.boolean().default(false).describe("Mostra tamb\xE9m pilares e s\xE9ries desligados")
+        secoes: z8.array(z8.enum(["voz", "pilares", "series", "temas", "opcoes", "funcoes", "plataformas", "regras", "ajustes"])).optional().describe("Vazio = tudo"),
+        incluir_inativos: z8.boolean().default(false).describe("Mostra tamb\xE9m pilares desligados e s\xE9ries arquivadas"),
+        incluir_pausadas: z8.boolean().default(true).describe("Inclui s\xE9ries pausadas (padr\xE3o: true)"),
+        incluir_arquivadas: z8.boolean().optional().describe("Inclui s\xE9ries arquivadas (padr\xE3o: segue incluir_inativos)")
       },
       annotations: { readOnlyHint: true }
     },
@@ -4365,10 +10454,18 @@ function registerEstrutura(server) {
         }));
       }
       if (want.has("series")) {
+        const hoje = today2();
+        const incluirPausadas = args.incluir_pausadas ?? true;
+        const incluirArquivadas = args.incluir_arquivadas ?? args.incluir_inativos;
         const arvoreSeries = lookups.series.map(serieDaLinha);
         const temporadas = await carregarTemporadas(session);
         if (temporadas.ausente) result.temporadas_ausentes_no_banco = true;
-        result.series = lookups.series.filter((s) => args.incluir_inativos || s.ativa !== false).map((s) => ({
+        result.series = lookups.series.filter((s) => {
+          const sit = situacaoDaSerie(serieComEstadoDaLinha(s));
+          if (sit === "pausada") return incluirPausadas || args.incluir_inativos;
+          if (sit === "arquivada") return incluirArquivadas;
+          return true;
+        }).map((s) => ({
           id: s.id,
           nome: s.name,
           ativa: s.ativa !== false,
@@ -4389,7 +10486,7 @@ function registerEstrutura(server) {
             hashtags: sp.hashtags,
             legenda: typeof sp.legenda === "string" && sp.legenda.trim() ? sp.legenda : null
           })),
-          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups)
+          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups, hoje)
         }));
       }
       if (want.has("temas")) {
@@ -4403,12 +10500,12 @@ function registerEstrutura(server) {
           formatos_publicacao: [...FORMATOS_PUBLICACAO],
           energia: ["baixa", "m\xE9dia", "alta"],
           janelas: JANELAS.map((id) => ({ id, rotulo: JANELA_ROTULO[id], hora: HORA_DA_JANELA[id] })),
-          funcoes: FUNCOES2
+          funcoes: FUNCOES
         };
       }
       if (want.has("funcoes")) {
         result.funcoes = {
-          opcoes: FUNCOES2.map((f) => ({ funcao: f, rotulo: FUNCAO_LABELS[f], etapa_funil: FUNIL_DA_FUNCAO[f] ?? "fora" })),
+          opcoes: FUNCOES.map((f) => ({ funcao: f, rotulo: FUNCAO_LABELS[f], etapa_funil: FUNIL_DA_FUNCAO[f] ?? "fora" })),
           ...await distribuicaoView(session)
         };
       }
@@ -4430,27 +10527,98 @@ function registerEstrutura(server) {
         const faixasColunas = "limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal";
         const contaLida = await readCompat(
           "ajustes editoriais",
-          `rede_referencia_id, reserva_prontos, publico_linguagem, hashtags_fora_series, ${faixasColunas}`,
+          `rede_referencia_id, reserva_prontos, reserva_fora_series_semanal, publico_linguagem, hashtags_fora_series, perfil_editorial, concentracao, avisos, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, ${faixasColunas}`,
           (columns) => client.from("editorial_conta").select(columns).eq("user_id", userId).maybeSingle()
         );
         const conta = contaLida.data ?? null;
-        const vigencias = await lerComColunasOpcionais("vig\xEAncias editoriais", `vigente_desde, ${faixasColunas}`, (columns) => client.from("editorial_vigencia").select(columns).eq("user_id", userId).order("vigente_desde"));
-        const metas = await lerComColunasOpcionais(
-          "metas das contas",
-          "platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato",
-          (columns) => client.from("editorial_conta_meta").select(columns).eq("user_id", userId).order("vigente_desde")
-        );
-        const destinos = check("destinos padr\xE3o", await client.from("editorial_destino_padrao").select("platform_id").eq("user_id", userId)) ?? [];
+        const [vigencias, metas, pausas, excecoes, periodos, destinosResult] = await Promise.all([
+          lerComColunasOpcionais("vig\xEAncias editoriais", `vigente_desde, proporcao_funcoes, ${faixasColunas}`, (columns) => client.from("editorial_vigencia").select(columns).eq("user_id", userId).order("vigente_desde")),
+          lerComColunasOpcionais(
+            "metas das contas",
+            "platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato",
+            (columns) => client.from("editorial_conta_meta").select(columns).eq("user_id", userId).order("vigente_desde")
+          ),
+          lerComColunasOpcionais(
+            "pausas editoriais",
+            "id, inicio, fim, escopo, platform_id, serie_id, nota",
+            (columns) => client.from("editorial_pausa").select(columns).eq("user_id", userId).order("inicio")
+          ),
+          lerComColunasOpcionais(
+            "exce\xE7\xF5es de concentra\xE7\xE3o",
+            "id, tipo, alvo_id, platform_id, inicio, fim, nota",
+            (columns) => client.from("concentracao_excecao").select(columns).eq("user_id", userId).order("inicio")
+          ),
+          lerComColunasOpcionais(
+            "per\xEDodos editoriais",
+            "id, inicio, fim, limite_semanal, nota",
+            (columns) => client.from("decisao_periodo").select(columns).eq("user_id", userId).order("inicio")
+          ),
+          client.from("editorial_destino_padrao").select("platform_id").eq("user_id", userId)
+        ]);
+        const destinos = check("destinos padr\xE3o", destinosResult) ?? [];
         const hoje = today2();
         const vigente = (vigencias.linhas ?? []).filter((row) => typeof row.vigente_desde === "string" && row.vigente_desde <= hoje).at(-1) ?? conta;
-        const omitidas = [...contaLida.omitidas, ...vigencias.omitidas, ...metas.omitidas];
+        const omitidas = [
+          ...contaLida.omitidas,
+          ...vigencias.omitidas,
+          ...metas.omitidas,
+          ...pausas.omitidas,
+          ...excecoes.omitidas,
+          ...periodos.omitidas
+        ];
         result.ajustes = {
           rede_de_referencia: typeof conta?.rede_referencia_id === "string" && conta.rede_referencia_id ? lookups.platformName(conta.rede_referencia_id) : null,
           destinos_padrao: destinos.map((row) => lookups.platformName(row.platform_id)),
           distribuicao_funcoes: (await distribuicaoView(session)).distribuicao,
           estoque_desejado: typeof conta?.reserva_prontos === "number" ? conta.reserva_prontos : null,
+          reserva_fora_series_semanal: typeof conta?.reserva_fora_series_semanal === "number" ? conta.reserva_fora_series_semanal : null,
           publico_linguagem: typeof conta?.publico_linguagem === "string" && conta.publico_linguagem.trim() ? conta.publico_linguagem.trim() : null,
           hashtags_fora_series: typeof conta?.hashtags_fora_series === "string" && conta.hashtags_fora_series.trim() ? conta.hashtags_fora_series.trim() : null,
+          perfil_editorial: conta?.perfil_editorial ?? null,
+          gravacao: {
+            dias_gravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
+            limite_gravacoes_dia: typeof conta?.limite_gravacoes_dia === "number" ? conta.limite_gravacoes_dia : null,
+            antecedencia_postagem_dias: typeof conta?.antecedencia_postagem_dias === "number" ? conta.antecedencia_postagem_dias : null
+          },
+          concentracao: {
+            regras: conta?.concentracao ?? null,
+            excecoes: (excecoes.linhas ?? []).map((row) => ({
+              id: row.id,
+              tipo: row.tipo,
+              alvo_id: row.alvo_id ?? null,
+              plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
+              inicio: row.inicio,
+              fim: row.fim,
+              nota: row.nota ?? null
+            }))
+          },
+          avisos: conta?.avisos ?? null,
+          pausas: (pausas.linhas ?? []).map((row) => ({
+            id: row.id,
+            inicio: row.inicio,
+            fim: row.fim,
+            escopo: row.escopo,
+            plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
+            serie: row.serie_id ? lookups.serieName(String(row.serie_id)) : null,
+            nota: row.nota ?? null
+          })),
+          vigencias: (vigencias.linhas ?? []).map((row) => ({
+            vigente_desde: row.vigente_desde,
+            minimo_semanal: numeroDaFaixa(row, "minimo_semanal"),
+            limite_semanal: numeroDaFaixa(row, "limite_semanal"),
+            maximo_semanal: numeroDaFaixa(row, "maximo_semanal"),
+            gravacao_minimo_semanal: numeroDaFaixa(row, "gravacao_minimo_semanal"),
+            gravacao_meta_semanal: numeroDaFaixa(row, "gravacao_meta_semanal"),
+            gravacao_maximo_semanal: numeroDaFaixa(row, "gravacao_maximo_semanal"),
+            proporcao_funcoes: row.proporcao_funcoes ?? null
+          })),
+          periodos: (periodos.linhas ?? []).map((row) => ({
+            id: row.id,
+            inicio: row.inicio ?? null,
+            fim: row.fim ?? null,
+            limite_semanal: numeroDaFaixa(row, "limite_semanal"),
+            nota: row.nota ?? null
+          })),
           faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, hoje),
           ...omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}
         };
@@ -4491,11 +10659,11 @@ function registerEstrutura(server) {
       const inicioCiclo = /* @__PURE__ */ new Date(`${hoje}T12:00:00Z`);
       inicioCiclo.setUTCDate(inicioCiclo.getUTCDate() - 27);
       const desde = inicioCiclo.toISOString().slice(0, 10);
-      const porFuncao = { ...Object.fromEntries(FUNCOES2.map((f) => [f, 0])), sem_funcao: 0 };
+      const porFuncao = { ...Object.fromEntries(FUNCOES.map((f) => [f, 0])), sem_funcao: 0 };
       for (const row of rows) {
         if (naoPostado(row)) continue;
-        const dia2 = String(row.posted_at ?? row.publish_date ?? "").slice(0, 10);
-        if (!dia2 || dia2 < desde || dia2 > hoje) continue;
+        const dia4 = String(row.posted_at ?? row.publish_date ?? "").slice(0, 10);
+        if (!dia4 || dia4 < desde || dia4 > hoje) continue;
         const { funcao } = funcaoEfetiva(row, lookups);
         porFuncao[funcao ?? "sem_funcao"] += 1;
       }
@@ -4511,20 +10679,1328 @@ function registerEstrutura(server) {
   );
 }
 
+// src/tools/operacoes.ts
+import { z as z9 } from "zod";
+
+// ../src/features/editorial/lib/operacoesLote.ts
+var CAMPOS_BLOQUEADOS_NO_LOTE = /* @__PURE__ */ new Set([
+  "script",
+  "writingNotes",
+  "carouselSlides",
+  "youtubeBlocos",
+  "scriptNotes"
+]);
+var CAMPOS_CLASSIFICACAO_CONGELADA = /* @__PURE__ */ new Set(["funcao", "pilarId", "seriesId"]);
+function fnv1a32(texto3) {
+  let hash = 2166136261;
+  for (let i = 0; i < texto3.length; i += 1) {
+    hash ^= texto3.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+function clonarValor(valor) {
+  if (Array.isArray(valor)) {
+    return valor.map((item) => clonarValor(item));
+  }
+  if (valor !== null && typeof valor === "object") {
+    const copia = {};
+    for (const [k, v] of Object.entries(valor)) {
+      copia[k] = clonarValor(v);
+    }
+    return copia;
+  }
+  return valor;
+}
+function valoresIguais(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    return a.every((item, idx) => valoresIguais(item, b[idx]));
+  }
+  if (typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every(
+      (k) => Object.prototype.hasOwnProperty.call(b, k) && valoresIguais(a[k], b[k])
+    );
+  }
+  return false;
+}
+function assinaturaRegistros(registros) {
+  const ordenados = [...registros].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const canonico = ordenados.map((r) => `${r.id}:${r.updatedAt ?? ""}`).join("|");
+  return `v1:${ordenados.length}:${fnv1a32(canonico)}`;
+}
+function simularAtualizacaoEmLote({
+  contents,
+  ids,
+  patch,
+  series
+}) {
+  const porId = /* @__PURE__ */ new Map();
+  for (const content of contents) {
+    porId.set(content.id, content);
+  }
+  const seriesAtivas = series ? new Set(series.filter((s) => s.deletedAt == null).map((s) => s.id)) : null;
+  const conflitos = [];
+  const camposPermitidos = [];
+  for (const [campo, valor] of Object.entries(patch)) {
+    if (valor === void 0) continue;
+    if (CAMPOS_BLOQUEADOS_NO_LOTE.has(campo)) {
+      conflitos.push({
+        id: "*",
+        tipo: "campo_bloqueado",
+        campo,
+        mensagem: `O campo "${campo}" n\xE3o pode ser alterado em lote.`
+      });
+      continue;
+    }
+    camposPermitidos.push([campo, valor]);
+  }
+  const alteracoes = [];
+  const registrosAlvoAtivos = [];
+  const idsUnicos = /* @__PURE__ */ new Set();
+  for (const id of ids) {
+    if (idsUnicos.has(id)) continue;
+    idsUnicos.add(id);
+    const content = porId.get(id);
+    if (!content) {
+      conflitos.push({
+        id,
+        tipo: "nao_encontrado",
+        mensagem: `Conte\xFAdo "${id}" n\xE3o encontrado.`
+      });
+      continue;
+    }
+    if (content.deletedAt != null) {
+      conflitos.push({
+        id: content.id,
+        titulo: content.title,
+        tipo: "excluido",
+        mensagem: `Conte\xFAdo "${content.title}" est\xE1 exclu\xEDdo e foi ignorado.`
+      });
+      continue;
+    }
+    registrosAlvoAtivos.push(content);
+    const antes = {};
+    const depois = {};
+    for (const [campo, novoValor] of camposPermitidos) {
+      if (campo === "seriesId" && typeof novoValor === "string" && novoValor !== "" && seriesAtivas && !seriesAtivas.has(novoValor)) {
+        conflitos.push({
+          id: content.id,
+          titulo: content.title,
+          tipo: "serie_inexistente",
+          campo: "seriesId",
+          mensagem: `S\xE9rie "${novoValor}" n\xE3o existe ou est\xE1 exclu\xEDda.`
+        });
+        continue;
+      }
+      if (content.classificacaoCongeladaEm && CAMPOS_CLASSIFICACAO_CONGELADA.has(campo)) {
+        const valorAtual2 = content[campo];
+        if (!valoresIguais(valorAtual2, novoValor)) {
+          conflitos.push({
+            id: content.id,
+            titulo: content.title,
+            tipo: "classificacao_congelada",
+            campo,
+            mensagem: `Conte\xFAdo "${content.title}" j\xE1 tem classifica\xE7\xE3o congelada; campo "${campo}" n\xE3o foi alterado.`
+          });
+        }
+        continue;
+      }
+      const valorAtual = content[campo];
+      if (!valoresIguais(valorAtual, novoValor)) {
+        antes[campo] = clonarValor(valorAtual ?? null);
+        depois[campo] = clonarValor(novoValor);
+      }
+    }
+    if (Object.keys(depois).length > 0) {
+      alteracoes.push({
+        id: content.id,
+        titulo: content.title,
+        antes,
+        depois
+      });
+    }
+  }
+  return {
+    afetadosCount: alteracoes.length,
+    alteracoes,
+    conflitos,
+    assinatura: assinaturaRegistros(registrosAlvoAtivos)
+  };
+}
+function planejarReversaoSegura({
+  logEntry,
+  registrosAtuais
+}) {
+  const atualPorId = /* @__PURE__ */ new Map();
+  for (const registro of registrosAtuais) {
+    atualPorId.set(registro.id, registro);
+  }
+  const revertidos = [];
+  const ignoradosPorEdicaoPosterior = [];
+  const conflitos = [];
+  const registrosVerificados = [];
+  for (const item of logEntry.snapshotAntes) {
+    const atual = atualPorId.get(item.id);
+    if (!atual) {
+      conflitos.push({
+        id: item.id,
+        titulo: item.titulo,
+        tipo: "nao_encontrado",
+        mensagem: `Registro "${item.id}" n\xE3o encontrado para revers\xE3o.`
+      });
+      continue;
+    }
+    if (atual.deletedAt != null) {
+      conflitos.push({
+        id: atual.id,
+        titulo: atual.title ?? item.titulo,
+        tipo: "excluido",
+        mensagem: `Registro "${atual.title ?? item.id}" est\xE1 exclu\xEDdo e n\xE3o pode ser revertido.`
+      });
+      continue;
+    }
+    registrosVerificados.push(atual);
+    if (!item.depois) {
+      conflitos.push({
+        id: atual.id,
+        titulo: atual.title ?? item.titulo,
+        tipo: "sem_estado_depois",
+        mensagem: `Registro "${atual.title ?? item.id}" n\xE3o possui estado posterior registrado para validar edi\xE7\xF5es posteriores.`
+      });
+      continue;
+    }
+    const patch = {};
+    const camposRevertidos = [];
+    for (const [campo, valorAntes] of Object.entries(item.antes)) {
+      if (CAMPOS_BLOQUEADOS_NO_LOTE.has(campo)) {
+        conflitos.push({
+          id: atual.id,
+          titulo: atual.title ?? item.titulo,
+          tipo: "campo_bloqueado",
+          campo,
+          mensagem: `Campo "${campo}" n\xE3o \xE9 eleg\xEDvel para revers\xE3o em lote.`
+        });
+        continue;
+      }
+      const valorAtual = atual[campo] ?? null;
+      const valorEsperadoAposOperacao = item.depois[campo] ?? null;
+      if (valoresIguais(valorAtual, valorEsperadoAposOperacao)) {
+        patch[campo] = clonarValor(valorAntes);
+        camposRevertidos.push(campo);
+      } else if (!valoresIguais(valorAtual, valorAntes ?? null)) {
+        ignoradosPorEdicaoPosterior.push({
+          id: atual.id,
+          titulo: atual.title ?? item.titulo,
+          campo,
+          valorAntes: clonarValor(valorAntes),
+          valorEsperadoAposOperacao: clonarValor(valorEsperadoAposOperacao),
+          valorAtual: clonarValor(valorAtual)
+        });
+      }
+    }
+    if (camposRevertidos.length > 0) {
+      revertidos.push({
+        id: atual.id,
+        titulo: atual.title ?? item.titulo,
+        patch,
+        camposRevertidos
+      });
+    }
+  }
+  return {
+    revertidos,
+    ignoradosPorEdicaoPosterior,
+    conflitos,
+    assinaturaAtual: assinaturaRegistros(registrosVerificados)
+  };
+}
+
+// ../src/features/planejamento/lib/sugerirGradeSemana.ts
+var DIAS_ALERTA_ALTERNANCIA = 21;
+function diaIso4(value) {
+  if (!value) return null;
+  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match2?.[1] ?? null;
+}
+function diasDoIntervalo2(inicio, fim) {
+  const dias = [];
+  let cursor = parseISO(inicio);
+  const termo = parseISO(fim);
+  while (cursor <= termo && dias.length < 14) {
+    dias.push(format(cursor, "yyyy-MM-dd"));
+    cursor = addDays(cursor, 1);
+  }
+  return dias;
+}
+function resolverEnergia3(content, series) {
+  if (content.energiaNecessaria) return content.energiaNecessaria;
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    if (s.energiaPadrao) return s.energiaPadrao;
+  }
+  return null;
+}
+function resolverFormato2(content, series) {
+  if (content.formatoVisual?.trim()) return content.formatoVisual.trim();
+  if (content.writingMode === "carrossel") return "Carrossel";
+  if (!content.seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    const primeiro = (s.formatoVisualPadrao ?? []).map((v) => v.trim()).find(Boolean);
+    if (primeiro) return primeiro;
+  }
+  return null;
+}
+function dataConfirmadaDoConteudo(content, redeReferenciaId) {
+  const ref = referenciaPublicacao(content, { redeReferenciaId });
+  if (ref.data) return ref.data;
+  if (content.publishDate) return diaIso4(content.publishDate);
+  const platConfirmada = (content.plataformas ?? []).filter((p) => publicacaoAtiva(p) && (Boolean(p.publishDate) || normalizePublicacaoStatus(p.status) === "programada")).map((p) => diaIso4(p.publishDate)).filter((d) => Boolean(d)).sort()[0];
+  return platConfirmada ?? null;
+}
+function dataPublicacaoRealizada(content, redeReferenciaId) {
+  const status = normalizeContentStatus(content.status);
+  const publicado = status === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
+  if (!publicado) return null;
+  const ref = referenciaPublicacao(content, { redeReferenciaId });
+  return diaIso4(ref.publicacao?.realizadaManualEm) ?? diaIso4(ref.publicacao?.realizadaApiEm) ?? diaIso4(content.postedAt) ?? ref.data ?? diaIso4(content.publishDate);
+}
+function metaSemanalDaSerie2(serie) {
+  const freq = lerFrequencia({
+    frequenciaRecomendada: serie.frequenciaRecomendada,
+    vezes: serie.frequenciaVezes,
+    unidade: serie.frequenciaUnidade,
+    aPartirDe: serie.frequenciaAPartirDe
+  });
+  if (freq.unidade === "sob-demanda") return 0;
+  const vezes = freq.vezes ?? 1;
+  if (vezes <= 0) return 0;
+  if (freq.unidade === "semana") return vezes;
+  return 1;
+}
+function seriePrincipalDoConteudo(seriesId, series) {
+  if (!seriesId) return null;
+  const porId = new Map(series.map((s) => [s.id, s]));
+  const caminho = caminhoDaSerie(seriesId, series).reverse();
+  for (const no of caminho) {
+    const s = porId.get(no.id);
+    if (!s) continue;
+    if (tipoNaArvore(s.id, series) === "serie") return s;
+  }
+  return porId.get(seriesId) ?? null;
+}
+function detectarAlertasAlternancia(input) {
+  const { series, ativos, redeReferenciaId, hoje } = input;
+  const seriePorId2 = new Map(series.map((s) => [s.id, s]));
+  const alertas = [];
+  const bonusSerieId = /* @__PURE__ */ new Map();
+  const ultimaPubPorSerie = /* @__PURE__ */ new Map();
+  const prontosPorSerie = /* @__PURE__ */ new Map();
+  const roteirosPorSerie = /* @__PURE__ */ new Map();
+  for (const content of ativos) {
+    const serie = seriePrincipalDoConteudo(content.seriesId, series);
+    if (!serie) continue;
+    const dataPub = dataPublicacaoRealizada(content, redeReferenciaId);
+    if (dataPub) {
+      const atual = ultimaPubPorSerie.get(serie.id);
+      if (!atual || dataPub > atual) ultimaPubPorSerie.set(serie.id, dataPub);
+      continue;
+    }
+    const status = normalizeContentStatus(content.status);
+    const confirmada = dataConfirmadaDoConteudo(content, redeReferenciaId);
+    if (estaProntoParaPublicar(content) && !confirmada) {
+      prontosPorSerie.set(serie.id, (prontosPorSerie.get(serie.id) ?? 0) + 1);
+    } else if (status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO) {
+      roteirosPorSerie.set(serie.id, (roteirosPorSerie.get(serie.id) ?? 0) + 1);
+    }
+  }
+  const gruposProcessados = /* @__PURE__ */ new Set();
+  for (const serie of series) {
+    if (estadoDaSerie(serie) !== "alternada") continue;
+    const chave = chaveDoRodizio(serie);
+    if (!chave || gruposProcessados.has(chave)) continue;
+    gruposProcessados.add(chave);
+    const membros = membrosDoRodizio(serie, series).filter(serieOperacional);
+    if (membros.length < 2) continue;
+    const pai = serie.parentId ? seriePorId2.get(serie.parentId) ?? null : null;
+    const familiaId = pai?.id ?? chave;
+    const familiaNome = pai?.name ?? "s\xE9ries alternadas";
+    const comDias = membros.map((m) => {
+      const ultima = ultimaPubPorSerie.get(m.id) ?? null;
+      const dias = ultima ? Math.max(0, differenceInCalendarDays(parseISO(hoje), parseISO(ultima))) : null;
+      return { serie: m, ultima, dias };
+    });
+    const maisRecente = [...comDias].filter((item) => item.dias != null).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999) || a.serie.id.localeCompare(b.serie.id))[0] ?? null;
+    for (const item of comDias) {
+      if (maisRecente && item.serie.id === maisRecente.serie.id) continue;
+      const muitoTempo = item.dias == null || item.dias >= DIAS_ALERTA_ALTERNANCIA;
+      if (!muitoTempo) continue;
+      const prontos = prontosPorSerie.get(item.serie.id) ?? 0;
+      const roteiros = roteirosPorSerie.get(item.serie.id) ?? 0;
+      const disponiveisTexto = prontos > 0 && roteiros > 0 ? `existem ${prontos} ${prontos === 1 ? "pronto" : "prontos"} e ${roteiros} ${roteiros === 1 ? "roteiro" : "roteiros"} dispon\xEDveis` : prontos > 0 ? `existem ${prontos} ${prontos === 1 ? "conte\xFAdo pronto dispon\xEDvel" : "conte\xFAdos prontos dispon\xEDveis"}` : roteiros > 0 ? `existem ${roteiros} ${roteiros === 1 ? "roteiro dispon\xEDvel" : "roteiros dispon\xEDveis"}` : "vale considerar novos roteiros para variar";
+      const inicioMsg = maisRecente ? `Voc\xEA atingiu a meta de ${maisRecente.serie.name}` : `No grupo ${familiaNome}`;
+      const tempoMsg = item.dias != null ? `faz ${item.dias} dias que n\xE3o publica ${item.serie.name}` : `${item.serie.name} ainda n\xE3o foi publicada recentemente`;
+      const mensagem = `${inicioMsg}, mas ${tempoMsg}; ${disponiveisTexto}.`;
+      alertas.push({
+        tipo: "recomendacao",
+        familiaId,
+        familiaNome,
+        serieDestaqueId: item.serie.id,
+        serieDestaqueNome: item.serie.name,
+        serieRecenteId: maisRecente?.serie.id ?? null,
+        serieRecenteNome: maisRecente?.serie.name ?? null,
+        diasSemPublicar: item.dias,
+        prontosDisponiveis: prontos,
+        roteirosDisponiveis: roteiros,
+        mensagem
+      });
+      bonusSerieId.set(item.serie.id, {
+        pontos: 35,
+        motivo: `Altern\xE2ncia inteligente: ${tempoMsg}.`
+      });
+    }
+  }
+  return { alertas, bonusSerieId };
+}
+function sugerirGradeSemana(input) {
+  const { modo, semana } = input;
+  const series = input.series ?? [];
+  const postIts = input.postIts ?? [];
+  const compromissosComerciais = input.compromissosComerciais ?? [];
+  const settings = input.settings ?? {};
+  const pausas = input.pausas ?? settings.pausas ?? [];
+  const disponibilidade = input.disponibilidade ?? "normal";
+  const hoje = diaIso4(input.hoje) ?? semana.inicio;
+  const redeReferenciaId = settings.preferencias?.redeReferenciaId ?? settings.redeReferenciaId ?? null;
+  const limiteSemanalConfig = settings.preferencias?.limiteSemanal ?? settings.limiteSemanal ?? null;
+  const seriePorId2 = new Map(series.map((s) => [s.id, s]));
+  const ativos = input.contents.filter(
+    (c) => !c.deletedAt && !c.archivedAt && c.versaoVigente !== false
+  );
+  const ativoPorId = new Map(ativos.map((c) => [c.id, c]));
+  const diasSemana = diasDoIntervalo2(semana.inicio, semana.fim);
+  const diasPausadosPub = new Set(diasDePausa(pausas, { tipo: "publicacao" }, semana));
+  const diasDisponiveisPub = diasSemana.filter((d) => !diasPausadosPub.has(d));
+  const conflitos = [];
+  if (diasDisponiveisPub.length === 0) {
+    conflitos.push({
+      codigo: "pausa-editorial",
+      mensagem: "Todos os dias da semana est\xE3o em pausa de publica\xE7\xE3o."
+    });
+  }
+  const itensPreservados = [];
+  const usadosContentIds = /* @__PURE__ */ new Set();
+  const dataPorContentId = /* @__PURE__ */ new Map();
+  const ocupacaoPorDia = /* @__PURE__ */ new Map();
+  const registrarPreservado = (item) => {
+    itensPreservados.push(item);
+    if (item.contentId) {
+      usadosContentIds.add(item.contentId);
+      dataPorContentId.set(item.contentId, item.data);
+    }
+    const lista = ocupacaoPorDia.get(item.data) ?? [];
+    lista.push(item);
+    ocupacaoPorDia.set(item.data, lista);
+  };
+  for (const content of ativos) {
+    const dataPub = dataPublicacaoRealizada(content, redeReferenciaId);
+    if (dataPub) {
+      dataPorContentId.set(content.id, dataPub);
+      continue;
+    }
+    const dataConf = dataConfirmadaDoConteudo(content, redeReferenciaId);
+    if (dataConf) {
+      dataPorContentId.set(content.id, dataConf);
+    }
+  }
+  for (const content of ativos) {
+    const dataPub = dataPublicacaoRealizada(content, redeReferenciaId);
+    const dataConf = dataPub ?? dataConfirmadaDoConteudo(content, redeReferenciaId);
+    if (!dataConf || dataConf < semana.inicio || dataConf > semana.fim) continue;
+    registrarPreservado({
+      tipo: "publicacao-confirmada",
+      data: dataConf,
+      id: `pub:${content.id}`,
+      contentId: content.id,
+      serieId: content.seriesId ?? null,
+      pilarId: pilarDoConteudo(content, series),
+      funcao: objetivoDoConteudo(content, series),
+      formatoVisual: resolverFormato2(content, series),
+      titulo: content.title?.trim() || content.id
+    });
+  }
+  for (const comp of compromissosComerciais) {
+    const d = diaIso4(comp.date);
+    if (!d || d < semana.inicio || d > semana.fim) continue;
+    if (comp.contentId && usadosContentIds.has(comp.contentId)) continue;
+    registrarPreservado({
+      tipo: "compromisso-comercial",
+      data: d,
+      id: `comercial:${comp.id}`,
+      contentId: comp.contentId ?? null,
+      serieId: comp.serieId ?? null,
+      pilarId: comp.pilarId ?? null,
+      funcao: comp.funcao ?? null,
+      formatoVisual: null,
+      titulo: comp.titulo
+    });
+  }
+  for (const postIt of postIts) {
+    if (!postIt.fixado) continue;
+    const d = diaIso4(postIt.date);
+    if (!d || d < semana.inicio || d > semana.fim) continue;
+    if (postIt.contentId && usadosContentIds.has(postIt.contentId)) continue;
+    const contentLigado = postIt.contentId ? ativoPorId.get(postIt.contentId) ?? null : null;
+    registrarPreservado({
+      tipo: "post-it-fixado",
+      data: d,
+      id: `post-it:${postIt.id}`,
+      contentId: postIt.contentId ?? null,
+      serieId: contentLigado?.seriesId ?? postIt.serieId ?? null,
+      pilarId: contentLigado ? pilarDoConteudo(contentLigado, series) : postIt.pilarId ?? null,
+      funcao: contentLigado ? objetivoDoConteudo(contentLigado, series) : postIt.objetivo ?? null,
+      formatoVisual: contentLigado ? resolverFormato2(contentLigado, series) : null,
+      titulo: contentLigado?.title?.trim() || postIt.texto?.trim() || "Post-it fixado"
+    });
+  }
+  const janela28d = distribuicaoJanelaMovel({
+    contents: ativos,
+    series,
+    settings: {
+      proporcaoFuncoes: settings.proporcaoFuncoes ?? null,
+      redeReferenciaId
+    },
+    hoje,
+    dias: 28
+  });
+  const deficitPorFuncao = /* @__PURE__ */ new Map();
+  for (const t of janela28d.tendencia28d) {
+    if (t.desvioPercentual != null && t.desvioPercentual < 0) {
+      deficitPorFuncao.set(t.funcao, Math.abs(t.desvioPercentual));
+    }
+  }
+  const { alertas: alertasAlternancia, bonusSerieId } = detectarAlertasAlternancia({
+    series,
+    ativos,
+    redeReferenciaId,
+    hoje
+  });
+  const conteudosNaSemanaParaCapacidade = ativos.filter((c) => {
+    const data = dataPorContentId.get(c.id);
+    return Boolean(data && data >= semana.inicio && data <= semana.fim);
+  });
+  const capacidadeBase = calcularCapacidadeProducao({
+    semana,
+    contents: conteudosNaSemanaParaCapacidade,
+    series,
+    settings,
+    disponibilidade,
+    compromissosAgenda: input.compromissosAgenda,
+    pausas
+  });
+  let producaoItensRestantes = disponibilidade === "pausa-gravacao" ? 0 : capacidadeBase.capacidadeAjustadaItens != null ? Math.max(0, capacidadeBase.capacidadeAjustadaItens - capacidadeBase.totalItensProducao) : Number.POSITIVE_INFINITY;
+  let producaoPontosRestantes = disponibilidade === "pausa-gravacao" ? 0 : capacidadeBase.capacidadePontosEnergia != null ? Math.max(0, capacidadeBase.capacidadePontosEnergia - capacidadeBase.esforcoProducaoPontos) : Number.POSITIVE_INFINITY;
+  const seriesPausadas = /* @__PURE__ */ new Set();
+  for (const serie of series) {
+    const diasPausaSerie = diasDePausa(pausas, { tipo: "serie", serieIds: /* @__PURE__ */ new Set([serie.id]) }, semana);
+    if (diasPausaSerie.length >= diasSemana.length) {
+      seriesPausadas.add(serie.id);
+    }
+  }
+  const episodiosJaNaSemanaPorSerie = /* @__PURE__ */ new Map();
+  for (const pres of itensPreservados) {
+    const s = seriePrincipalDoConteudo(pres.serieId, series);
+    if (s) {
+      episodiosJaNaSemanaPorSerie.set(s.id, (episodiosJaNaSemanaPorSerie.get(s.id) ?? 0) + 1);
+    }
+  }
+  const demandaSeries = /* @__PURE__ */ new Map();
+  for (const serie of series) {
+    if (tipoNaArvore(serie.id, series) !== "serie") continue;
+    if (seriesPausadas.has(serie.id)) continue;
+    if (!geraPendencia(serie, semana, hoje)) continue;
+    const meta = metaSemanalDaSerie2(serie);
+    if (meta <= 0) continue;
+    const jaTem = episodiosJaNaSemanaPorSerie.get(serie.id) ?? 0;
+    const falta = Math.max(0, meta - jaTem);
+    if (falta > 0) demandaSeries.set(serie.id, falta);
+  }
+  const candidatos = [];
+  for (const content of ativos) {
+    if (usadosContentIds.has(content.id)) continue;
+    const status = normalizeContentStatus(content.status);
+    if (status === CONTENT_STATUS.POSTADO || content.postedAt) continue;
+    if (content.contaNaGrade === false) continue;
+    const dataConf = dataConfirmadaDoConteudo(content, redeReferenciaId);
+    if (dataConf && (dataConf < semana.inicio || dataConf > semana.fim)) continue;
+    const serie = seriePrincipalDoConteudo(content.seriesId, series);
+    if (serie && (!serieOperacional(serie) || seriesPausadas.has(serie.id))) continue;
+    const pronto = estaProntoParaPublicar(content);
+    if (pronto) {
+      candidatos.push({
+        content,
+        origem: "pronto",
+        serie,
+        pilarId: pilarDoConteudo(content, series),
+        funcao: objetivoDoConteudo(content, series),
+        formatoVisual: resolverFormato2(content, series),
+        energia: resolverEnergia3(content, series),
+        pontosEnergia: 0,
+        precisaProduzir: false
+      });
+      continue;
+    }
+    if (modo === "organizar-estoque") continue;
+    if (status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO || status === CONTENT_STATUS.PRODUCAO || status === CONTENT_STATUS.EDICAO) {
+      const energia = resolverEnergia3(content, series);
+      const precisaProduzir = !(!formatoDispensaGravacao(content) && content.recordedAt);
+      candidatos.push({
+        content,
+        origem: "roteiro",
+        serie,
+        pilarId: pilarDoConteudo(content, series),
+        funcao: objetivoDoConteudo(content, series),
+        formatoVisual: resolverFormato2(content, series),
+        energia,
+        pontosEnergia: precisaProduzir ? pontosDeEnergia(energia) ?? 2 : 0,
+        precisaProduzir
+      });
+    }
+  }
+  const diasLivres = diasDisponiveisPub.filter((d) => (ocupacaoPorDia.get(d)?.length ?? 0) === 0);
+  const totalDemandaContinuidade = [...demandaSeries.values()].reduce((acc, v) => acc + v, 0);
+  let vagasMaximas;
+  if (limiteSemanalConfig != null) {
+    const proporcaoDias = diasDisponiveisPub.length / Math.max(1, diasSemana.length);
+    const metaAjustadaPausa = Math.round(limiteSemanalConfig * proporcaoDias);
+    vagasMaximas = Math.max(0, metaAjustadaPausa - itensPreservados.length);
+  } else {
+    vagasMaximas = modo === "organizar-estoque" ? Math.min(diasLivres.length, candidatos.length) : Math.min(diasLivres.length, totalDemandaContinuidade);
+  }
+  vagasMaximas = Math.min(vagasMaximas, diasLivres.length);
+  const dependenciaPermiteNoDia = (content, dataSlot) => {
+    if (content.dependeDaOrigem !== true || !content.origemConteudoId) {
+      return { ok: true };
+    }
+    const dataOrigem = dataPorContentId.get(content.origemConteudoId);
+    if (!dataOrigem) {
+      return {
+        ok: false,
+        motivoBloqueio: `Conte\xFAdo "${content.title?.trim() || content.id}" depende da origem (${content.origemConteudoId}), que ainda n\xE3o tem data publicada ou agendada.`
+      };
+    }
+    if (dataSlot < dataOrigem) {
+      return {
+        ok: false,
+        motivoBloqueio: `Conte\xFAdo "${content.title?.trim() || content.id}" depende da origem (${dataOrigem}) e n\xE3o pode sair antes dela.`
+      };
+    }
+    return { ok: true };
+  };
+  const itensSugeridos = [];
+  const lacunas = [];
+  const conflitosDependenciaRegistrados = /* @__PURE__ */ new Set();
+  const ultimoDiaPilar = /* @__PURE__ */ new Map();
+  const ultimoDiaFormato = /* @__PURE__ */ new Map();
+  for (const pres of itensPreservados) {
+    if (pres.pilarId) ultimoDiaPilar.set(pres.pilarId, pres.data);
+    if (pres.formatoVisual) ultimoDiaFormato.set(normalizarFormato(pres.formatoVisual), pres.data);
+  }
+  for (let idx = 0; idx < vagasMaximas; idx += 1) {
+    const dataSlot = diasLivres[idx];
+    if (!dataSlot) break;
+    const diaAnterior = format(addDays(parseISO(dataSlot), -1), "yyyy-MM-dd");
+    let melhor = null;
+    for (const cand of candidatos) {
+      if (usadosContentIds.has(cand.content.id)) continue;
+      const dep = dependenciaPermiteNoDia(cand.content, dataSlot);
+      if (!dep.ok) continue;
+      if (cand.origem === "roteiro" && cand.precisaProduzir) {
+        if (producaoItensRestantes <= 0 || producaoPontosRestantes < cand.pontosEnergia) {
+          continue;
+        }
+      }
+      let pontuacao = 0;
+      const motivos = [];
+      if (cand.origem === "pronto") {
+        pontuacao += 50;
+        motivos.push("Material j\xE1 pronto no estoque livre.");
+      } else {
+        pontuacao += 20;
+        motivos.push("Roteiro dispon\xEDvel para produ\xE7\xE3o na semana.");
+      }
+      if (cand.serie && (demandaSeries.get(cand.serie.id) ?? 0) > 0) {
+        pontuacao += 40;
+        motivos.push(`Atende \xE0 continuidade da s\xE9rie ${cand.serie.name}.`);
+      }
+      if (cand.serie) {
+        const bonusAlt = bonusSerieId.get(cand.serie.id);
+        if (bonusAlt) {
+          pontuacao += bonusAlt.pontos;
+          motivos.push(bonusAlt.motivo);
+        }
+      }
+      if (cand.funcao) {
+        const deficit = deficitPorFuncao.get(cand.funcao);
+        if (deficit && deficit > 0) {
+          pontuacao += Math.min(30, Math.round(deficit));
+          motivos.push(`Ajuda a equilibrar "${FUNCAO_LABELS[cand.funcao]}" na janela de 28 dias.`);
+        }
+      }
+      if (cand.pilarId && ultimoDiaPilar.get(cand.pilarId) === diaAnterior) {
+        pontuacao -= 12;
+      } else if (cand.pilarId) {
+        pontuacao += 5;
+        motivos.push("Mant\xE9m variedade de pilar na semana.");
+      }
+      const fmtKey = cand.formatoVisual ? normalizarFormato(cand.formatoVisual) : "";
+      if (fmtKey && ultimoDiaFormato.get(fmtKey) === diaAnterior) {
+        pontuacao -= 8;
+      }
+      if (!melhor || pontuacao > melhor.pontuacao || pontuacao === melhor.pontuacao && cand.content.id < melhor.candidato.content.id) {
+        melhor = { candidato: cand, pontuacao, motivos };
+      }
+    }
+    if (melhor) {
+      const { candidato, pontuacao, motivos } = melhor;
+      usadosContentIds.add(candidato.content.id);
+      dataPorContentId.set(candidato.content.id, dataSlot);
+      if (candidato.pilarId) ultimoDiaPilar.set(candidato.pilarId, dataSlot);
+      if (candidato.formatoVisual) {
+        ultimoDiaFormato.set(normalizarFormato(candidato.formatoVisual), dataSlot);
+      }
+      if (candidato.serie) {
+        const restante = demandaSeries.get(candidato.serie.id) ?? 0;
+        if (restante > 0) demandaSeries.set(candidato.serie.id, restante - 1);
+      }
+      if (candidato.origem === "roteiro" && candidato.precisaProduzir) {
+        producaoItensRestantes -= 1;
+        producaoPontosRestantes -= candidato.pontosEnergia;
+      }
+      if (candidato.funcao && deficitPorFuncao.has(candidato.funcao)) {
+        const novoDeficit = Math.max(0, (deficitPorFuncao.get(candidato.funcao) ?? 0) - 10);
+        if (novoDeficit === 0) deficitPorFuncao.delete(candidato.funcao);
+        else deficitPorFuncao.set(candidato.funcao, novoDeficit);
+      }
+      itensSugeridos.push({
+        data: dataSlot,
+        origem: candidato.origem,
+        contentId: candidato.content.id,
+        titulo: candidato.content.title?.trim() || candidato.content.id,
+        serieId: candidato.serie?.id ?? candidato.content.seriesId ?? null,
+        serieNome: candidato.serie?.name ?? null,
+        pilarId: candidato.pilarId,
+        funcao: candidato.funcao,
+        formatoVisual: candidato.formatoVisual,
+        energia: candidato.energia,
+        pontuacao,
+        motivos
+      });
+      continue;
+    }
+    if (modo === "organizar-estoque") break;
+    const serieEmFaltaId = [...demandaSeries.entries()].filter(([, qtd]) => qtd > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+    const funcaoEmDeficit = [...deficitPorFuncao.entries()].filter(([, def]) => def > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+    if (!serieEmFaltaId && !funcaoEmDeficit) {
+      break;
+    }
+    const serieGap = serieEmFaltaId ? seriePorId2.get(serieEmFaltaId) ?? null : null;
+    const pilarGap = serieGap?.pilarPrincipalId ?? null;
+    const funcaoGap = (serieGap?.funcaoPadrao && serieGap.funcaoPadrao !== "varia" ? serieGap.funcaoPadrao : funcaoEmDeficit) ?? null;
+    const energiaGap = serieGap?.energiaPadrao ?? "m\xE9dia";
+    const motivosGap = [];
+    if (serieGap) {
+      motivosGap.push(`Lacuna para manter a continuidade da s\xE9rie ${serieGap.name}.`);
+      demandaSeries.set(serieGap.id, Math.max(0, (demandaSeries.get(serieGap.id) ?? 1) - 1));
+    }
+    if (funcaoGap && deficitPorFuncao.has(funcaoGap)) {
+      motivosGap.push(`Sugerido para equilibrar "${FUNCAO_LABELS[funcaoGap]}" na janela de 28 dias.`);
+      const novoDef = Math.max(0, (deficitPorFuncao.get(funcaoGap) ?? 0) - 10);
+      if (novoDef === 0) deficitPorFuncao.delete(funcaoGap);
+      else deficitPorFuncao.set(funcaoGap, novoDef);
+    }
+    if (motivosGap.length === 0) {
+      motivosGap.push("Espa\xE7o sugerido para fechar a meta semanal sem estoque dispon\xEDvel.");
+    }
+    const lacuna = {
+      data: dataSlot,
+      origem: "lacuna",
+      serieId: serieGap?.id ?? null,
+      serieNome: serieGap?.name ?? null,
+      pilarId: pilarGap,
+      funcao: funcaoGap,
+      energiaSugerida: energiaGap,
+      motivos: motivosGap
+    };
+    lacunas.push(lacuna);
+    itensSugeridos.push({
+      data: dataSlot,
+      origem: "lacuna",
+      contentId: null,
+      titulo: serieGap ? `Nova pauta de ${serieGap.name}` : "Nova pauta sugerida",
+      serieId: lacuna.serieId,
+      serieNome: lacuna.serieNome,
+      pilarId: lacuna.pilarId,
+      funcao: lacuna.funcao,
+      formatoVisual: serieGap?.formatoVisualPadrao?.[0] ?? null,
+      energia: lacuna.energiaSugerida,
+      pontuacao: 10,
+      motivos: lacuna.motivos
+    });
+  }
+  for (const cand of candidatos) {
+    if (usadosContentIds.has(cand.content.id)) continue;
+    if (cand.content.dependeDaOrigem !== true || !cand.content.origemConteudoId) continue;
+    const check2 = dependenciaPermiteNoDia(cand.content, semana.fim);
+    if (!check2.ok && check2.motivoBloqueio && !conflitosDependenciaRegistrados.has(cand.content.id)) {
+      conflitosDependenciaRegistrados.add(cand.content.id);
+      conflitos.push({
+        codigo: "dependencia-origem",
+        contentId: cand.content.id,
+        serieId: cand.serie?.id ?? null,
+        mensagem: check2.motivoBloqueio
+      });
+    }
+  }
+  const conteudosFinaisSemana = [
+    ...conteudosNaSemanaParaCapacidade,
+    ...itensSugeridos.filter((i) => i.contentId != null).map((i) => {
+      const orig = ativoPorId.get(i.contentId);
+      return { ...orig, publishDate: i.data };
+    })
+  ];
+  const resumoCapacidade = calcularCapacidadeProducao({
+    semana,
+    contents: conteudosFinaisSemana,
+    series,
+    settings,
+    disponibilidade,
+    compromissosAgenda: input.compromissosAgenda,
+    pausas
+  });
+  return {
+    modo,
+    semana,
+    itensPreservados,
+    itensSugeridos,
+    lacunas,
+    alertasAlternancia,
+    conflitos,
+    resumoCapacidade
+  };
+}
+
+// src/tools/operacoes.ts
+var dateSchema7 = z9.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+var CAMPO_PARA_COLUNA = {
+  pilarId: "pilar_id",
+  pilarOrigem: "pilar_origem",
+  seriesId: "series_id",
+  formatoVisual: "formato_visual",
+  energiaNecessaria: "energia_necessaria",
+  funcao: "funcao",
+  funcaoOrigem: "funcao_origem",
+  contaNaGrade: "conta_na_grade",
+  contaNaGradeOrigem: "conta_na_grade_origem",
+  temporadaId: "temporada_id",
+  dependeDaOrigem: "depende_da_origem",
+  versaoVigente: "versao_vigente",
+  status: "status"
+};
+var COLUNAS_LOTE = [
+  "id",
+  "title",
+  "status",
+  "pilar_id",
+  "pilar_origem",
+  "series_id",
+  "formato_visual",
+  "energia_necessaria",
+  "funcao",
+  "funcao_origem",
+  "conta_na_grade",
+  "conta_na_grade_origem",
+  "temporada_id",
+  "depende_da_origem",
+  "versao_vigente",
+  "classificacao_congelada_em",
+  "deleted_at",
+  "updated_at"
+].join(", ");
+function addDaysIso2(date, days) {
+  const value = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+function rowParaConteudoLote(row) {
+  return {
+    id: String(row.id),
+    title: typeof row.title === "string" ? row.title : "",
+    status: normalizeStatus(row.status),
+    pilarId: typeof row.pilar_id === "string" ? row.pilar_id : null,
+    pilarOrigem: typeof row.pilar_origem === "string" ? row.pilar_origem : null,
+    seriesId: typeof row.series_id === "string" ? row.series_id : null,
+    formatoVisual: typeof row.formato_visual === "string" ? row.formato_visual : null,
+    energiaNecessaria: typeof row.energia_necessaria === "string" ? row.energia_necessaria : null,
+    funcao: typeof row.funcao === "string" ? row.funcao : null,
+    funcaoOrigem: typeof row.funcao_origem === "string" ? row.funcao_origem : null,
+    contaNaGrade: row.conta_na_grade !== false,
+    contaNaGradeOrigem: typeof row.conta_na_grade_origem === "string" ? row.conta_na_grade_origem : null,
+    temporadaId: typeof row.temporada_id === "string" ? row.temporada_id : null,
+    dependeDaOrigem: row.depende_da_origem === true,
+    versaoVigente: row.versao_vigente !== false,
+    classificacaoCongeladaEm: typeof row.classificacao_congelada_em === "string" ? row.classificacao_congelada_em : null,
+    deletedAt: typeof row.deleted_at === "string" ? row.deleted_at : null,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : null
+  };
+}
+function patchCamelParaDb(patch) {
+  const out = {};
+  for (const [chave, valor] of Object.entries(patch)) {
+    const coluna = CAMPO_PARA_COLUNA[chave];
+    if (coluna) out[coluna] = valor;
+  }
+  return out;
+}
+async function gravarOperacaoLog(session, input) {
+  const id = newId();
+  const res = await session.client.from("editorial_operacoes_log").insert({
+    id,
+    user_id: session.userId,
+    tipo: input.tipo,
+    origem: "mcp",
+    resumo: input.resumo,
+    snapshot_antes: input.snapshotAntes,
+    afetados_count: input.afetadosCount
+  });
+  if (res.error) {
+    if (/editorial_operacoes_log|does not exist|schema cache|could not find/i.test(res.error.message ?? "")) {
+      return null;
+    }
+    throw new Error(`editorial_operacoes_log: ${res.error.message}`);
+  }
+  return id;
+}
+function registerOperacoes(server) {
+  server.registerTool(
+    "atualizar_conteudos_em_lote",
+    {
+      title: "Atualizar conte\xFAdos em lote",
+      description: 'Atualiza metadados de v\xE1rios conte\xFAdos de forma segura com simula\xE7\xE3o pr\xE9via (simular=true por padr\xE3o) e assinatura de vers\xE3o. Nunca altera texto/HTML de roteiros. Ao aplicar (simular=false), exige a assinatura retornada na simula\xE7\xE3o para bloquear aplica\xE7\xE3o defasada, grava apenas os campos alterados e registra a opera\xE7\xE3o em editorial_operacoes_log (origem="mcp").',
+      inputSchema: {
+        ids: z9.array(z9.string().min(1)).min(1).max(100),
+        patch: z9.object({
+          pilar: z9.string().nullable().optional().describe("Nome ou id do pilar (null limpa)"),
+          serie: z9.string().nullable().optional().describe("Nome ou id da s\xE9rie (null limpa)"),
+          formato: z9.string().nullable().optional(),
+          energia: z9.enum(["baixa", "m\xE9dia", "alta"]).nullable().optional(),
+          funcao: z9.enum([...FUNCOES, "da_serie", "nenhuma"]).nullable().optional(),
+          conta_na_grade: z9.boolean().optional(),
+          temporada_id: z9.string().nullable().optional(),
+          depende_da_origem: z9.boolean().optional(),
+          versao_vigente: z9.boolean().optional(),
+          status: z9.enum(CONTENT_STATUSES).optional()
+        }),
+        simular: z9.boolean().default(true).describe("true = apenas simula e devolve assinatura; false = aplica"),
+        assinatura: z9.string().optional().describe("Assinatura retornada por simular=true (obrigat\xF3ria quando simular=false)")
+      }
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const patchCamel = {};
+      if (args.patch.pilar !== void 0) {
+        const pilarId = args.patch.pilar === null || args.patch.pilar === "" ? null : resolvePilar(lookups, args.patch.pilar) ?? null;
+        patchCamel.pilarId = pilarId;
+        patchCamel.pilarOrigem = pilarId ? "escolhida" : "nenhuma";
+      }
+      if (args.patch.serie !== void 0) {
+        patchCamel.seriesId = args.patch.serie === null || args.patch.serie === "" ? null : resolveSerie(lookups, args.patch.serie) ?? null;
+      }
+      if (args.patch.formato !== void 0) patchCamel.formatoVisual = args.patch.formato || null;
+      if (args.patch.energia !== void 0) patchCamel.energiaNecessaria = args.patch.energia;
+      if (args.patch.funcao !== void 0) {
+        if (args.patch.funcao === null) {
+          patchCamel.funcao = null;
+          patchCamel.funcaoOrigem = null;
+        } else if (args.patch.funcao === "da_serie") {
+          patchCamel.funcao = null;
+          patchCamel.funcaoOrigem = "herdada";
+        } else if (args.patch.funcao === "nenhuma") {
+          patchCamel.funcao = null;
+          patchCamel.funcaoOrigem = "nenhuma";
+        } else {
+          patchCamel.funcao = args.patch.funcao;
+          patchCamel.funcaoOrigem = "escolhida";
+        }
+      }
+      if (args.patch.conta_na_grade !== void 0) {
+        patchCamel.contaNaGrade = args.patch.conta_na_grade;
+        patchCamel.contaNaGradeOrigem = "manual";
+      }
+      if (args.patch.temporada_id !== void 0) patchCamel.temporadaId = args.patch.temporada_id || null;
+      if (args.patch.depende_da_origem !== void 0) patchCamel.dependeDaOrigem = args.patch.depende_da_origem;
+      if (args.patch.versao_vigente !== void 0) patchCamel.versaoVigente = args.patch.versao_vigente;
+      if (args.patch.status !== void 0) patchCamel.status = args.patch.status;
+      if (Object.keys(patchCamel).length === 0) throw new Error("Nenhum campo de metadados informado em patch.");
+      const loaded = await readCompat("lote de conte\xFAdos", COLUNAS_LOTE, (cols) => session.client.from("contents").select(cols).eq("user_id", session.userId).in("id", args.ids));
+      const contents = (loaded.data ?? []).map(rowParaConteudoLote);
+      const seriesLote = lookups.series.map((s) => ({
+        id: String(s.id),
+        name: typeof s.name === "string" ? s.name : "",
+        deletedAt: typeof s.deleted_at === "string" ? s.deleted_at : null
+      }));
+      const simulacao = simularAtualizacaoEmLote({
+        contents,
+        ids: args.ids,
+        patch: patchCamel,
+        series: seriesLote
+      });
+      if (args.simular) {
+        return json({
+          simulado: true,
+          afetados_count: simulacao.afetadosCount,
+          alteracoes: simulacao.alteracoes,
+          conflitos: simulacao.conflitos,
+          assinatura: simulacao.assinatura
+        });
+      }
+      if (!args.assinatura) {
+        throw new Error(
+          `Para aplicar (simular=false), informe a assinatura obtida em simular=true. Assinatura atual: ${simulacao.assinatura}`
+        );
+      }
+      const assinaturaAtual = assinaturaRegistros(contents.filter((c) => c.deletedAt == null));
+      if (args.assinatura !== simulacao.assinatura || args.assinatura !== assinaturaAtual) {
+        throw new Error(
+          `Os conte\xFAdos foram alterados desde a simula\xE7\xE3o (assinatura defasada). Esperada: ${args.assinatura}; atual: ${simulacao.assinatura}. Execute simular=true novamente.`
+        );
+      }
+      const now = nowIso();
+      const omitidas = /* @__PURE__ */ new Set();
+      for (const alt of simulacao.alteracoes) {
+        const dbPatch = patchCamelParaDb(alt.depois);
+        if (Object.keys(dbPatch).length === 0) continue;
+        const dropped = await writeCompat("aplicar lote", { ...dbPatch, updated_at: now }, (row) => session.client.from("contents").update(row).eq("id", alt.id).eq("user_id", session.userId));
+        for (const col of dropped) omitidas.add(col);
+      }
+      const operacaoId = await gravarOperacaoLog(session, {
+        tipo: "atualizar_conteudos_em_lote",
+        resumo: `Atualizou em lote ${simulacao.afetadosCount} conte\xFAdo(s): ${Object.keys(patchCamel).join(", ")}`,
+        snapshotAntes: simulacao.alteracoes,
+        afetadosCount: simulacao.afetadosCount
+      });
+      return json({
+        aplicado: true,
+        operacao_id: operacaoId,
+        afetados_count: simulacao.afetadosCount,
+        conflitos: simulacao.conflitos,
+        ...omitidas.size > 0 ? { colunas_omitidas: [...omitidas] } : {}
+      });
+    })
+  );
+  server.registerTool(
+    "mesclar_series",
+    {
+      title: "Mesclar s\xE9ries",
+      description: "Reaponta conte\xFAdos, temporadas, s\xE9ries filhas e post-its de uma s\xE9rie de origem para uma s\xE9rie de destino e opcionalmente arquiva a origem. simular=true (padr\xE3o) retorna a pr\xE9via de quantos itens ser\xE3o afetados sem alterar o banco; simular=false chama a RPC transacional mesclar_series e registra no log.",
+      inputSchema: {
+        origem: z9.string().min(1).describe("Nome ou id da s\xE9rie de origem"),
+        destino: z9.string().min(1).describe("Nome ou id da s\xE9rie de destino"),
+        arquivar_origem: z9.boolean().default(true).describe("Arquiva a s\xE9rie de origem ap\xF3s mesclar"),
+        simular: z9.boolean().default(true).describe("true = apenas pr\xE9via; false = executa RPC mesclar_series")
+      }
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const origemId = resolveSerie(lookups, args.origem);
+      const destinoId = resolveSerie(lookups, args.destino);
+      if (!origemId) throw new Error(`S\xE9rie de origem n\xE3o encontrada: ${args.origem}`);
+      if (!destinoId) throw new Error(`S\xE9rie de destino n\xE3o encontrada: ${args.destino}`);
+      if (origemId === destinoId) throw new Error("Origem e destino devem ser s\xE9ries distintas.");
+      const origemNome = lookups.serieName(origemId);
+      const destinoNome = lookups.serieName(destinoId);
+      const [contentsRes, temporadasRes, filhasRes, postitsRes] = await Promise.all([
+        session.client.from("contents").select("id", { count: "exact", head: true }).eq("user_id", session.userId).eq("series_id", origemId),
+        session.client.from("temporadas").select("id", { count: "exact", head: true }).eq("user_id", session.userId).eq("serie_id", origemId),
+        session.client.from("series").select("id", { count: "exact", head: true }).eq("user_id", session.userId).eq("parent_id", origemId).neq("id", destinoId),
+        session.client.from("planejamento_postits").select("id", { count: "exact", head: true }).eq("user_id", session.userId).eq("serie_id", origemId)
+      ]);
+      const contagem = {
+        contents: contentsRes.count ?? 0,
+        temporadas: temporadasRes.error ? 0 : temporadasRes.count ?? 0,
+        series_filhas: filhasRes.count ?? 0,
+        postits: postitsRes.error ? 0 : postitsRes.count ?? 0
+      };
+      if (args.simular) {
+        return json({
+          simulado: true,
+          origem: { id: origemId, nome: origemNome },
+          destino: { id: destinoId, nome: destinoNome },
+          arquivar_origem: args.arquivar_origem,
+          afetados_previstos: contagem,
+          aviso: "Nenhuma altera\xE7\xE3o feita. Chame novamente com simular=false para executar."
+        });
+      }
+      const rpcRes = await session.client.rpc("mesclar_series", {
+        p_origem_id: origemId,
+        p_destino_id: destinoId,
+        p_arquivar_origem: args.arquivar_origem
+      });
+      if (rpcRes.error) {
+        throw new Error(`mesclar_series: ${rpcRes.error.message}`);
+      }
+      invalidateLookups();
+      const totalAfetados = contagem.contents + contagem.temporadas + contagem.series_filhas + contagem.postits;
+      const operacaoId = await gravarOperacaoLog(session, {
+        tipo: "mesclar_series",
+        resumo: `Mesclou s\xE9rie "${origemNome}" em "${destinoNome}"`,
+        snapshotAntes: {
+          origem: { id: origemId, nome: origemNome },
+          destino: { id: destinoId, nome: destinoNome },
+          arquivar_origem: args.arquivar_origem,
+          contagem
+        },
+        afetadosCount: totalAfetados
+      });
+      return json({
+        mesclado: true,
+        origem: { id: origemId, nome: origemNome },
+        destino: { id: destinoId, nome: destinoNome },
+        resultado: rpcRes.data ?? contagem,
+        operacao_id: operacaoId
+      });
+    })
+  );
+  server.registerTool(
+    "propor_planejamento",
+    {
+      title: "Propor planejamento semanal",
+      description: "Usa o planejador determin\xEDstico do app (sugerirGradeSemana) para propor a grade da semana respeitando regras duras (publica\xE7\xF5es confirmadas, compromissos, post-its fixados, pausas e depend\xEAncias). Com aplicar=false (padr\xE3o), retorna a pr\xE9via explicada. Com aplicar=true, grava apenas post-its preliminares em planejamento_postits (nunca altera datas oficiais do calend\xE1rio nem post-its fixados).",
+      inputSchema: {
+        semana_inicio: dateSchema7.describe("Segunda-feira (ou primeiro dia) da semana (AAAA-MM-DD)"),
+        modo: z9.enum(["organizar-estoque", "planejar-semana", "reorganizar"]).default("planejar-semana"),
+        disponibilidade: z9.enum(["normal", "reduzida", "ampliada", "pausa-gravacao"]).default("normal"),
+        aplicar: z9.boolean().default(false).describe("false = s\xF3 pr\xE9via explicada; true = grava post-its preliminares")
+      }
+    },
+    tool(async (args, session) => {
+      const semana = {
+        inicio: args.semana_inicio,
+        fim: addDaysIso2(args.semana_inicio, 6)
+      };
+      const hoje = todaySaoPaulo();
+      const ctx = await carregarContextoEditorial(session);
+      const proposta = sugerirGradeSemana({
+        modo: args.modo,
+        semana,
+        contents: ctx.contents,
+        series: ctx.series,
+        postIts: ctx.postIts,
+        compromissosAgenda: ctx.agenda.map((a) => ({
+          id: String(a.id),
+          date: String(a.date).slice(0, 10),
+          titulo: typeof a.title === "string" ? a.title : null
+        })),
+        settings: ctx.settings,
+        pausas: ctx.pausas,
+        disponibilidade: args.disponibilidade,
+        hoje
+      });
+      if (!args.aplicar) {
+        return json({
+          aplicado: false,
+          semana,
+          modo: args.modo,
+          disponibilidade: args.disponibilidade,
+          itensPreservados: proposta.itensPreservados,
+          itensSugeridos: proposta.itensSugeridos,
+          lacunas: proposta.lacunas,
+          alertasAlternancia: proposta.alertasAlternancia,
+          conflitos: proposta.conflitos,
+          resumoCapacidade: proposta.resumoCapacidade
+        });
+      }
+      const now = nowIso();
+      const postItsSemana = ctx.postIts.filter((p) => p.date && p.date >= semana.inicio && p.date <= semana.fim);
+      const criados = [];
+      const atualizados = [];
+      for (const item of proposta.itensSugeridos) {
+        const existente = item.contentId ? postItsSemana.find((p) => p.contentId === item.contentId && !p.fixado) : null;
+        if (existente) {
+          const patch = {
+            date: item.data,
+            texto: item.titulo,
+            serie_id: item.serieId,
+            pilar_id: item.pilarId,
+            objetivo: item.funcao,
+            updated_at: now
+          };
+          check("atualizar post-it do planejamento", await session.client.from("planejamento_postits").update(patch).eq("id", existente.id).eq("user_id", session.userId));
+          atualizados.push({ id: existente.id, data: item.data, titulo: item.titulo, content_id: item.contentId });
+        } else {
+          const id = newId();
+          const row = {
+            id,
+            user_id: session.userId,
+            date: item.data,
+            texto: item.titulo,
+            content_id: item.contentId,
+            serie_id: item.serieId,
+            pilar_id: item.pilarId,
+            objetivo: item.funcao,
+            fixado: false,
+            updated_at: now
+          };
+          await writeCompat("criar post-it do planejamento", row, (payload) => session.client.from("planejamento_postits").insert(payload));
+          criados.push({ id, data: item.data, titulo: item.titulo, content_id: item.contentId });
+        }
+      }
+      for (const lacuna of proposta.lacunas) {
+        const id = newId();
+        const textoLacuna = lacuna.serieNome ? `Sugest\xE3o: ${lacuna.serieNome}` : "Sugest\xE3o de pauta";
+        const row = {
+          id,
+          user_id: session.userId,
+          date: lacuna.data,
+          texto: textoLacuna,
+          content_id: null,
+          serie_id: lacuna.serieId,
+          pilar_id: lacuna.pilarId,
+          objetivo: lacuna.funcao,
+          fixado: false,
+          updated_at: now
+        };
+        await writeCompat("criar post-it de lacuna", row, (payload) => session.client.from("planejamento_postits").insert(payload));
+        criados.push({ id, data: lacuna.data, titulo: textoLacuna, content_id: null });
+      }
+      const operacaoId = await gravarOperacaoLog(session, {
+        tipo: "propor_planejamento",
+        resumo: `Aplicou rascunho de planejamento (${args.modo}) para ${semana.inicio} a ${semana.fim}`,
+        snapshotAntes: {
+          semana,
+          modo: args.modo,
+          postits_criados: criados.map((c) => c.id),
+          postits_atualizados: atualizados.map((a) => a.id)
+        },
+        afetadosCount: criados.length + atualizados.length
+      });
+      return json({
+        aplicado: true,
+        operacao_id: operacaoId,
+        semana,
+        modo: args.modo,
+        postits_criados: criados,
+        postits_atualizados: atualizados,
+        itensPreservados: proposta.itensPreservados,
+        alertasAlternancia: proposta.alertasAlternancia,
+        conflitos: proposta.conflitos,
+        resumoCapacidade: proposta.resumoCapacidade
+      });
+    })
+  );
+  server.registerTool(
+    "historico_operacoes",
+    {
+      title: "Hist\xF3rico e revers\xE3o segura de opera\xE7\xF5es",
+      description: "Lista as opera\xE7\xF5es registradas em editorial_operacoes_log ou reverte uma opera\xE7\xE3o em lote usando planejarReversaoSegura (nunca sobrescreve silenciosamente campos que sofreram edi\xE7\xE3o posterior). simular=true (padr\xE3o) mostra o plano antes de aplicar.",
+      inputSchema: {
+        acao: z9.enum(["listar", "reverter"]),
+        limite: z9.number().int().min(1).max(50).default(20).describe("Para acao=listar"),
+        operacao_id: z9.string().uuid().optional().describe("Id da opera\xE7\xE3o em editorial_operacoes_log (para acao=reverter)"),
+        simular: z9.boolean().default(true).describe("Para acao=reverter: true = pr\xE9via segura; false = executa revers\xE3o")
+      }
+    },
+    tool(async (args, session) => {
+      if (args.acao === "listar") {
+        const res = await session.client.from("editorial_operacoes_log").select("id, tipo, origem, resumo, afetados_count, revertida_em, created_at").eq("user_id", session.userId).order("created_at", { ascending: false }).limit(args.limite);
+        if (res.error) {
+          if (/editorial_operacoes_log|does not exist|schema cache|could not find/i.test(res.error.message ?? "")) {
+            return json({ itens: [], aviso: "Tabela editorial_operacoes_log ainda n\xE3o aplicada no banco." });
+          }
+          throw new Error(`editorial_operacoes_log: ${res.error.message}`);
+        }
+        return json({ itens: res.data ?? [] });
+      }
+      if (!args.operacao_id) throw new Error("Informe operacao_id para reverter.");
+      const logRow = check("opera\xE7\xE3o", await session.client.from("editorial_operacoes_log").select("*").eq("user_id", session.userId).eq("id", args.operacao_id).maybeSingle());
+      if (!logRow) throw new Error(`Opera\xE7\xE3o n\xE3o encontrada: ${args.operacao_id}`);
+      if (logRow.revertida_em) {
+        throw new Error(`Esta opera\xE7\xE3o j\xE1 foi revertida em ${logRow.revertida_em}.`);
+      }
+      if (!Array.isArray(logRow.snapshot_antes)) {
+        throw new Error(`A opera\xE7\xE3o "${logRow.tipo}" n\xE3o possui snapshot revers\xEDvel por registro.`);
+      }
+      const snapshotAntes = logRow.snapshot_antes;
+      const ids = [...new Set(snapshotAntes.map((item) => item.id).filter(Boolean))];
+      const loaded = await readCompat("conte\xFAdos para revers\xE3o", COLUNAS_LOTE, (cols) => session.client.from("contents").select(cols).eq("user_id", session.userId).in("id", ids));
+      const registrosAtuais = (loaded.data ?? []).map(rowParaConteudoLote);
+      const plano = planejarReversaoSegura({
+        logEntry: {
+          id: String(logRow.id),
+          operacao: String(logRow.tipo),
+          executadoEm: String(logRow.created_at),
+          snapshotAntes
+        },
+        registrosAtuais
+      });
+      if (args.simular) {
+        return json({
+          simulado: true,
+          operacao_id: logRow.id,
+          tipo: logRow.tipo,
+          resumo: logRow.resumo,
+          revertidos: plano.revertidos,
+          ignorados_por_edicao_posterior: plano.ignoradosPorEdicaoPosterior,
+          conflitos: plano.conflitos,
+          assinatura_atual: plano.assinaturaAtual
+        });
+      }
+      const now = nowIso();
+      for (const item of plano.revertidos) {
+        const dbPatch = patchCamelParaDb(item.patch);
+        if (Object.keys(dbPatch).length === 0) continue;
+        await writeCompat("reverter opera\xE7\xE3o", { ...dbPatch, updated_at: now }, (row) => session.client.from("contents").update(row).eq("id", item.id).eq("user_id", session.userId));
+      }
+      check("marcar opera\xE7\xE3o revertida", await session.client.from("editorial_operacoes_log").update({ revertida_em: now }).eq("id", logRow.id).eq("user_id", session.userId));
+      return json({
+        revertida: true,
+        operacao_id: logRow.id,
+        registros_revertidos: plano.revertidos.length,
+        ignorados_por_edicao_posterior: plano.ignoradosPorEdicaoPosterior,
+        conflitos: plano.conflitos
+      });
+    })
+  );
+}
+
 // src/server.ts
 function createServer() {
   const server = new McpServer(
     { name: "content-os", version: "0.1.0" },
     {
-      instructions: "Ferramentas do Content OS, o planejador de conte\xFAdo da criadora. O fluxo de um conte\xFAdo \xE9 Ideia \u2192 Roteiro \u2192 Revisado (quando ativado) \u2192 Produ\xE7\xE3o \u2192 Edi\xE7\xE3o \u2192 Publicado. Antes de escrever roteiros, leia ver_estrutura_editorial para seguir o DNA da voz, os pilares, as s\xE9ries e as op\xE7\xF5es de formato, janela e energia. A fun\xE7\xE3o editorial \xE9 atrair, converter, aprofundar, comunidade, acao ou reter. Origem herdada l\xEA a fun\xE7\xE3o da s\xE9rie at\xE9 a primeira publica\xE7\xE3o, que congela a classifica\xE7\xE3o. Stories, Live e a fun\xE7\xE3o reter ficam fora da grade, salvo conta_na_grade expl\xEDcito. Um roteiro pode citar v\xE1rios itens da biblioteca em livro_ids e v\xE1rios temas leves (ex.: Halloween), que n\xE3o s\xE3o s\xE9rie nem pilar. Janela manha, tarde ou noite define 09:00, 14:00 ou 20:00; a hora expl\xEDcita ganha. A grava\xE7\xE3o tem data e hora. Post-its de planejamento v\xEAm antes da ideia e n\xE3o mudam o status do roteiro. A ficha da biblioteca (editora, indica\xE7\xE3o, tags) fica em ver_item_biblioteca e em ficha ao criar ou atualizar. Eventos guardam aviso_dias, de 0 a 120. S\xE9ries se organizam em fam\xEDlia > s\xE9rie > quadro; temporadas ficam na s\xE9rie e valem para os quadros dela. Para mover epis\xF3dios entre quadros ou temporadas, ou mudar a ordem, use mover_episodios (tudo ou nada). Pilares, s\xE9ries, temas e plataformas aceitam nome ou id. Datas no formato AAAA-MM-DD, horas HH:MM, fuso de S\xE3o Paulo."
+      instructions: "Ferramentas do Content OS, o planejador de conte\xFAdo da criadora. O fluxo de um conte\xFAdo \xE9 Ideia \u2192 Roteiro \u2192 Revisado (quando ativado) \u2192 Produ\xE7\xE3o \u2192 Edi\xE7\xE3o \u2192 Publicado. Antes de escrever roteiros, leia ver_estrutura_editorial para seguir o DNA da voz, o perfil editorial, os pilares, as s\xE9ries e as op\xE7\xF5es de formato, janela e energia. A fun\xE7\xE3o editorial \xE9 atrair, converter, aprofundar, comunidade, acao ou reter. Origem herdada l\xEA a fun\xE7\xE3o e o pilar da s\xE9rie at\xE9 a primeira publica\xE7\xE3o, que congela a classifica\xE7\xE3o. S\xF3 Stories fica fora da grade por padr\xE3o (Live e Reter contam), salvo conta_na_grade expl\xEDcito. Um roteiro pode citar v\xE1rios itens da biblioteca em livro_ids, v\xE1rios temas leves (ex.: Halloween), e se relacionar com outro conte\xFAdo via origem_conteudo_id e tipo_derivacao. Janela manha, tarde ou noite define 09:00, 14:00 ou 20:00; a hora expl\xEDcita ganha. A grava\xE7\xE3o tem data e hora. Post-its de planejamento v\xEAm antes da ideia, podem ser fixados (fixado=true) e n\xE3o mudam o status do roteiro. A ficha da biblioteca (editora, indica\xE7\xE3o, tags) fica em ver_item_biblioteca; anota\xE7\xF5es podem ser buscadas em listar_anotacoes e reutilizadas em v\xE1rios conte\xFAdos via gerenciar_anotacao. Eventos guardam aviso_dias, de 0 a 120. S\xE9ries se organizam em fam\xEDlia > s\xE9rie > quadro (fam\xEDlia aceita frequ\xEAncia coletiva; s\xE9rie separa modo_participacao e situacao); temporadas ficam na s\xE9rie e aceitam faixa m\xEDnimo/meta/m\xE1ximo. Para mover epis\xF3dios entre quadros ou temporadas, ou mudar a ordem, use mover_episodios (tudo ou nada). Para diagn\xF3stico completo use diagnostico_editorial; para metas, dire\xE7\xE3o, regras e temas use atualizar_direcao_editorial, atualizar_metas_editoriais, gerenciar_regras_editoriais e gerenciar_temas. Opera\xE7\xF5es em lote (atualizar_conteudos_em_lote, mesclar_series, historico_operacoes) usam simular=true por padr\xE3o e exigem assinatura atualizada para aplicar; propor_planejamento s\xF3 grava post-its preliminares quando aplicar=true. Pilares, s\xE9ries, temas e plataformas aceitam nome ou id. Datas no formato AAAA-MM-DD, horas HH:MM, fuso de S\xE3o Paulo."
     }
   );
   registerEstrutura(server);
   registerEditorial(server);
+  registerConfigEditorial(server);
   registerTemporadas(server);
   registerConteudos(server);
   registerAgenda(server);
   registerBiblioteca(server);
+  registerDiagnostico(server);
+  registerOperacoes(server);
   return server;
 }
 

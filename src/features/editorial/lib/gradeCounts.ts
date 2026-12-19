@@ -1,16 +1,18 @@
-import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
-import { differenceInCalendarDays, format, parseISO } from 'date-fns';
+import type { ContentPlataforma, FuncaoEditorial } from '../../../lib/databaseTypes.ts';
+import { differenceInCalendarDays, format, parseISO, subDays } from 'date-fns';
+import { CONTENT_STATUS, normalizeContentStatus } from '../../contents/lib/contentPipeline.ts';
 import { lerMetodoCalculo, METODO_CALCULO_PADRAO, type AjusteSemana, type DecisaoPeriodo, type MetodoCalculo, type PreferenciasGerais, type VigenciaEditorial } from './editorialSettings.ts';
 import type { GradeEntry } from './gradeEntries.ts';
 import { percentuaisFechamEm100, percentuaisNaOrdem } from './distribuirEspacos.ts';
 import { contagemPorEtapaVazia, type ContagemPorEtapa, type Etapa } from './etapas.ts';
-import { FUNCAO_LABELS, FUNCOES, isFuncaoEditorial } from './funcoes.ts';
-import { objetivoHerdadoDaSerie, pilarHerdadoDaSerie, type SerieClassificacao } from './herancaSerie.ts';
+import { contaNaGradePadrao, FUNCAO_LABELS, FUNCOES, isFuncaoEditorial } from './funcoes.ts';
+import { objetivoDoConteudo, objetivoHerdadoDaSerie, pilarHerdadoDaSerie, type SerieClassificacao } from './herancaSerie.ts';
 import { postItTemPauta } from './pautaConteudo.ts';
 import { metaDoPeriodo, type MetaDoPeriodo } from './metaDoPeriodo.ts';
 import { diasDePausa, type PausaEditorial } from './pausas.ts';
 import { decisaoDoPeriodo } from './periodoEditorial.ts';
 import { metasDoPeriodo, type ProporcaoFuncoes } from './proporcaoObjetivos.ts';
+import { referenciaPublicacao } from './referenciaPublicacao.ts';
 import { proporcaoDoPeriodo } from './vigencias.ts';
 import { reservaPendente } from './reservaPendente.ts';
 
@@ -562,3 +564,211 @@ export function contarPeriodo({
 }
 
 export const countGrade = contarPeriodo;
+
+// ---------------------------------------------------------------------------
+// Fase 2 (Seção 17): Janela móvel de 28 dias por função editorial
+// ---------------------------------------------------------------------------
+
+export type JanelaMovelContent = {
+  id: string;
+  status: string;
+  deletedAt?: string | null;
+  archivedAt?: string | null;
+  versaoVigente?: boolean | null;
+  contaNaGrade?: boolean | null;
+  formatoVisual?: string | null;
+  seriesId?: string | null;
+  funcao?: FuncaoEditorial | null;
+  funcaoOrigem?: string | null;
+  classificacaoCongeladaEm?: string | null;
+  publishDate?: string | null;
+  postedAt?: string | null;
+  redeReferenciaCongeladaId?: string | null;
+  plataformas?: readonly ContentPlataforma[] | null;
+};
+
+export type JanelaMovelSettings = {
+  proporcaoFuncoes?: ProporcaoFuncoes | null;
+  redeReferenciaId?: string | null;
+  preferencias?: {
+    redeReferenciaId?: string | null;
+  } | null;
+};
+
+export type DistribuicaoFuncaoValor = {
+  quantidade: number;
+  percentual: number;
+};
+
+export type DistribuicaoJanelaPorFuncao = {
+  total: number;
+  porFuncao: Record<FuncaoEditorial, DistribuicaoFuncaoValor>;
+};
+
+export type StatusTendencia28d = 'equilibrado' | 'abaixo' | 'acima' | 'sem-meta';
+
+export type TendenciaFuncao28d = {
+  funcao: FuncaoEditorial;
+  rotulo: string;
+  metaPercentual: number | null;
+  realizadoQuantidade: number;
+  realizadoPercentual: number;
+  planejadoQuantidade: number;
+  planejadoPercentual: number;
+  /** Diferença em pontos percentuais: `realizadoPercentual - metaPercentual`. */
+  desvioPercentual: number | null;
+  status: StatusTendencia28d;
+};
+
+export type ResultadoJanelaMovel = {
+  periodo: { inicio: string; fim: string; dias: number };
+  planejado: DistribuicaoJanelaPorFuncao;
+  realizado: DistribuicaoJanelaPorFuncao;
+  tendencia28d: TendenciaFuncao28d[];
+  semClassificacao: {
+    planejado: number;
+    realizado: number;
+  };
+};
+
+const TOLERANCIA_TENDENCIA_PP = 5;
+
+function montarMapaDistribuicao(
+  contagens: Record<FuncaoEditorial, number>,
+  totalClassificados: number,
+): DistribuicaoJanelaPorFuncao {
+  const porFuncao = {} as Record<FuncaoEditorial, DistribuicaoFuncaoValor>;
+  for (const funcao of FUNCOES) {
+    const quantidade = contagens[funcao];
+    const percentual = totalClassificados > 0
+      ? Math.round((quantidade / totalClassificados) * 1000) / 10
+      : 0;
+    porFuncao[funcao] = { quantidade, percentual };
+  }
+  return { total: totalClassificados, porFuncao };
+}
+
+function contagensVaziasPorFuncao(): Record<FuncaoEditorial, number> {
+  return {
+    atrair: 0,
+    converter: 0,
+    aprofundar: 0,
+    comunidade: 0,
+    acao: 0,
+    reter: 0,
+  };
+}
+
+/**
+ * Calcula a distribuição por função editorial na janela móvel de `dias` (padrão: 28 dias)
+ * encerrada em `hoje`, comparando com `settings.proporcaoFuncoes` sem alterar percentuais configurados.
+ */
+export function distribuicaoJanelaMovel(input: {
+  contents: readonly JanelaMovelContent[];
+  series?: readonly SerieClassificacao[];
+  settings?: JanelaMovelSettings | null;
+  hoje: string;
+  dias?: number;
+}): ResultadoJanelaMovel {
+  const dias = typeof input.dias === 'number' && Number.isFinite(input.dias) && input.dias >= 1
+    ? Math.floor(input.dias)
+    : 28;
+  const fim = dia(input.hoje) ?? format(new Date(), 'yyyy-MM-dd');
+  const inicio = format(subDays(parseISO(fim), dias - 1), 'yyyy-MM-dd');
+  const periodo: PeriodoGrade = { inicio, fim };
+
+  const series = input.series ?? [];
+  const settings = input.settings ?? {};
+  const redeReferenciaId =
+    settings.preferencias?.redeReferenciaId ?? settings.redeReferenciaId ?? null;
+  const proporcao = settings.proporcaoFuncoes ?? null;
+
+  const contPlanejado = contagensVaziasPorFuncao();
+  const contRealizado = contagensVaziasPorFuncao();
+  let totalPlanejado = 0;
+  let totalRealizado = 0;
+  let semClassPlanejado = 0;
+  let semClassRealizado = 0;
+
+  for (const content of input.contents) {
+    if (content.deletedAt || content.archivedAt) continue;
+    if (content.versaoVigente === false) continue;
+    if (content.contaNaGrade === false) continue;
+
+    const funcao = objetivoDoConteudo(content, series);
+    if (!contaNaGradePadrao(content.formatoVisual, funcao)) continue;
+
+    const ref = referenciaPublicacao(content, { redeReferenciaId });
+    if (ref.soEmOutrasRedes) continue;
+
+    const publicado =
+      ref.publicada
+      || normalizeContentStatus(content.status) === CONTENT_STATUS.POSTADO
+      || Boolean(content.postedAt);
+
+    const dataItem = publicado
+      ? (dia(ref.publicacao?.realizadaManualEm)
+        ?? dia(ref.publicacao?.realizadaApiEm)
+        ?? dia(content.postedAt)
+        ?? ref.data
+        ?? dia(content.publishDate))
+      : (ref.data ?? dia(content.publishDate));
+
+    if (!noPeriodo(dataItem, periodo)) continue;
+
+    if (funcao) {
+      contPlanejado[funcao] += 1;
+      totalPlanejado += 1;
+      if (publicado) {
+        contRealizado[funcao] += 1;
+        totalRealizado += 1;
+      }
+    } else {
+      semClassPlanejado += 1;
+      if (publicado) semClassRealizado += 1;
+    }
+  }
+
+  const planejado = montarMapaDistribuicao(contPlanejado, totalPlanejado);
+  const realizado = montarMapaDistribuicao(contRealizado, totalRealizado);
+
+  const tendencia28d: TendenciaFuncao28d[] = FUNCOES.map(funcao => {
+    const metaRaw = proporcao?.[funcao];
+    const metaPercentual = typeof metaRaw === 'number' && Number.isFinite(metaRaw) ? metaRaw : null;
+    const real = realizado.porFuncao[funcao];
+    const plan = planejado.porFuncao[funcao];
+    const desvioPercentual = metaPercentual != null
+      ? Math.round((real.percentual - metaPercentual) * 10) / 10
+      : null;
+
+    let status: StatusTendencia28d = 'sem-meta';
+    if (desvioPercentual != null) {
+      if (desvioPercentual < -TOLERANCIA_TENDENCIA_PP) status = 'abaixo';
+      else if (desvioPercentual > TOLERANCIA_TENDENCIA_PP) status = 'acima';
+      else status = 'equilibrado';
+    }
+
+    return {
+      funcao,
+      rotulo: FUNCAO_LABELS[funcao],
+      metaPercentual,
+      realizadoQuantidade: real.quantidade,
+      realizadoPercentual: real.percentual,
+      planejadoQuantidade: plan.quantidade,
+      planejadoPercentual: plan.percentual,
+      desvioPercentual,
+      status,
+    };
+  });
+
+  return {
+    periodo: { inicio, fim, dias },
+    planejado,
+    realizado,
+    tendencia28d,
+    semClassificacao: {
+      planejado: semClassPlanejado,
+      realizado: semClassRealizado,
+    },
+  };
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { filterCreationContents } from './creationContent.ts';
 import { createContentDraft } from './createContentDraft.ts';
-import { temaNaoESerie, vincularTemasNoRoteiro } from './temas.ts';
+import { estatisticasDeTemas, temaNaoESerie, temasSemelhantes, vincularTemasNoRoteiro } from './temas.ts';
 
 const NOW = '2026-10-04T12:00:00.000Z';
 
@@ -125,10 +125,77 @@ function testFiltroDeTemaNaoUsaASerie() {
   );
 }
 
+function testTemasSemelhantesDetectaExatoPluralELevenshtein() {
+  const catalogo = [
+    { id: 't1', nome: 'Ficção' },
+    { id: 't2', nome: 'Livros' },
+    { id: 't3', nome: 'Autores' },
+    { id: 't4', nome: 'Halloween' },
+    { id: 't5', nome: 'Sol' },
+    { id: 't6', nome: 'Culinária' },
+  ];
+
+  // Exato (caixa e acento insensíveis)
+  const exato = temasSemelhantes('ficcao', catalogo);
+  assert.equal(exato.length, 1);
+  assert.equal(exato[0]?.tema.id, 't1');
+  assert.equal(exato[0]?.motivo, 'exato');
+
+  // Plural / singular com 's' e 'es'
+  const singularS = temasSemelhantes('Livro', catalogo);
+  assert.equal(singularS[0]?.tema.id, 't2');
+  assert.equal(singularS[0]?.motivo, 'plural');
+
+  const singularEs = temasSemelhantes('Autor', catalogo);
+  assert.equal(singularEs[0]?.tema.id, 't3');
+  assert.equal(singularEs[0]?.motivo, 'plural');
+
+  // Levenshtein <= 2 para palavras >= 5 caracteres
+  const typo = temasSemelhantes('Hallowen', catalogo);
+  assert.equal(typo[0]?.tema.id, 't4');
+  assert.equal(typo[0]?.motivo, 'aproximado');
+  assert.equal(typo[0]?.distancia, 1);
+
+  // Palavras curtas (< 5 chars) não disparam falso positivo por Levenshtein
+  const curta = temasSemelhantes('Som', catalogo);
+  assert.equal(curta.length, 0);
+
+  // Entrada vazia retorna vazio
+  assert.deepEqual(temasSemelhantes('   ', catalogo), []);
+}
+
+function testEstatisticasDeTemas() {
+  const temas = [
+    { id: 't1', nome: 'Terror' },
+    { id: 't2', nome: 'Clássicos' },
+    { id: 't3', nome: 'Fantasia' },
+  ];
+  const contents = [
+    { id: 'c1', temaIds: ['t1', 't3'], deletedAt: null },
+    { id: 'c2', temaIds: ['t3', 't3'], deletedAt: null }, // duplicata no mesmo conteúdo conta 1 vez
+    { id: 'c3', temaIds: ['t2'], deletedAt: '2026-05-01T00:00:00.000Z' }, // excluído não conta
+  ];
+
+  const porUso = estatisticasDeTemas(temas, contents, 'uso');
+  assert.deepEqual(
+    porUso.map(e => ({ id: e.temaId, contagem: e.contagem, semUso: e.semUso, conteudoIds: e.conteudoIds })),
+    [
+      { id: 't3', contagem: 2, semUso: false, conteudoIds: ['c1', 'c2'] },
+      { id: 't1', contagem: 1, semUso: false, conteudoIds: ['c1'] },
+      { id: 't2', contagem: 0, semUso: true, conteudoIds: [] },
+    ],
+  );
+
+  const porNome = estatisticasDeTemas(temas, contents, 'nome');
+  assert.deepEqual(porNome.map(e => e.nome), ['Clássicos', 'Fantasia', 'Terror']);
+}
+
 const tests: Array<[string, () => void]> = [
   ['anexar tema não cria série', testAnexarTemaNaoCriaSerie],
   ['desanexar tema tira do roteiro e mantém o catálogo', testDesanexarTemaMantemOCatalogo],
   ['filtro de tema não usa a série', testFiltroDeTemaNaoUsaASerie],
+  ['temasSemelhantes detecta exato, plural/singular e Levenshtein', testTemasSemelhantesDetectaExatoPluralELevenshtein],
+  ['estatisticasDeTemas conta usos ativos e identifica temas sem uso', testEstatisticasDeTemas],
 ];
 
 for (const [name, fn] of tests) {

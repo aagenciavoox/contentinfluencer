@@ -13,6 +13,8 @@ import {
   readFormatoList,
   readModoSequencia,
   readStatusSerie,
+  readEstadoEditorial,
+  readTipoDerivacao,
   unidadeProgressoDoItem,
   type AgendaItem,
   type Anotacao,
@@ -321,7 +323,21 @@ export const mp = {
     estruturaRoteiro: r.estrutura_roteiro, cor: r.cor,
     capaUrl: r.capa_url || null,
     ativa: r.ativa ?? true, status: readStatusSerie(r.status), frequenciaRecomendada: r.frequencia_recomendada,
+    ...('estado_editorial' in r
+      ? {
+        estadoEditorial: readEstadoEditorial(r.estado_editorial),
+        estadoInicio: typeof r.estado_inicio === 'string' && r.estado_inicio ? String(r.estado_inicio).slice(0, 10) : null,
+        estadoFim: typeof r.estado_fim === 'string' && r.estado_fim ? String(r.estado_fim).slice(0, 10) : null,
+        retomarEm: typeof r.retomar_em === 'string' && r.retomar_em ? String(r.retomar_em).slice(0, 10) : null,
+      }
+      : {}),
     frequenciaVezes: typeof r.frequencia_vezes === 'number' ? r.frequencia_vezes : null,
+    ...('frequencia_minimo' in r
+      ? { frequenciaMinimo: typeof r.frequencia_minimo === 'number' ? r.frequencia_minimo : null }
+      : {}),
+    ...('frequencia_maximo' in r
+      ? { frequenciaMaximo: typeof r.frequencia_maximo === 'number' ? r.frequencia_maximo : null }
+      : {}),
     frequenciaUnidade: typeof r.frequencia_unidade === 'string' && r.frequencia_unidade
       ? r.frequencia_unidade
       : null,
@@ -372,6 +388,12 @@ export const mp = {
     descricao: typeof r.descricao === 'string' && r.descricao.trim() ? r.descricao : null,
     focoRedes: normalizarRedesPostIt(r.foco_redes),
     frequenciaVezes: typeof r.frequencia_vezes === 'number' ? r.frequencia_vezes : null,
+    ...('frequencia_minimo' in r
+      ? { frequenciaMinimo: typeof r.frequencia_minimo === 'number' ? r.frequencia_minimo : null }
+      : {}),
+    ...('frequencia_maximo' in r
+      ? { frequenciaMaximo: typeof r.frequencia_maximo === 'number' ? r.frequencia_maximo : null }
+      : {}),
     frequenciaUnidade: typeof r.frequencia_unidade === 'string' && r.frequencia_unidade ? r.frequencia_unidade : null,
     frequenciaAPartirDe: typeof r.frequencia_a_partir_de === 'string' && r.frequencia_a_partir_de
       ? String(r.frequencia_a_partir_de).slice(0, 10)
@@ -509,6 +531,15 @@ export const mp = {
     origemConteudoId: typeof r.origem_conteudo_id === 'string' && r.origem_conteudo_id
       ? r.origem_conteudo_id
       : null,
+    ...('tipo_derivacao' in r
+      ? { tipoDerivacao: readTipoDerivacao(r.tipo_derivacao) }
+      : {}),
+    ...('depende_da_origem' in r
+      ? { dependeDaOrigem: r.depende_da_origem === true }
+      : {}),
+    ...('versao_vigente' in r
+      ? { versaoVigente: r.versao_vigente !== false }
+      : {}),
     temporadaId: typeof r.temporada_id === 'string' && r.temporada_id ? r.temporada_id : null,
     ...('clube_id' in r
       ? {clubeId: typeof r.clube_id === 'string' && r.clube_id ? r.clube_id : null}
@@ -614,6 +645,7 @@ export const mp = {
     contaIds: Array.isArray(r.conta_ids) ? r.conta_ids.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0) : [],
     pautaDefinida: typeof r.pauta_definida === 'boolean' ? r.pauta_definida : null,
     ordem: typeof r.ordem === 'number' ? r.ordem : null,
+    ...('fixado' in r ? { fixado: r.fixado === true } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at ?? r.created_at,
   }),

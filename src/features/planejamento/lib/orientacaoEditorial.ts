@@ -27,6 +27,7 @@ import type {MetaDaContaVigencia} from '../../editorial/lib/metasPorConta.ts';
 import {lerFrequencia} from '../../editorial/lib/frequenciaSerie.ts';
 import {ehFamiliaNaArvore, ehQuadroNaArvore, unidadesDaRegraDeOuro, vezesNaRegraDeOuro} from '../../editorial/lib/regraDeOuro.ts';
 import {roteirosPorSemana} from '../../settings/lib/statusSerie.ts';
+import {estadoDaSerie, geraPendencia, membrosDoRodizio, recortarPeloEstado, serieOperacional} from '../../editorial/lib/estadoEditorial.ts';
 import type {Continuidade, LinhaContinuidade} from './saudeIndicadores.ts';
 import type {PlanejamentoPostIt} from './postIt.ts';
 
@@ -349,7 +350,10 @@ function avisosDeFrequenciaSerie(
   const avisos: AvisoOrientacao[] = [];
 
   for (const serie of series) {
-    if (serie.ativa === false) continue;
+    // Só quem está na grade (no período, se em temporada) recebe aviso de ritmo.
+    if (!geraPendencia(serie, periodo)) continue;
+    // Alternada divide a meta no rodízio: a linha do rodízio na Saúde faz essa conta.
+    if (estadoDaSerie(serie) === 'alternada' && membrosDoRodizio(serie, series).length > 1) continue;
     // Quadro é sob demanda; família é pasta visual: sem meta, sem aviso de ritmo.
     if (ehQuadroNaArvore(serie.id, series) || ehFamiliaNaArvore(serie.id, series)) continue;
     const nome = serie.name.trim() || 'Série';
@@ -370,7 +374,7 @@ function avisosDeFrequenciaSerie(
     // Acompanhamento desligado não gera cobrança de frequência.
     if (!acompanhaNoGeral(serie)) continue;
     // Antes do início ou depois do término do acompanhamento não há aviso.
-    const geral = acompanhamentoGeral(serie);
+    const geral = recortarPeloEstado(serie, acompanhamentoGeral(serie));
     if ((geral?.inicio && geral.inicio > periodo.fim) || (geral?.termino && geral.termino < periodo.inicio)) continue;
     // Quadro com meta própria e wave com ritmo próprio têm a conta deles; não cobram de novo na série.
     const apuracao = apurarSerie({serie, series, itens, periodo, excluir: exclusaoDeMetaPropria(serie, series, temporadas), limitePorSemana});
@@ -437,11 +441,11 @@ function avisosDeFrequenciaSerie(
 export function avisosDeSaturacaoDeQuadro(
   itens: readonly ItemDaApuracao[],
   periodo: PeriodoGrade,
-  series: readonly Pick<Serie, 'id' | 'name' | 'parentId' | 'tipoAgrupamento' | 'ativa' | 'status'>[],
+  series: readonly Pick<Serie, 'id' | 'name' | 'parentId' | 'tipoAgrupamento' | 'ativa' | 'status' | 'estadoEditorial'>[],
   limite: number,
 ): AvisoOrientacao[] {
   if (!Number.isFinite(limite) || limite < 1) return [];
-  const quadros = series.filter(serie => serie.ativa !== false && serie.status !== 'rascunho' && ehQuadroNaArvore(serie.id, series));
+  const quadros = series.filter(serie => serieOperacional(serie) && estadoDaSerie(serie) !== 'experimental' && ehQuadroNaArvore(serie.id, series));
   if (quadros.length === 0) return [];
   const semanas: PeriodoGrade[] = [];
   let cursor = semanaDe(periodo.inicio);

@@ -42,8 +42,16 @@ export function percentuaisFechamEm100(percentuais: readonly number[]): boolean 
 /**
  * Reparte `total` inteiros pelos percentuais pelo método do maior resto.
  * A soma do resultado é o total (negativo vira 0). Lista vazia devolve [].
+ *
+ * Quando `desempateHistorico` é informado (um número por índice, ex.: total realizado
+ * recentemente na janela de 28 dias), empates de resto favorecem quem tem MENOR valor
+ * histórico — evitando beneficiar sistematicamente o primeiro item do array.
  */
-export function distribuirEspacos(total: number, percentuais: readonly number[]): number[] {
+export function distribuirEspacos(
+  total: number,
+  percentuais: readonly number[],
+  desempateHistorico?: readonly number[],
+): number[] {
   const quantidade = percentuais.length;
   if (quantidade === 0) return [];
   const seguro = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
@@ -62,9 +70,13 @@ export function distribuirEspacos(total: number, percentuais: readonly number[])
   const bases = pesos.map(peso => Math.floor((seguro * peso) / somaPesos));
   const restos = pesos.map(peso => (seguro * peso) % somaPesos);
   let faltam = seguro - bases.reduce((soma, valor) => soma + valor, 0);
+  const historico = (index: number): number => {
+    const valor = desempateHistorico?.[index];
+    return typeof valor === 'number' && Number.isFinite(valor) ? valor : 0;
+  };
   const ordem = restos
-    .map((resto, index) => ({ index, resto }))
-    .sort((a, b) => b.resto - a.resto || a.index - b.index);
+    .map((resto, index) => ({ index, resto, hist: historico(index) }))
+    .sort((a, b) => b.resto - a.resto || a.hist - b.hist || a.index - b.index);
 
   const resultado = [...bases];
   let cursor = 0;
@@ -73,6 +85,36 @@ export function distribuirEspacos(total: number, percentuais: readonly number[])
     faltam -= 1;
     cursor += 1;
   }
+  return resultado;
+}
+
+/**
+ * Reparte `total` espaços entre funções editoriais respeitando a proporção configurada,
+ * usando `desempateHistorico` (ex.: realizados na janela móvel de 28 dias) para desempatar
+ * restos iguais sem favorecer sistematicamente a primeira função na ordem do array.
+ */
+export function distribuirEspacosPorFuncao(
+  total: number,
+  proporcao: Partial<Record<FuncaoEditorial, number>> | null | undefined,
+  desempateHistorico?: Partial<Record<FuncaoEditorial, number>>,
+  funcoes: readonly FuncaoEditorial[] = FUNCOES_DA_GRADE,
+): Partial<Record<FuncaoEditorial, number>> {
+  if (!proporcao || funcoes.length === 0) return {};
+  const percentuais = funcoes.map(funcao => {
+    const valor = proporcao[funcao];
+    return typeof valor === 'number' && Number.isFinite(valor) ? valor : 0;
+  });
+  const historicos = desempateHistorico
+    ? funcoes.map(funcao => {
+      const valor = desempateHistorico[funcao];
+      return typeof valor === 'number' && Number.isFinite(valor) ? valor : 0;
+    })
+    : undefined;
+  const partes = distribuirEspacos(total, percentuais, historicos);
+  const resultado: Partial<Record<FuncaoEditorial, number>> = {};
+  funcoes.forEach((funcao, index) => {
+    if (proporcao[funcao] != null) resultado[funcao] = partes[index];
+  });
   return resultado;
 }
 

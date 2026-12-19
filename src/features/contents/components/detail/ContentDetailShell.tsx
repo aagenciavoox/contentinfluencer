@@ -140,6 +140,9 @@ function draftFromContent(content: Content): ContentDraft {
     tags: content.tags ?? [],
     temporadaId: content.temporadaId ?? null,
     origemConteudoId: content.origemConteudoId ?? null,
+    tipoDerivacao: content.tipoDerivacao ?? null,
+    dependeDaOrigem: content.dependeDaOrigem ?? false,
+    versaoVigente: content.versaoVigente,
   };
 }
 
@@ -1074,9 +1077,13 @@ export function ContentDetailShell({
       open={derivarOpen}
       content={mergedContent}
       onCancel={() => setDerivarOpen(false)}
-      onConfirm={copiar => {
+      onConfirm={(copiar, meta) => {
         setDerivarOpen(false);
-        const novo = derivarConteudo(mergedContent, { copiar });
+        const novo = derivarConteudo(mergedContent, {
+          copiar,
+          tipoDerivacao: meta?.tipoDerivacao,
+          dependeDaOrigem: meta?.dependeDaOrigem,
+        });
         void dispatch({ type: 'ADD_CONTENT', payload: { ...novo, userId: user?.id || novo.userId } }).then(() => {
           navigate(buildContentDetailRoute(novo.id));
         });
@@ -1118,6 +1125,10 @@ export function ContentDetailShell({
         setMobileDraftOpen(false);
       }}
       documentId={mergedContent.id}
+      linkedObraIds={[
+        ...(draft.bibliotecaItemId ? [draft.bibliotecaItemId] : []),
+        ...(draft.livroIds ?? []),
+      ]}
       className="h-[min(70dvh,32rem)] max-h-[70dvh] min-h-0"
     />
   ) : undefined;
@@ -1140,6 +1151,7 @@ export function ContentDetailShell({
               ? undefined
               : (sheetTab, openDraft) => (
                   <ContentOperationalPanel
+                    contentId={mergedContent.id}
                     draft={draft}
                     series={state.series}
                     pilares={state.pilares}
@@ -1180,6 +1192,7 @@ export function ContentDetailShell({
               />
             ) : (
               <ContentOperationalPanel
+                contentId={mergedContent.id}
                 draft={draft}
                 series={state.series}
                 pilares={state.pilares}
@@ -1404,6 +1417,7 @@ export function ContentDetailShell({
                       platforms={state.platforms}
                     />
                     <ContentOperationalPanel
+                      contentId={mergedContent.id}
                       variant="inspector"
                       draft={draft}
                       series={state.series}
@@ -1498,6 +1512,7 @@ export function ContentDetailShell({
                 <div className="grid-editor">
                   <div className="min-w-0">{detailSection}</div>
                   <ContentOperationalPanel
+                    contentId={mergedContent.id}
                     variant="inspector"
                     draft={draft}
                     series={state.series}

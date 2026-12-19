@@ -3,6 +3,7 @@ import type { Content, Platform, Serie } from '../../../lib/databaseTypes.ts';
 import { rotuloConta } from '../../contas/lib/contas.ts';
 import { tipoDaSerie } from '../../settings/lib/serieAgrupamento.ts';
 import { acompanhamentosPorEscopo } from '../../editorial/lib/acompanhamento.ts';
+import { recortarPeloEstado, serieNaGrade } from '../../editorial/lib/estadoEditorial.ts';
 import { TEXTO_SEM_ANCORA } from '../../editorial/lib/apuracaoSerie.ts';
 import { continuidadePorEscopo, type ContinuidadeDoEscopo } from '../../editorial/lib/continuidadeEscopo.ts';
 import type { OndaDaExclusao } from '../../editorial/lib/metaPropria.ts';
@@ -91,9 +92,10 @@ export function linhasDaContinuidadePorEscopo(input: {
   /** Editorial › Avisos: "dias sem episódio" e "dias seguidos" desligados não entram no texto. */
   avisosLigados?: AvisosLigados | null;
 }): LinhaDoEscopoNaSaude[] {
+  // Só quem está na grade cobra; em temporada, a janela fica dentro do período da série.
   const acompanhamentos = input.series
-    .filter(serie => serie.ativa !== false)
-    .flatMap(acompanhamentosPorEscopo)
+    .filter(serie => serieNaGrade(serie))
+    .flatMap(serie => acompanhamentosPorEscopo(serie).map(item => recortarPeloEstado(serie, item) ?? item))
     .filter(item => item.ativo);
   if (acompanhamentos.length === 0) return [];
   const hoje = input.hoje ?? format(new Date(), 'yyyy-MM-dd');

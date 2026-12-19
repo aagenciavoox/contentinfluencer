@@ -1,4 +1,4 @@
-import type { Content } from '../../../lib/databaseTypes.ts';
+import type { Content, TipoDerivacao } from '../../../lib/databaseTypes.ts';
 import { createContentDraft } from './createContentDraft.ts';
 import { CONTENT_STATUS } from './contentPipeline.ts';
 
@@ -15,6 +15,8 @@ export type OpcoesDerivacao = {
     legendaBase?: boolean;
     seriesId?: boolean;
   };
+  tipoDerivacao?: TipoDerivacao | null;
+  dependeDaOrigem?: boolean;
 };
 
 /**
@@ -29,6 +31,8 @@ export function derivarConteudo(origem: Content, opcoes: OpcoesDerivacao = {}): 
     title: '',
     status: comRoteiro ? CONTENT_STATUS.ROTEIRO : CONTENT_STATUS.IDEIA,
     origemConteudoId: origem.id,
+    tipoDerivacao: opcoes.tipoDerivacao ?? 'derivado',
+    dependeDaOrigem: Boolean(opcoes.dependeDaOrigem),
     seriesId: copiar.seriesId === false ? null : origem.seriesId,
     temporadaId: null,
     script: copiar.script ? origem.script : null,

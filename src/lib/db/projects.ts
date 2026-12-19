@@ -223,6 +223,7 @@ export async function savePlanejamentoPostIt(item: PlanejamentoPostIt): Promise<
     redes: normalizarRedesPostIt(item.redes ?? []),
     pauta_definida: item.pautaDefinida ?? null,
     ...(item.ordem !== undefined ? {ordem: item.ordem} : {}),
+    ...(item.fixado !== undefined ? {fixado: item.fixado === true} : {}),
     updated_at: item.updatedAt || new Date().toISOString(),
   };
 

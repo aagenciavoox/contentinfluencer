@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { format, parseISO } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import {
   ChevronDown,
   Copy,
 } from 'lucide-react';
 import { Ajuda } from '../../../components/ui/Ajuda';
 import { AppButton } from '../../../components/ui/AppButton';
+import { Badge } from '../../../components/ui/Badge';
 import { ChoiceChips } from '../../../components/ui/ChoiceChips';
 import { MultiFilterChips } from '../../../components/ui/MultiFilterChips';
 import { Surface } from '../../../components/ui/Surface';
 import { SelectField } from '../../../components/ui/SelectField';
 import { Text } from '../../../components/ui/Text';
+import { ToggleRow } from '../../../components/ui/ToggleSwitch';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
+import type { EstadoEditorial } from '../../../lib/databaseTypes';
 import { CoverUploadField } from '../../library/components/CoverUploadField';
 import {
   normalizeFormatoList,
@@ -24,6 +25,7 @@ import {
   type SerieTipoAgrupamento,
   type ModoSequenciaSerie,
 } from '../../../lib/database';
+import { inteiroNaoNegativo } from '../../../lib/inteiro';
 import { SerieProductionMetricsPanel } from './SerieProductionMetricsPanel';
 import { templateToHtml } from '../../contents/lib/seriesScriptTemplate';
 import { cn } from '../../../lib/utils';
@@ -47,9 +49,10 @@ import {
   linhasDeEscopoIguais,
   metasDosEscopos,
 } from '../../editorial/lib/acompanhamento';
-import { errosDaMeta } from '../../editorial/lib/errosDaMeta';
+import { errosDaMeta, ID_META } from '../../editorial/lib/errosDaMeta';
 import { PausasDaSerie } from '../../editorial/components/PausasDaSerie';
 import { RegrasPorContaEFormato, rotuloDoEscopo } from '../../editorial/components/EditorDeRitmo';
+import { CamposDaMeta } from '../../editorial/components/plano/CamposDaMeta';
 import { OpenInfoNotice } from '../../editorial/components/OpenInfoNotice';
 import { LegendaBaseField } from '../../editorial/components/legendas/LegendaBaseField';
 import { LegendaVersaoField } from '../../editorial/components/legendas/LegendaVersaoField';
@@ -58,27 +61,37 @@ import { FORMATOS_DE_DESTINO, rotuloDoFormato } from '../../editorial/lib/public
 import type { FormatoEscolhidoNaPublicacao } from '../../../lib/databaseTypes';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import {
-  collectFormatoSuggestions,
   ENERGIA_LABELS,
   ENERGIA_NIVEIS,
 } from '../../editorial/lib/editorialOptions';
+import {
+  DESCRICAO_MODO_PARTICIPACAO,
+  MODOS_PARTICIPACAO,
+  ROTULO_MODO_PARTICIPACAO,
+  ROTULO_SITUACAO_SERIE,
+  modoDaSerie,
+  situacaoDaSerie,
+  type ModoParticipacao,
+} from '../../editorial/lib/estadoEditorial';
+import { FORMATOS_VISUAIS_PADRAO } from '../../editorial/lib/formatosVisuais';
 import { lerFrequencia } from '../../editorial/lib/frequenciaSerie';
-import { FrequenciaChip } from '../../editorial/components/FrequenciaChip';
-import { complementoDoPeriodo, fraseDaFrequencia, OPCOES_UNIDADE, type FrequenciaGravada } from '../../editorial/lib/metaDaOnda';
+import { fraseDaFrequencia, unidadeDaMeta } from '../../editorial/lib/metaDaOnda';
 import { pilarPrincipalDaSerie } from '../../editorial/lib/pilarDaSerie';
 import { getSerieOpenItems, type SerieOpenItemKey } from '../../editorial/lib/serieCompleteness';
+import { filhosDaSerie } from '../../editorial/lib/serieArvore';
 import { pilarEfetivoDaSerie } from '../lib/serieAgrupamento';
 import { erroDoVinculo, opcoesDePai } from '../lib/serieHierarquia';
-import { erroDaRegraDeOuro, unidadesDaRegraDeOuro } from '../../editorial/lib/regraDeOuro';
+import { familiaTemFrequenciaColetiva, unidadesDaRegraDeOuro } from '../../editorial/lib/regraDeOuro';
 import { AjudaDaRegraDeOuro } from '../../editorial/components/AjudaDaRegraDeOuro';
 import { limiteRegraDeOuro } from '../../editorial/lib/avisosEditoriais';
-import { FUNCAO_DESCRICOES, FUNCAO_LABELS, FUNCOES, rotuloFuncaoPadrao } from '../../editorial/lib/funcoes';
+import { FUNCAO_DESCRICOES, FUNCAO_LABELS, FUNCOES } from '../../editorial/lib/funcoes';
 import { useAppContext } from '../../../context/AppContext';
 import { QuadrosETemporadasSection } from './series-detail/QuadrosETemporadasSection';
 
 const SERIE_DEFAULT_COR = '#6366f1';
 
-const UNIDADES_FREQUENCIA = OPCOES_UNIDADE;
+const AJUDA_HIERARQUIA =
+  'Família agrupa séries relacionadas; Série tem episódios e participação no planejamento; Quadro é um recorte sob demanda dentro de uma série.';
 
 const NOME_DO_TIPO: Record<SerieTipoAgrupamento, { artigo: string; exemplo: string }> = {
   familia: { artigo: 'a família', exemplo: 'Ex.: Descomplicando' },
@@ -91,33 +104,12 @@ function diaFrequencia(value: string | null | undefined): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(candidato) ? candidato : '';
 }
 
-function parseVezes(raw: string): number | null {
-  if (!raw.trim()) return null;
-  if (!/^\d+$/.test(raw.trim())) return null;
-  return Number(raw.trim());
-}
-
 function unirOrientacoesIniciais(motivoSalvar?: string | null, motivoEnviar?: string | null): string {
   return [motivoSalvar?.trim(), motivoEnviar?.trim()].filter(Boolean).join('\n');
 }
 
 function formatarFrequenciaRecomendada(vezes: number | null, unidade: string): string | null {
   return fraseDaFrequencia(vezes, unidade);
-}
-
-function formatarResumoMeta(vezes: number | null, unidade: string, aPartirDe: string): string {
-  const qtd = vezes && vezes > 0 ? vezes : 1;
-  const ep = qtd === 1 ? '1 episódio' : `${qtd} episódios`;
-  const periodo = complementoDoPeriodo(unidade);
-  let dataLabel = '';
-  if (aPartirDe && /^\d{4}-\d{2}-\d{2}$/.test(aPartirDe)) {
-    try {
-      dataLabel = `, a partir de ${format(parseISO(aPartirDe), "d 'de' MMMM", { locale: ptBR })}`;
-    } catch {
-      dataLabel = '';
-    }
-  }
-  return `${ep} ${periodo}${dataLabel}`;
 }
 
 function fraseLegendaDasContas(total: number, proprias: number): string {
@@ -144,16 +136,6 @@ function limparHtmlModelo(html: string): string {
 
 type SecaoSerie = 'identidade' | 'direcao' | 'modelo' | 'estrutura' | 'ritmo' | 'destinos' | 'textos';
 
-const SECOES_ABERTAS: Record<SecaoSerie, boolean> = {
-  identidade: true,
-  direcao: false,
-  modelo: false,
-  estrutura: true,
-  ritmo: true,
-  destinos: true,
-  textos: true,
-};
-
 function CabecalhoSecao({ id, titulo, subtitulo }: { id: string; titulo: string; subtitulo: string }) {
   return (
     <div className="stack-xs">
@@ -168,11 +150,11 @@ function CabecalhoSecao({ id, titulo, subtitulo }: { id: string; titulo: string;
 }
 
 const CAMPO_DA_PENDENCIA: Record<SerieOpenItemKey, { secao: SecaoSerie; id: string }> = {
-  frequencia: { secao: 'ritmo', id: 'serie-meta' },
+  frequencia: { secao: 'ritmo', id: 'serie-freq-quantidade' },
   formato: { secao: 'destinos', id: 'serie-formatos' },
   pilar: { secao: 'identidade', id: 'serie-pilar' },
-  funcao: { secao: 'direcao', id: 'serie-objetivo' },
-  energia: { secao: 'direcao', id: 'serie-esforco' },
+  funcao: { secao: 'identidade', id: 'serie-objetivo' },
+  energia: { secao: 'modelo', id: 'serie-esforco' },
 };
 
 function focarElemento(elementId: string) {
@@ -182,56 +164,6 @@ function focarElemento(elementId: string) {
     node.scrollIntoView({ block: 'center', behavior: 'smooth' });
     if (node instanceof HTMLElement) node.focus({ preventScroll: true });
   });
-}
-
-function FichaSecao({
-  id,
-  title,
-  summary,
-  open,
-  onToggle,
-  children,
-}: {
-  id: string;
-  title: string;
-  summary: string;
-  open: boolean;
-  onToggle: () => void;
-  children: React.ReactNode;
-}) {
-  const painelId = `${id}-painel`;
-  return (
-    <Surface id={id} variant="outlined" padding="lg" className="scroll-mt-28">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={painelId}
-        onClick={onToggle}
-        className="flex w-full items-start justify-between gap-3 text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-      >
-        <span className="min-w-0 stack-xs">
-          <Text variant="itemTitle" as="span">{title}</Text>
-          {open ? null : (
-            <Text variant="meta" as="span" className="block truncate text-[var(--text-secondary)]">
-              {summary}
-            </Text>
-          )}
-        </span>
-        <ChevronDown
-          className={cn(
-            'mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform',
-            open && 'rotate-180',
-          )}
-          aria-hidden
-        />
-      </button>
-      {open ? (
-        <div id={painelId} className="mt-4 stack-lg">
-          {children}
-        </div>
-      ) : null}
-    </Surface>
-  );
 }
 
 const FUNCAO_OPTIONS: Array<{ value: FuncaoPadraoSerie; label: string; description: string }> = [
@@ -273,21 +205,31 @@ function CollapsibleSection({
   title,
   description,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   children,
 }: {
   id: string;
   title: string;
   description?: string;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const toggle = () => {
+    const next = !open;
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   return (
     <Surface id={id} variant="outlined" padding="lg" className="scroll-mt-28">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(current => !current)}
+        onClick={toggle}
         className="flex w-full items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
       >
         <div className="min-w-0 stack-xs">
@@ -512,7 +454,7 @@ export function SerieEditForm({
 }) {
   const { state } = useAppContext();
   const [tentouSalvar, setTentouSalvar] = useState(false);
-  const [secoesAbertas, setSecoesAbertas] = useState(SECOES_ABERTAS);
+  const [avancadasAbertas, setAvancadasAbertas] = useState(false);
   const focoPendente = useRef<string | null>(null);
   const [contasAbertas, setContasAbertas] = useState<Record<string, boolean>>(() => {
     const aberto: Record<string, boolean> = {};
@@ -524,11 +466,14 @@ export function SerieEditForm({
 
   const frequenciaInicial = lerFrequencia({
     frequenciaRecomendada: initial.frequenciaRecomendada,
+    minimo: initial.frequenciaMinimo,
     vezes: initial.frequenciaVezes,
+    maximo: initial.frequenciaMaximo,
     unidade: initial.frequenciaUnidade,
     aPartirDe: initial.frequenciaAPartirDe,
   });
-  const temMetaInicial = frequenciaInicial.unidade !== 'sob-demanda';
+  const modoInicial: ModoParticipacao = tipo === 'quadro' ? 'sob-demanda' : modoDaSerie(initial);
+  const familiaFreqInicial = tipo === 'familia' && familiaTemFrequenciaColetiva(initial);
   const estruturaInicial = (initial.estruturaRoteiro || initial.template || '').trim();
   const orientacoesIniciais = unirOrientacoesIniciais(initial.motivoSalvar, initial.motivoEnviar);
 
@@ -545,9 +490,14 @@ export function SerieEditForm({
       cor: initial.cor || SERIE_DEFAULT_COR,
       capaUrl: initial.capaUrl || '',
       ativa: initial.ativa ?? true,
-      temMeta: temMetaInicial,
-      frequenciaVezes: temMetaInicial ? (frequenciaInicial.vezes ?? 1) : null,
-      frequenciaUnidade: (temMetaInicial ? frequenciaInicial.unidade : 'semana') as string,
+      modoParticipacao: modoInicial,
+      familiaFrequenciaAtiva: familiaFreqInicial,
+      frequenciaMinimo: initial.frequenciaMinimo != null ? String(initial.frequenciaMinimo) : '',
+      frequenciaVezesStr: initial.frequenciaVezes != null
+        ? String(initial.frequenciaVezes)
+        : (frequenciaInicial.unidade !== 'sob-demanda' && frequenciaInicial.vezes != null ? String(frequenciaInicial.vezes) : ''),
+      frequenciaMaximo: initial.frequenciaMaximo != null ? String(initial.frequenciaMaximo) : '',
+      frequenciaUnidade: unidadeDaMeta(initial.frequenciaUnidade ?? (frequenciaInicial.unidade !== 'sob-demanda' ? frequenciaInicial.unidade : 'semana')),
       frequenciaAPartirDe: diaFrequencia(initial.frequenciaAPartirDe),
       funcaoPadrao: initial.funcaoPadrao || null,
       energiaPadrao: initial.energiaPadrao || null,
@@ -625,8 +575,11 @@ export function SerieEditForm({
     if (form.cor !== snap.form.cor) return true;
     if (form.capaUrl !== snap.form.capaUrl) return true;
     if (form.estruturaRoteiro !== snap.form.estruturaRoteiro) return true;
-    if (form.temMeta !== snap.form.temMeta) return true;
-    if (form.frequenciaVezes !== snap.form.frequenciaVezes) return true;
+    if (form.modoParticipacao !== snap.form.modoParticipacao) return true;
+    if (form.familiaFrequenciaAtiva !== snap.form.familiaFrequenciaAtiva) return true;
+    if (form.frequenciaMinimo !== snap.form.frequenciaMinimo) return true;
+    if (form.frequenciaVezesStr !== snap.form.frequenciaVezesStr) return true;
+    if (form.frequenciaMaximo !== snap.form.frequenciaMaximo) return true;
     if (form.frequenciaUnidade !== snap.form.frequenciaUnidade) return true;
     if (form.frequenciaAPartirDe !== snap.form.frequenciaAPartirDe) return true;
     if (JSON.stringify(form.formatoVisualPadrao) !== JSON.stringify(snap.form.formatoVisualPadrao)) return true;
@@ -653,14 +606,59 @@ export function SerieEditForm({
     form.cor,
   );
   const erroVinculo = erroDoVinculo(tipo, form.parentId, form.id, series);
-  // Ciclo de 14 dias sem início: começa na segunda da semana em que a meta foi ativada (fica fixo).
-  const quinzenaSemInicio = form.temMeta && form.frequenciaUnidade === 'quinzena' && !form.frequenciaAPartirDe;
-  // Regra de Ouro na criação (a série já gravada edita a meta no chip, que valida a mesma regra).
-  // Quadro é sob demanda: não tem meta.
-  const metaNoFormulario = !(initial.id && state.series.some(item => item.id === initial.id));
-  const erroRegraDeOuro = metaNoFormulario && form.temMeta && tipo !== 'quadro'
-    ? erroDaRegraDeOuro(form.frequenciaVezes, form.frequenciaUnidade || 'semana', unidadesDaRegraDeOuro(form.id, series, limiteRegraDeOuro(state.editorial.avisos)))
-    : null;
+  const unidadesRegra = unidadesDaRegraDeOuro(form.id, series, limiteRegraDeOuro(state.editorial.avisos));
+
+  const errosFrequencia = useMemo(() => {
+    if (tipo === 'familia') {
+      if (!form.familiaFrequenciaAtiva) return [];
+      return errosDaMeta({
+        minimo: form.frequenciaMinimo,
+        vezes: form.frequenciaVezesStr,
+        maximo: form.frequenciaMaximo,
+        unidade: form.frequenciaUnidade,
+        inicio: form.frequenciaAPartirDe,
+        tipo: 'familia',
+        exigirAoMenosUm: true,
+        comEscopos: false,
+      });
+    }
+    if (tipo === 'serie' && form.modoParticipacao === 'recorrente') {
+      return errosDaMeta({
+        minimo: form.frequenciaMinimo,
+        vezes: form.frequenciaVezesStr,
+        maximo: form.frequenciaMaximo,
+        unidade: form.frequenciaUnidade,
+        inicio: form.frequenciaAPartirDe,
+        tipo: 'serie',
+        unidadesDaRegra: unidadesRegra,
+        comEscopos: false,
+      });
+    }
+    return [];
+  }, [
+    tipo,
+    form.familiaFrequenciaAtiva,
+    form.modoParticipacao,
+    form.frequenciaMinimo,
+    form.frequenciaVezesStr,
+    form.frequenciaMaximo,
+    form.frequenciaUnidade,
+    form.frequenciaAPartirDe,
+    unidadesRegra,
+  ]);
+
+  const errosFrequenciaPorCampo = useMemo(() => {
+    const mapa: { minimo?: string; quantidade?: string; maximo?: string; periodo?: string; inicio?: string } = {};
+    for (const err of errosFrequencia) {
+      if (err.id === ID_META.minimo && !mapa.minimo) mapa.minimo = err.mensagem;
+      else if (err.id === ID_META.quantidade && !mapa.quantidade) mapa.quantidade = err.mensagem;
+      else if (err.id === ID_META.maximo && !mapa.maximo) mapa.maximo = err.mensagem;
+      else if (err.id === ID_META.periodo && !mapa.periodo) mapa.periodo = err.mensagem;
+      else if (err.id === ID_META.inicio && !mapa.inicio) mapa.inicio = err.mensagem;
+    }
+    return mapa;
+  }, [errosFrequencia]);
+
   const contasDoEscopo = useMemo(
     () => state.platforms.filter(conta => conta.ativo),
     [state.platforms],
@@ -672,7 +670,7 @@ export function SerieEditForm({
       unidade: 'semana',
       inicio: '',
       tipo: 'serie',
-      unidadesDaRegra: unidadesDaRegraDeOuro(form.id, series, limiteRegraDeOuro(state.editorial.avisos)),
+      unidadesDaRegra: unidadesRegra,
       comEscopos: true,
       linhas: linhasEscopo.flatMap(linha => (
         linha.escopo === 'conta' || linha.escopo === 'formato'
@@ -680,9 +678,9 @@ export function SerieEditForm({
           : []
       )),
     });
-  }, [contasDoEscopo, form.id, initial.acompanhamentos, linhasEscopo, series, state.editorial.avisos, tipo]);
+  }, [contasDoEscopo, initial.acompanhamentos, linhasEscopo, tipo, unidadesRegra]);
   const escopoInvalido = !linhasDeEscopoIguais(linhasEscopo, linhasIniciais.current) && errosEscopo.length > 0;
-  const valido = Boolean(form.name.trim()) && !colorTaken && !erroVinculo && !erroRegraDeOuro && !escopoInvalido;
+  const valido = Boolean(form.name.trim()) && !colorTaken && !erroVinculo && errosFrequencia.length === 0 && !escopoInvalido;
   const erroNome = tentouSalvar && !form.name.trim() ? `Dê um nome para identificar ${NOME_DO_TIPO[tipo].artigo}.` : null;
   const erroCor = colorTaken ? 'Esta cor já está em outra série. Escolha outra.' : null;
 
@@ -777,9 +775,11 @@ export function SerieEditForm({
 
   const buildPayload = useCallback((): Serie => {
     const now = new Date().toISOString();
-    const vezes = form.temMeta ? (form.frequenciaVezes && form.frequenciaVezes > 0 ? form.frequenciaVezes : 1) : null;
-    const unidade = form.temMeta ? (form.frequenciaUnidade.trim() || 'semana') : null;
-    const aPartirDe = form.temMeta ? (form.frequenciaAPartirDe || null) : null;
+    const minimoNum = form.frequenciaMinimo.trim() ? inteiroNaoNegativo(form.frequenciaMinimo) : null;
+    const vezesNum = form.frequenciaVezesStr.trim() ? inteiroNaoNegativo(form.frequenciaVezesStr) : null;
+    const maximoNum = form.frequenciaMaximo.trim() ? inteiroNaoNegativo(form.frequenciaMaximo) : null;
+    const temFaixaPreenchida = minimoNum != null || vezesNum != null || maximoNum != null;
+
     const acompanhamentoGeral = () => {
       const comGeral = comAcompanhamentoGeral({
         id: form.id,
@@ -804,7 +804,14 @@ export function SerieEditForm({
         metasPorEscopo: initial.metasPorEscopo,
       };
     };
+
     if (tipo === 'familia') {
+      const famAtiva = form.familiaFrequenciaAtiva && temFaixaPreenchida;
+      const famUnidade = famAtiva ? form.frequenciaUnidade : null;
+      const famInicio = famAtiva ? (form.frequenciaAPartirDe || null) : null;
+      const famRec = famAtiva && famUnidade
+        ? formatarFrequenciaRecomendada(vezesNum ?? minimoNum ?? maximoNum, famUnidade)
+        : null;
       return {
         id: form.id,
         userId: form.userId,
@@ -817,12 +824,15 @@ export function SerieEditForm({
         cor: form.cor,
         capaUrl: form.capaUrl.trim() || null,
         ativa: form.ativa,
-        // Família é pasta visual: não grava ritmo novo; o que já está no banco permanece.
-        frequenciaRecomendada: initial.frequenciaRecomendada ?? null,
-        frequenciaVezes: initial.frequenciaVezes ?? null,
-        frequenciaUnidade: initial.frequenciaUnidade ?? null,
-        frequenciaAPartirDe: initial.frequenciaAPartirDe ?? null,
+        frequenciaRecomendada: famRec,
+        frequenciaMinimo: famAtiva ? minimoNum : null,
+        frequenciaVezes: famAtiva ? vezesNum : null,
+        frequenciaMaximo: famAtiva ? maximoNum : null,
+        frequenciaUnidade: famUnidade,
+        frequenciaAPartirDe: famInicio,
         ...(initial.status ? { status: initial.status } : {}),
+        ...(initial.estadoEditorial ? { estadoEditorial: initial.estadoEditorial } : {}),
+        ...(initial.retomarEm ? { retomarEm: initial.retomarEm } : {}),
         acompanharContinuidade: initial.acompanharContinuidade,
         acompanhamentos: initial.acompanhamentos,
         metasPorEscopo: initial.metasPorEscopo,
@@ -845,11 +855,35 @@ export function SerieEditForm({
       };
     }
 
-    const frequenciaRecomendada = form.temMeta && unidade
-      ? formatarFrequenciaRecomendada(vezes, unidade)
-      : tipo === 'quadro'
+    const usaFrequenciaSerie = tipo === 'serie' && form.modoParticipacao === 'recorrente' && temFaixaPreenchida;
+    const unidade = usaFrequenciaSerie ? form.frequenciaUnidade : null;
+    const aPartirDe = usaFrequenciaSerie ? (form.frequenciaAPartirDe || null) : null;
+    const frequenciaRecomendada = usaFrequenciaSerie && unidade
+      ? formatarFrequenciaRecomendada(vezesNum ?? minimoNum ?? maximoNum, unidade)
+      : tipo === 'quadro' || form.modoParticipacao === 'sob-demanda'
         ? 'Sob demanda'
         : null;
+
+    // Nova série nasce ativa; situação de pausada/arquivada é preservada e alterada apenas pelo menu contextual.
+    const situacaoAtual = initial.id ? situacaoDaSerie(initial) : 'ativa';
+    const estadoEditorialDoModo: EstadoEditorial = tipo === 'quadro'
+      ? 'sob-demanda'
+      : form.modoParticipacao === 'alternada'
+        ? 'alternada'
+        : form.modoParticipacao === 'sob-demanda'
+          ? 'sob-demanda'
+          : 'fixa';
+    const estadoEditorialFinal: EstadoEditorial = situacaoAtual === 'pausada'
+      ? 'pausada'
+      : situacaoAtual === 'arquivada'
+        ? 'encerrada'
+        : estadoEditorialDoModo;
+    const statusFinal = situacaoAtual === 'pausada'
+      ? 'pausada'
+      : situacaoAtual === 'arquivada'
+        ? 'arquivada'
+        : (initial.status === 'rascunho' ? 'rascunho' : 'ativa');
+    const ativaFinal = situacaoAtual === 'ativa' && statusFinal === 'ativa';
 
     const estruturaFinal = modoModelo === 'proprio' ? form.estruturaRoteiro.trim() : '';
     const corFinal = tipo === 'quadro' && !quadroIdentidadePropria
@@ -894,11 +928,14 @@ export function SerieEditForm({
       estruturaRoteiro: estruturaFinal || null,
       cor: corFinal,
       capaUrl: capaFinal,
-      ativa: form.ativa,
-      // O status muda no menu da série; salvar o formulário mantém o que está gravado.
-      ...(initial.status ? { status: initial.status } : {}),
+      ativa: ativaFinal,
+      status: statusFinal,
+      estadoEditorial: estadoEditorialFinal,
+      ...(situacaoAtual === 'pausada' && initial.retomarEm ? { retomarEm: initial.retomarEm } : {}),
       frequenciaRecomendada,
-      frequenciaVezes: vezes,
+      frequenciaMinimo: usaFrequenciaSerie ? minimoNum : null,
+      frequenciaVezes: usaFrequenciaSerie ? vezesNum : null,
+      frequenciaMaximo: usaFrequenciaSerie ? maximoNum : null,
       frequenciaUnidade: unidade,
       frequenciaAPartirDe: aPartirDe,
       funcaoPadrao: form.funcaoPadrao,
@@ -915,11 +952,7 @@ export function SerieEditForm({
       modoSequencia: tipo === 'serie' ? lerModoSequencia(form.modoSequencia) : (initial.modoSequencia ?? null),
       tipoAgrupamento: tipo,
       semPilar: !form.pilarPrincipalId && form.semPilar,
-      // Acompanhamento geral na tabela nova (coluna antiga espelhada).
-      // Conta e formato entram quando o editor mudou; senão ficam como estavam.
-      // Série nova começa com a lista vazia: sem isso a marcação ia só para a coluna antiga e sumia ao recarregar.
       ...acompanhamentoGeral(),
-      // Quadro em "Usar da série": a cor acompanha a série na hora.
       ...(tipo === 'quadro' ? { usaCorDaSerie: !quadroIdentidadePropria } : {}),
       pilarIds: form.pilarPrincipalId ? [form.pilarPrincipalId] : [],
       plataformas: plataformasFinal,
@@ -929,37 +962,30 @@ export function SerieEditForm({
   }, [
     contas,
     form,
-    initial.acompanhamentos,
-    initial.acompanharContinuidade,
-    initial.metasPorEscopo,
+    initial,
     linhasEscopo,
-    initial.createdAt,
     modoModelo,
     quadroContasProprias,
     quadroFormatosProprios,
     quadroIdentidadePropria,
     quadroLegendaPropria,
     quadroOrientacoesProprias,
+    quadroYoutubeProprio,
     seriePai?.cor,
     tipo,
   ]);
 
   const irParaCampoSerie = useCallback((secao: SecaoSerie, elementId: string) => {
-    if (secoesAbertas[secao]) {
-      focarElemento(elementId);
+    const precisaAbrirAvancadas = secao !== 'identidade' && secao !== 'direcao';
+    if (precisaAbrirAvancadas && !avancadasAbertas) {
+      focoPendente.current = elementId;
+      setAvancadasAbertas(true);
       return;
     }
-    focoPendente.current = elementId;
-    setSecoesAbertas(atual => ({ ...atual, [secao]: true }));
-  }, [secoesAbertas]);
+    focarElemento(elementId);
+  }, [avancadasAbertas]);
 
   const handleSave = useCallback(() => {
-    if (erroRegraDeOuro && !(!form.name.trim() || colorTaken || erroVinculo)) {
-      setTentouSalvar(true);
-      if (tipo === 'serie') irParaCampoSerie('ritmo', 'serie-meta-quantidade');
-      else document.getElementById('serie-meta-quantidade')?.focus();
-      return;
-    }
     if (!form.name.trim() || colorTaken || erroVinculo) {
       setTentouSalvar(true);
       if (tipo === 'serie') {
@@ -972,6 +998,23 @@ export function SerieEditForm({
       }
       return;
     }
+    if (errosFrequencia.length > 0) {
+      setTentouSalvar(true);
+      const primeiro = errosFrequencia[0];
+      const sufixo = primeiro.id === ID_META.minimo
+        ? 'minimo'
+        : primeiro.id === ID_META.maximo
+          ? 'maximo'
+          : primeiro.id === ID_META.periodo
+            ? 'periodo'
+            : primeiro.id === ID_META.inicio
+              ? 'inicio'
+              : 'quantidade';
+      const alvoId = tipo === 'familia' ? `familia-freq-${sufixo}` : `serie-freq-${sufixo}`;
+      if (tipo === 'serie') irParaCampoSerie('ritmo', alvoId);
+      else focarElemento(alvoId);
+      return;
+    }
     if (escopoInvalido) {
       setTentouSalvar(true);
       irParaCampoSerie('ritmo', errosEscopo[0]?.id ?? 'serie-ritmo');
@@ -979,7 +1022,7 @@ export function SerieEditForm({
     }
     skipNavBlockRef.current = true;
     onSave(buildPayload());
-  }, [buildPayload, colorTaken, erroRegraDeOuro, erroVinculo, errosEscopo, escopoInvalido, form.name, irParaCampoSerie, onSave, tipo]);
+  }, [buildPayload, colorTaken, erroVinculo, errosEscopo, errosFrequencia, escopoInvalido, form.name, irParaCampoSerie, onSave, tipo]);
 
   const skipNavBlockRef = useRef(false);
 
@@ -1013,7 +1056,7 @@ export function SerieEditForm({
     if (!id) return;
     focoPendente.current = null;
     focarElemento(id);
-  }, [secoesAbertas]);
+  }, [avancadasAbertas]);
 
   const copyHashtags = async (value: string) => {
     if (!value.trim()) return;
@@ -1027,8 +1070,16 @@ export function SerieEditForm({
   const selectedPilar = pilares.find(item => item.id === form.pilarPrincipalId) ?? null;
   const pilarChoices = pilares.filter(item => item.ativo || item.id === form.pilarPrincipalId);
   const funcaoDescription = FUNCAO_OPTIONS.find(option => option.value === form.funcaoPadrao)?.description ?? null;
-  const formatoOptions = collectFormatoSuggestions([...usedFormatoValues, ...form.formatoVisualPadrao]);
+  const formatoOptions = normalizeFormatoList([...FORMATOS_VISUAIS_PADRAO, ...usedFormatoValues, ...form.formatoVisualPadrao]);
   const serieForMetrics = useMemo(() => buildPayload(), [buildPayload]);
+  const seriesVinculadasFamilia = useMemo(
+    () => (tipo === 'familia'
+      ? filhosDaSerie(form.id, series)
+        .map(no => series.find(item => item.id === no.id))
+        .filter((item): item is Serie => Boolean(item))
+      : []),
+    [form.id, series, tipo],
+  );
 
   const [confirmParent, setConfirmParent] = useState<{ next: string | null; message: string } | null>(null);
   const existe = series.some(item => item.id === form.id);
@@ -1066,15 +1117,6 @@ export function SerieEditForm({
     ? (templateEscolhidoId ? `tpl:${templateEscolhidoId}` : 'proprio')
     : (tipo === 'quadro' ? 'herdar' : 'nenhum');
 
-  const alternarSecao = (secao: SecaoSerie) => {
-    setSecoesAbertas(atual => ({ ...atual, [secao]: !atual[secao] }));
-  };
-  const resumoDirecao = rotuloFuncaoPadrao(form.funcaoPadrao) ?? 'Sem objetivo definido';
-  const resumoModelo = modoModelo === 'nenhum'
-    ? 'Sem modelo definido'
-    : templateEscolhidoId
-      ? (roteiroTemplates.find(item => item.id === templateEscolhidoId)?.nome ?? 'Estrutura própria')
-      : (form.estruturaRoteiro.trim() ? 'Estrutura própria' : 'Sem modelo definido');
   const modoSequencia = lerModoSequencia(form.modoSequencia) ?? 'ordem_temporada';
   const limiteSerieSemana = limiteRegraDeOuro(state.editorial.avisos);
   const metaGeralSemanal = state.editorial.preferencias?.limiteSemanal ?? null;
@@ -1082,131 +1124,7 @@ export function SerieEditForm({
     form.plataformas.find(item => item.platformId === conta.id)?.legenda ?? ''
   ).trim().length > 0).length;
 
-  const renderCamposMeta = (notaAdicional?: string) => (
-    <div className="stack-sm pt-1">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div>
-          <FieldLabel required>Quantidade</FieldLabel>
-          <input
-            id="serie-meta-quantidade"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            aria-label="Quantidade"
-            aria-invalid={erroRegraDeOuro ? true : undefined}
-            aria-describedby={erroRegraDeOuro ? 'serie-meta-regra-de-ouro' : undefined}
-            style={erroRegraDeOuro ? { borderColor: 'var(--danger)' } : undefined}
-            value={form.frequenciaVezes ?? 1}
-            onChange={event => {
-              const parsed = parseVezes(event.target.value);
-              if (event.target.value.trim() && parsed === null) return;
-              setForm(previous => ({ ...previous, frequenciaVezes: parsed ?? 1 }));
-            }}
-            className={inputClass}
-          />
-        </div>
-        <div>
-          <FieldLabel required>Período</FieldLabel>
-          <SelectField
-            block
-            ariaLabel="Período"
-            value={form.frequenciaUnidade || 'semana'}
-            onChange={frequenciaUnidade => setForm(previous => ({
-              ...previous,
-              frequenciaUnidade: frequenciaUnidade || 'semana',
-            }))}
-            options={UNIDADES_FREQUENCIA.map(item => ({ value: item.value, label: item.label }))}
-          />
-        </div>
-        <div>
-          <FieldLabel optional>Data de início</FieldLabel>
-          <input
-            id="serie-inicio"
-            type="date"
-            aria-label="Data de início"
-            aria-describedby={quinzenaSemInicio ? 'serie-inicio-ciclo' : undefined}
-            value={form.frequenciaAPartirDe}
-            onChange={event => setForm(previous => ({
-              ...previous,
-              frequenciaAPartirDe: event.target.value,
-            }))}
-            className={cn(inputClass, 'scroll-mt-28')}
-          />
-          {quinzenaSemInicio ? (
-            <p
-              id="serie-inicio-ciclo"
-              className="mt-1.5 t-meta"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Sem data, os ciclos de 14 dias começam na segunda da semana em que você ativa a meta.
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <label className="flex items-center gap-2 w-fit cursor-pointer">
-        <input
-          type="checkbox"
-          checked={form.acompanharContinuidade}
-          onChange={event => setForm(previous => ({ ...previous, acompanharContinuidade: event.target.checked }))}
-          className="h-4 w-4 accent-[var(--brand-accent)]"
-        />
-        <Text variant="body" as="span">Acompanhar continuidade na Saúde</Text>
-      </label>
-      {erroRegraDeOuro ? (
-        <div className="flex items-center gap-1">
-          <p id="serie-meta-regra-de-ouro" className="t-meta" style={{ color: 'var(--danger)' }}>{erroRegraDeOuro}</p>
-          <AjudaDaRegraDeOuro />
-        </div>
-      ) : null}
-      <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-        {formatarResumoMeta(form.frequenciaVezes, form.frequenciaUnidade || 'semana', form.frequenciaAPartirDe)}
-        {notaAdicional ? ` · ${notaAdicional}` : ''}
-      </Text>
-    </div>
-  );
-
-  // Série já gravada: a meta é editada no chip (mesmo store do cabeçalho e da Continuidade).
-  // Na criação ainda não há série para gravar, então os campos completos continuam aqui.
   const serieGravada = Boolean(initial.id && state.series.some(item => item.id === initial.id));
-  const aplicarFrequencia = (frequencia: FrequenciaGravada) => {
-    const campos = {
-      temMeta: frequencia.vezes != null,
-      frequenciaVezes: frequencia.vezes,
-      frequenciaUnidade: frequencia.unidade ?? 'semana',
-      frequenciaAPartirDe: frequencia.aPartirDe ?? '',
-    };
-    // Já gravado pelo chip: não conta como alteração pendente do formulário.
-    initialSnapshot.current.form = { ...initialSnapshot.current.form, ...campos };
-    setForm(previous => ({ ...previous, ...campos }));
-  };
-  const renderChipDaMeta = (notaAdicional?: string) => (
-    <div className="stack-sm scroll-mt-28">
-      <span className="inline-flex items-center">
-        <FieldLabel optional>Ritmo de episódios</FieldLabel>
-        <Ajuda
-          rotulo="Sobre o ritmo de episódios"
-          texto={[
-            'O ritmo é salvo ao confirmar o ajuste, no mesmo lugar do cabeçalho e da Continuidade.',
-            notaAdicional,
-            form.usaTemporadas ? 'O ritmo de cada temporada fica em Quadros e temporadas.' : '',
-          ].filter(Boolean).join(' ')}
-        />
-      </span>
-      <FrequenciaChip id="serie-meta" serieId={initial.id!} className="w-fit" onSalvo={aplicarFrequencia} />
-      {form.temMeta ? (
-        <label className="flex items-center gap-2 w-fit cursor-pointer">
-          <input
-            type="checkbox"
-            checked={form.acompanharContinuidade}
-            onChange={event => setForm(previous => ({ ...previous, acompanharContinuidade: event.target.checked }))}
-            className="h-4 w-4 accent-[var(--brand-accent)]"
-          />
-          <Text variant="body" as="span">Acompanhar continuidade na Saúde</Text>
-        </label>
-      ) : null}
-    </div>
-  );
 
   const renderBlocoModeloRoteiro = (isQuadro: boolean) => (
     <div className="stack-sm">
@@ -1340,7 +1258,90 @@ export function SerieEditForm({
                     rows={3}
                     className={cn(inputClass, 'resize-y leading-relaxed')}
                   />
+                  <Text variant="meta" as="p" className="mt-1.5 text-[var(--text-secondary)]">
+                    {AJUDA_HIERARQUIA}
+                  </Text>
                 </div>
+              </Surface>
+
+              <Surface id="familia-frequencia" variant="outlined" padding="lg" className="scroll-mt-28 stack-md">
+                <ToggleRow
+                  id="familia-frequencia-toggle"
+                  title="Definir frequência compartilhada"
+                  enabled={form.familiaFrequenciaAtiva}
+                  onToggle={() => setForm(previous => ({ ...previous, familiaFrequenciaAtiva: !previous.familiaFrequenciaAtiva }))}
+                >
+                  <div className="stack-xs">
+                    <Text variant="bodyStrong" as="span">
+                      Definir frequência compartilhada
+                    </Text>
+                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                      Quando ativada, as séries vinculadas contribuem juntas para uma faixa coletiva da família.
+                    </Text>
+                  </div>
+                </ToggleRow>
+
+                {form.familiaFrequenciaAtiva ? (
+                  <div className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                    <CamposDaMeta
+                      idPrefix="familia-freq"
+                      minimo={form.frequenciaMinimo}
+                      vezes={form.frequenciaVezesStr}
+                      maximo={form.frequenciaMaximo}
+                      unidade={form.frequenciaUnidade}
+                      inicio={form.frequenciaAPartirDe}
+                      onMinimo={frequenciaMinimo => setForm(previous => ({ ...previous, frequenciaMinimo }))}
+                      onVezes={frequenciaVezesStr => setForm(previous => ({ ...previous, frequenciaVezesStr }))}
+                      onMaximo={frequenciaMaximo => setForm(previous => ({ ...previous, frequenciaMaximo }))}
+                      onUnidade={frequenciaUnidade => setForm(previous => ({ ...previous, frequenciaUnidade }))}
+                      onInicio={frequenciaAPartirDe => setForm(previous => ({ ...previous, frequenciaAPartirDe }))}
+                      erros={errosFrequenciaPorCampo}
+                    />
+
+                    <div className="stack-xs border-t border-[var(--border-subtle)] pt-3">
+                      <Text variant="label" as="p" className="text-[var(--text-secondary)]">
+                        Séries vinculadas a esta família
+                      </Text>
+                      {seriesVinculadasFamilia.length === 0 ? (
+                        <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+                          Nenhuma série vinculada ainda. Vincule séries existentes escolhendo esta família no cadastro da série.
+                        </Text>
+                      ) : (
+                        <div className="stack-xs">
+                          {seriesVinculadasFamilia.map(filha => {
+                            const modoFilha = modoDaSerie(filha);
+                            const sitFilha = situacaoDaSerie(filha);
+                            return (
+                              <div
+                                key={filha.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                    style={{ backgroundColor: filha.cor || 'var(--brand-accent)' }}
+                                    aria-hidden
+                                  />
+                                  <Text variant="body" as="span" className="truncate text-[var(--text-primary)]">
+                                    {filha.name}
+                                  </Text>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <Badge variant="neutral">{ROTULO_MODO_PARTICIPACAO[modoFilha]}</Badge>
+                                  {sitFilha !== 'ativa' ? (
+                                    <Badge variant={sitFilha === 'pausada' ? 'warning' : 'neutral'}>
+                                      {ROTULO_SITUACAO_SERIE[sitFilha]}
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
               </Surface>
 
               <CollapsibleSection
@@ -1397,27 +1398,15 @@ export function SerieEditForm({
                 </div>
               ) : null}
 
-              {/* 1. Identidade */}
+              {/* Camada principal (sempre visível) */}
               <section id="serie-identidade" aria-labelledby="serie-identidade-titulo" className="scroll-mt-28 stack-md">
                 <CabecalhoSecao
                   id="serie-identidade-titulo"
-                  titulo="Identidade"
-                  subtitulo="Nome, aparência, organização, direção editorial e modelo de criação."
+                  titulo="Essencial da série"
+                  subtitulo="Nome, descrição, vínculo, pilar, função e como esta série participa do planejamento."
                 />
 
                 <Surface variant="outlined" padding="lg" className="stack-lg">
-                  <div>
-                    <FieldLabel optional>Capa</FieldLabel>
-                    <CoverUploadField
-                      appearance="series"
-                      value={form.capaUrl}
-                      onChange={capaUrl => setForm(previous => ({ ...previous, capaUrl }))}
-                      itemId={form.id}
-                      title={form.name.trim() || 'Série'}
-                      plain
-                    />
-                  </div>
-
                   <div className="scroll-mt-28">
                     <label htmlFor="serie-nome">
                       <FieldLabel required>Nome da série</FieldLabel>
@@ -1447,20 +1436,20 @@ export function SerieEditForm({
                       value={form.notes}
                       onChange={event => setForm(previous => ({ ...previous, notes: event.target.value }))}
                       placeholder="Sobre o que é essa série?"
-                      rows={4}
-                      className={cn(inputClass, 'min-h-[96px] resize-y leading-relaxed')}
+                      rows={3}
+                      className={cn(inputClass, 'min-h-[84px] resize-y leading-relaxed')}
                     />
                   </div>
 
                   <div className="grid-form">
                     <div className="scroll-mt-28">
                       <label htmlFor="serie-familia">
-                        <FieldLabel optional>Família</FieldLabel>
+                        <FieldLabel optional>Família ou série superior</FieldLabel>
                       </label>
                       <SelectField
                         id="serie-familia"
                         block
-                        ariaLabel="Família"
+                        ariaLabel="Família ou série superior"
                         value={form.parentId ?? ''}
                         onChange={parentId => {
                           const next = parentId || null;
@@ -1480,6 +1469,9 @@ export function SerieEditForm({
                           ...opcoesDoPai.map(item => ({ value: item.id, label: item.name })),
                         ]}
                       />
+                      <Text variant="meta" as="p" className="mt-1.5 text-[var(--text-tertiary)]">
+                        {AJUDA_HIERARQUIA}
+                      </Text>
                       {erroVinculo && (tentouSalvar || form.parentId) ? (
                         <p className="mt-1.5 t-meta" style={{ color: 'var(--danger)' }}>{erroVinculo}</p>
                       ) : null}
@@ -1487,12 +1479,12 @@ export function SerieEditForm({
 
                     <div className="scroll-mt-28">
                       <label htmlFor="serie-pilar">
-                        <FieldLabel optional>Pilar editorial</FieldLabel>
+                        <FieldLabel optional>Pilar principal</FieldLabel>
                       </label>
                       <SelectField
                         id="serie-pilar"
                         block
-                        ariaLabel="Pilar editorial"
+                        ariaLabel="Pilar principal"
                         value={form.pilarPrincipalId ?? ''}
                         leadingIcon={selectedPilar ? (
                           <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: selectedPilar.cor }} />
@@ -1510,6 +1502,50 @@ export function SerieEditForm({
                     </div>
                   </div>
 
+                  <div className="scroll-mt-28">
+                    <label htmlFor="serie-objetivo">
+                      <FieldLabel optional>Função padrão</FieldLabel>
+                    </label>
+                    <SelectField
+                      id="serie-objetivo"
+                      block
+                      ariaLabel="Função padrão"
+                      value={form.funcaoPadrao ?? ''}
+                      onChange={value => setForm(previous => ({
+                        ...previous,
+                        funcaoPadrao: (value || null) as typeof previous.funcaoPadrao,
+                      }))}
+                      options={[
+                        { value: '', label: 'Sem função definida' },
+                        ...FUNCAO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
+                      ]}
+                    />
+                    {funcaoDescription ? (
+                      <Text variant="meta" className="mt-1.5 block text-[var(--text-tertiary)]">
+                        {funcaoDescription}
+                      </Text>
+                    ) : null}
+                  </div>
+
+                  <div id="serie-participacao" className="scroll-mt-28 stack-xs">
+                    <FieldLabel>Participação no planejamento</FieldLabel>
+                    <ChoiceChips
+                      label="Participação no planejamento"
+                      value={form.modoParticipacao}
+                      onChange={valor => {
+                        if (!valor) return;
+                        setForm(previous => ({ ...previous, modoParticipacao: valor }));
+                      }}
+                      options={MODOS_PARTICIPACAO.map(modo => ({
+                        value: modo,
+                        label: ROTULO_MODO_PARTICIPACAO[modo],
+                      }))}
+                    />
+                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                      {DESCRICAO_MODO_PARTICIPACAO[form.modoParticipacao]}
+                    </Text>
+                  </div>
+
                   <div id="serie-cor" tabIndex={-1} className="scroll-mt-28 outline-none">
                     <FieldLabel>Cor da série</FieldLabel>
                     <EntityColorPicker
@@ -1521,134 +1557,81 @@ export function SerieEditForm({
                     {erroCor ? <p className="mt-1.5 t-meta" style={{ color: 'var(--danger)' }}>{erroCor}</p> : null}
                   </div>
                 </Surface>
-
-                <FichaSecao
-                  id="serie-direcao"
-                  title="Direção editorial"
-                  summary={resumoDirecao}
-                  open={secoesAbertas.direcao}
-                  onToggle={() => alternarSecao('direcao')}
-                >
-                  <div className="scroll-mt-28">
-                    <label htmlFor="serie-objetivo">
-                      <FieldLabel optional>Objetivo padrão</FieldLabel>
-                    </label>
-                    <SelectField
-                      id="serie-objetivo"
-                      block
-                      ariaLabel="Objetivo padrão"
-                      value={form.funcaoPadrao ?? ''}
-                      onChange={value => setForm(previous => ({
-                        ...previous,
-                        funcaoPadrao: (value || null) as typeof previous.funcaoPadrao,
-                      }))}
-                      options={[
-                        { value: '', label: 'Sem objetivo definido' },
-                        ...FUNCAO_OPTIONS.map(option => ({ value: option.value, label: option.label })),
-                      ]}
-                    />
-                    {funcaoDescription ? (
-                      <Text variant="meta" className="mt-1.5 block text-[var(--text-tertiary)]">
-                        {funcaoDescription}
-                      </Text>
-                    ) : null}
-                  </div>
-
-                  <div id="serie-esforco" tabIndex={-1} className="scroll-mt-28 outline-none stack-sm">
-                    <FieldLabel optional>Esforço de produção</FieldLabel>
-                    <ChoiceChips
-                      label="Esforço de produção"
-                      value={form.energiaPadrao}
-                      onChange={energiaPadrao => setForm(previous => ({ ...previous, energiaPadrao }))}
-                      options={ENERGIA_NIVEIS.map(value => ({ value, label: ENERGIA_LABELS[value] }))}
-                    />
-                  </div>
-                </FichaSecao>
-
-                <FichaSecao
-                  id="serie-modelo"
-                  title="Modelo de criação"
-                  summary={resumoModelo}
-                  open={secoesAbertas.modelo}
-                  onToggle={() => alternarSecao('modelo')}
-                >
-                  {renderBlocoModeloRoteiro(false)}
-                  <div>
-                    <label htmlFor="serie-orientacoes">
-                      <FieldLabel optional>Orientações editoriais</FieldLabel>
-                    </label>
-                    <textarea
-                      id="serie-orientacoes"
-                      value={form.orientacoesEditoriais}
-                      onChange={event => setForm(previous => ({ ...previous, orientacoesEditoriais: event.target.value }))}
-                      placeholder="Proposta da série, motivos para salvar ou compartilhar e outros direcionamentos…"
-                      rows={8}
-                      className={cn(inputClass, 'min-h-[180px] resize-y leading-relaxed')}
-                    />
-                  </div>
-                </FichaSecao>
               </section>
 
-              {/* 2. Ritmo e metas */}
-              <section id="serie-ritmo" aria-labelledby="serie-ritmo-titulo" className="scroll-mt-28 stack-md">
-                <CabecalhoSecao
-                  id="serie-ritmo-titulo"
-                  titulo="Ritmo e metas"
-                  subtitulo="Cadência de episódios, regras por conta ou formato, pausas e sequência."
-                />
+              {/* Camada avançada (recolhida por padrão) */}
+              <CollapsibleSection
+                id="serie-avancadas"
+                title="Configurações avançadas"
+                description="Frequência, continuidade, energia, formato visual, redes, roteiro, legendas, hashtags, YouTube e temporadas."
+                open={avancadasAbertas}
+                onOpenChange={setAvancadasAbertas}
+              >
+                {/* Frequência (somente quando Recorrente) */}
+                {form.modoParticipacao === 'recorrente' ? (
+                  <div id="serie-ritmo" className="scroll-mt-28 stack-md">
+                    <Text variant="itemTitle" as="h3">Frequência</Text>
+                    <Surface variant="info" padding="md" className="stack-xs">
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+                        <div className="inline-flex flex-wrap items-center gap-1">
+                          <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
+                            Limite por série (Regra de Ouro):
+                          </Text>
+                          <Text variant="bodyStrong" as="span" className="tabular-nums">
+                            até {limiteSerieSemana} por semana
+                          </Text>
+                          <AjudaDaRegraDeOuro />
+                        </div>
+                        <div className="inline-flex flex-wrap items-center gap-1">
+                          <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
+                            Meta geral semanal:
+                          </Text>
+                          <Text variant="bodyStrong" as="span" className="tabular-nums">
+                            {metaGeralSemanal != null ? `${metaGeralSemanal} por semana` : 'não definida'}
+                          </Text>
+                        </div>
+                      </div>
+                    </Surface>
 
-                <Surface variant="outlined" padding="lg" className="stack-lg">
-                  <Surface variant="info" padding="md" className="stack-xs">
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
-                      <div className="inline-flex flex-wrap items-center gap-1">
-                        <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
-                          Limite por série (Regra de Ouro):
-                        </Text>
-                        <Text variant="bodyStrong" as="span" className="tabular-nums">
-                          até {limiteSerieSemana} por semana
-                        </Text>
-                        <AjudaDaRegraDeOuro />
-                      </div>
-                      <div className="inline-flex flex-wrap items-center gap-1">
-                        <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
-                          Meta geral semanal:
-                        </Text>
-                        <Text variant="bodyStrong" as="span" className="tabular-nums">
-                          {metaGeralSemanal != null ? `${metaGeralSemanal} por semana` : 'não definida'}
-                        </Text>
-                      </div>
-                    </div>
-                  </Surface>
+                    <CamposDaMeta
+                      idPrefix="serie-freq"
+                      minimo={form.frequenciaMinimo}
+                      vezes={form.frequenciaVezesStr}
+                      maximo={form.frequenciaMaximo}
+                      unidade={form.frequenciaUnidade}
+                      inicio={form.frequenciaAPartirDe}
+                      onMinimo={frequenciaMinimo => setForm(previous => ({ ...previous, frequenciaMinimo }))}
+                      onVezes={frequenciaVezesStr => setForm(previous => ({ ...previous, frequenciaVezesStr }))}
+                      onMaximo={frequenciaMaximo => setForm(previous => ({ ...previous, frequenciaMaximo }))}
+                      onUnidade={frequenciaUnidade => setForm(previous => ({ ...previous, frequenciaUnidade }))}
+                      onInicio={frequenciaAPartirDe => setForm(previous => ({ ...previous, frequenciaAPartirDe }))}
+                      linkDaRegraDeOuro
+                      erros={errosFrequenciaPorCampo}
+                    />
+                  </div>
+                ) : (
+                  <div id="serie-ritmo" className="scroll-mt-28">
+                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                      {form.modoParticipacao === 'alternada'
+                        ? 'Série alternada contribui para a frequência coletiva da família. Altere para Recorrente acima se quiser definir frequência própria.'
+                        : 'Série sob demanda não tem frequência obrigatória. Altere para Recorrente acima se quiser definir uma faixa de frequência.'}
+                    </Text>
+                  </div>
+                )}
 
-                  {serieGravada ? renderChipDaMeta() : (
-                    <>
-                      <div className="scroll-mt-28">
-                        <label htmlFor="serie-meta">
-                          <FieldLabel optional>Ritmo de episódios</FieldLabel>
-                        </label>
-                        <SelectField
-                          id="serie-meta"
-                          block
-                          ariaLabel="Ritmo de episódios"
-                          value={form.temMeta ? 'com-meta' : 'sem-meta'}
-                          onChange={valor => {
-                            const ativar = valor === 'com-meta';
-                            setForm(previous => ({
-                              ...previous,
-                              temMeta: ativar,
-                              frequenciaVezes: ativar ? (previous.frequenciaVezes ?? 1) : null,
-                              frequenciaUnidade: ativar ? (previous.frequenciaUnidade || 'semana') : 'semana',
-                            }));
-                          }}
-                          options={[
-                            { value: 'sem-meta', label: 'Sem meta definida' },
-                            { value: 'com-meta', label: 'Definir meta' },
-                          ]}
-                        />
-                      </div>
-                      {form.temMeta ? renderCamposMeta() : null}
-                    </>
-                  )}
+                {/* Continuidade e espaçamento */}
+                <div className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                  <Text variant="itemTitle" as="h3">Continuidade e espaçamento</Text>
+                  <label className="flex items-center gap-2 w-fit cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.acompanharContinuidade}
+                      onChange={event => setForm(previous => ({ ...previous, acompanharContinuidade: event.target.checked }))}
+                      className="h-4 w-4 accent-[var(--brand-accent)]"
+                    />
+                    <Text variant="body" as="span">Acompanhar continuidade na Saúde</Text>
+                  </label>
+
                   {initial.acompanhamentos !== undefined ? (
                     <RegrasPorContaEFormato
                       serieId={form.id}
@@ -1658,7 +1641,9 @@ export function SerieEditForm({
                       onChange={setLinhasEscopo}
                     />
                   ) : null}
+
                   {serieGravada ? <PausasDaSerie serieId={form.id} /> : null}
+
                   <div className="scroll-mt-28">
                     <span className="inline-flex items-center">
                       <label htmlFor="serie-modo-sequencia">
@@ -1685,19 +1670,41 @@ export function SerieEditForm({
                       ]}
                     />
                   </div>
-                </Surface>
-              </section>
+                </div>
 
-              {/* 3. Contas e legendas */}
-              <section id="serie-contas" aria-labelledby="serie-contas-titulo" className="scroll-mt-28 stack-md">
-                <CabecalhoSecao
-                  id="serie-contas-titulo"
-                  titulo="Contas e legendas"
-                  subtitulo="Contas de destino, formatos habituais, legenda-base e textos por rede."
-                />
+                {/* Energia e Formato visual */}
+                <div className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                  <div id="serie-esforco" tabIndex={-1} className="scroll-mt-28 outline-none stack-sm">
+                    <FieldLabel optional>Energia</FieldLabel>
+                    <ChoiceChips
+                      label="Energia"
+                      value={form.energiaPadrao}
+                      onChange={energiaPadrao => setForm(previous => ({ ...previous, energiaPadrao }))}
+                      options={ENERGIA_NIVEIS.map(value => ({ value, label: ENERGIA_LABELS[value] }))}
+                    />
+                  </div>
 
-                <Surface variant="outlined" padding="lg" className="stack-lg">
-                  <Text variant="itemTitle" as="h3">Destinos e formatos</Text>
+                  <div id="serie-formatos" tabIndex={-1} className="scroll-mt-28 outline-none stack-sm">
+                    <FieldLabel optional>Formato visual</FieldLabel>
+                    <MultiChoiceField
+                      id="serie-formato-publicacao"
+                      label="Formato visual"
+                      value={form.formatoVisualPadrao}
+                      onChange={formatoVisualPadrao => setForm(previous => ({ ...previous, formatoVisualPadrao }))}
+                      options={formatoOptions}
+                      placeholder="Outro formato visual…"
+                    />
+                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                      {form.formatoVisualPadrao[0]
+                        ? `Padrão dos novos episódios: ${form.formatoVisualPadrao[0]}.`
+                        : 'O primeiro formato visual marcado é o padrão dos novos episódios.'}
+                    </Text>
+                  </div>
+                </div>
+
+                {/* Redes prioritárias e destinos */}
+                <div id="serie-contas" className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                  <Text variant="itemTitle" as="h3">Redes prioritárias e destinos</Text>
                   <div>
                     <FieldLabel optional>Contas de destino</FieldLabel>
                     {contas.length === 0 ? (
@@ -1714,25 +1721,30 @@ export function SerieEditForm({
                     )}
                   </div>
                   {renderFormatosDosDestinos('serie')}
-                  <div id="serie-formatos" tabIndex={-1} className="scroll-mt-28 outline-none stack-sm">
-                    <FieldLabel optional>Formatos habituais de publicação</FieldLabel>
-                    <MultiChoiceField
-                      id="serie-formato-publicacao"
-                      label="Formatos habituais de publicação"
-                      value={form.formatoVisualPadrao}
-                      onChange={formatoVisualPadrao => setForm(previous => ({ ...previous, formatoVisualPadrao }))}
-                      options={formatoOptions}
-                    />
-                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                      {form.formatoVisualPadrao[0]
-                        ? `Padrão dos novos episódios: ${form.formatoVisualPadrao[0]}.`
-                        : 'O primeiro formato marcado é o padrão dos novos episódios.'}
-                    </Text>
-                  </div>
-                </Surface>
+                </div>
 
-                <Surface variant="outlined" padding="lg" className="stack-lg">
-                  <Text variant="itemTitle" as="h3">Textos de publicação</Text>
+                {/* Estrutura de roteiro e Motivos salvar/enviar */}
+                <div className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                  <Text variant="itemTitle" as="h3">Estrutura de roteiro e orientações</Text>
+                  {renderBlocoModeloRoteiro(false)}
+                  <div>
+                    <label htmlFor="serie-orientacoes">
+                      <FieldLabel optional>Motivos para salvar ou enviar</FieldLabel>
+                    </label>
+                    <textarea
+                      id="serie-orientacoes"
+                      value={form.orientacoesEditoriais}
+                      onChange={event => setForm(previous => ({ ...previous, orientacoesEditoriais: event.target.value }))}
+                      placeholder="Proposta da série, motivos para salvar ou compartilhar e outros direcionamentos…"
+                      rows={5}
+                      className={cn(inputClass, 'min-h-[120px] resize-y leading-relaxed')}
+                    />
+                  </div>
+                </div>
+
+                {/* Legendas, Hashtags e YouTube */}
+                <div className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                  <Text variant="itemTitle" as="h3">Legendas, hashtags e YouTube</Text>
                   <LegendaBaseField
                     id={`serie-legenda-base-${form.id}`}
                     label="Legenda-base"
@@ -1772,18 +1784,24 @@ export function SerieEditForm({
                       })}
                     </div>
                   )}
-                </Surface>
-              </section>
+                </div>
 
-              {/* 4. Quadros e temporadas */}
-              <section id="serie-quadros" aria-labelledby="serie-quadros-titulo" className="scroll-mt-28 stack-md">
-                <CabecalhoSecao
-                  id="serie-quadros-titulo"
-                  titulo="Quadros e temporadas"
-                  subtitulo="Organização interna da série em temporadas e quadros."
-                />
+                {/* Capa */}
+                <div className="border-t border-[var(--border-subtle)] pt-4 stack-sm">
+                  <FieldLabel optional>Capa da série</FieldLabel>
+                  <CoverUploadField
+                    appearance="series"
+                    value={form.capaUrl}
+                    onChange={capaUrl => setForm(previous => ({ ...previous, capaUrl }))}
+                    itemId={form.id}
+                    title={form.name.trim() || 'Série'}
+                    plain
+                  />
+                </div>
 
-                <Surface variant="outlined" padding="lg" className="stack-lg">
+                {/* Temporadas e quadros */}
+                <div id="serie-quadros" className="border-t border-[var(--border-subtle)] pt-4 stack-md">
+                  <Text variant="itemTitle" as="h3">Temporadas e quadros</Text>
                   <label className="flex w-fit cursor-pointer items-start gap-2">
                     <input
                       type="checkbox"
@@ -1813,8 +1831,8 @@ export function SerieEditForm({
                       Quadros e temporadas ficam disponíveis depois de criar a série.
                     </Text>
                   )}
-                </Surface>
-              </section>
+                </div>
+              </CollapsibleSection>
 
               {!inModal ? (
                 <div className="hidden flex-wrap items-center justify-end gap-2 lg:flex">
@@ -1863,10 +1881,10 @@ export function SerieEditForm({
 
                   {!form.parentId || erroVinculo ? (
                     <div>
-                      <FieldLabel required>Série</FieldLabel>
+                      <FieldLabel required>Série superior</FieldLabel>
                       <SelectField
                         block
-                        ariaLabel="Série"
+                        ariaLabel="Série superior"
                         value={form.parentId ?? ''}
                         onChange={parentId => setForm(previous => ({ ...previous, parentId: parentId || null }))}
                         options={[
@@ -1874,11 +1892,18 @@ export function SerieEditForm({
                           ...opcoesDoPai.map(item => ({ value: item.id, label: item.name })),
                         ]}
                       />
+                      <Text variant="meta" as="p" className="mt-1.5 text-[var(--text-tertiary)]">
+                        {AJUDA_HIERARQUIA}
+                      </Text>
                       {erroVinculo ? (
                         <p className="mt-1.5 t-meta" style={{ color: 'var(--danger)' }}>{erroVinculo}</p>
                       ) : null}
                     </div>
-                  ) : null}
+                  ) : (
+                    <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+                      {AJUDA_HIERARQUIA}
+                    </Text>
+                  )}
 
                   <div>
                     <label htmlFor="serie-descricao">
@@ -1930,7 +1955,7 @@ export function SerieEditForm({
 
                 <CollapsibleSection
                   id="quadro-personalizar"
-                  title="Personalizar padrões da série"
+                  title="Configurações avançadas"
                   description="Cada configuração começa em “Usar da série”. Altere apenas quando o quadro tiver uma necessidade própria."
                   defaultOpen={Boolean(erroCor)}
                 >
@@ -2128,13 +2153,14 @@ export function SerieEditForm({
 
                 {quadroFormatosProprios ? (
                   <div>
-                    <FieldLabel optional>Formatos do quadro</FieldLabel>
+                    <FieldLabel optional>Formato visual do quadro</FieldLabel>
                     <MultiChoiceField
                       id="quadro-formato-publicacao"
-                      label="Formatos do quadro"
+                      label="Formato visual do quadro"
                       value={form.formatoVisualPadrao}
                       onChange={formatoVisualPadrao => setForm(previous => ({ ...previous, formatoVisualPadrao }))}
                       options={formatoOptions}
+                      placeholder="Outro formato visual…"
                     />
                   </div>
                 ) : null}

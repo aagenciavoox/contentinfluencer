@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expectativaNoIntervalo, lerFrequencia } from './frequenciaSerie.ts';
+import { avaliarFaixaFrequencia, expectativaNoIntervalo, lerFrequencia } from './frequenciaSerie.ts';
 
 const SEMANA = { inicio: '2026-10-12', fim: '2026-10-18' };
 const TRES_DIAS = { inicio: '2026-10-11', fim: '2026-10-13' };
@@ -110,5 +110,47 @@ function testBlocosFechadosDoCalendario() {
 
 testAntesDaPartidaNaoConta();
 testBlocosFechadosDoCalendario();
+
+function testFaixaFlexivel() {
+  // Só máximo preenchido: nunca dispara abaixo-minimo
+  assert.equal(avaliarFaixaFrequencia(0, { maximo: 2 }), 'permitido');
+  assert.equal(avaliarFaixaFrequencia(2, { maximo: 2 }), 'permitido');
+  assert.equal(avaliarFaixaFrequencia(3, { maximo: 2 }), 'excesso');
+
+  // Só meta (vezes) preenchida: abaixo é aceitavel, na meta é atingido, acima é permitido
+  assert.equal(avaliarFaixaFrequencia(0, { meta: 2 }), 'aceitavel');
+  assert.equal(avaliarFaixaFrequencia(1, { vezes: 2 }), 'aceitavel');
+  assert.equal(avaliarFaixaFrequencia(2, { meta: 2 }), 'atingido');
+  assert.equal(avaliarFaixaFrequencia(4, { meta: 2 }), 'permitido');
+
+  // Faixa completa: minimo=1, meta=2, maximo=4
+  const faixa = { minimo: 1, meta: 2, maximo: 4 };
+  assert.equal(avaliarFaixaFrequencia(0, faixa), 'abaixo-minimo');
+  assert.equal(avaliarFaixaFrequencia(1, faixa), 'aceitavel');
+  assert.equal(avaliarFaixaFrequencia(2, faixa), 'atingido');
+  assert.equal(avaliarFaixaFrequencia(3, faixa), 'permitido');
+  assert.equal(avaliarFaixaFrequencia(4, faixa), 'permitido');
+  assert.equal(avaliarFaixaFrequencia(5, faixa), 'excesso');
+
+  // Só mínimo
+  assert.equal(avaliarFaixaFrequencia(0, { minimo: 1 }), 'abaixo-minimo');
+  assert.equal(avaliarFaixaFrequencia(1, { minimo: 1 }), 'atingido');
+  assert.equal(avaliarFaixaFrequencia(2, { minimo: 1 }), 'permitido');
+
+  // Sem meta
+  assert.equal(avaliarFaixaFrequencia(0, {}), 'sem-meta');
+  assert.equal(avaliarFaixaFrequencia(2, null), 'sem-meta');
+
+  // lerFrequencia com mínimo/máximo
+  const soMaximo = lerFrequencia({ unidade: 'semana', maximo: 3 });
+  assert.deepEqual(soMaximo, { vezes: null, maximo: 3, unidade: 'semana', aPartirDe: null });
+  assert.equal(expectativaNoIntervalo(soMaximo, SEMANA.inicio, SEMANA.fim), 0);
+
+  const completa = lerFrequencia({ unidade: 'semana', minimo: 1, meta: 2, maximo: 4 });
+  assert.deepEqual(completa, { vezes: 2, minimo: 1, maximo: 4, unidade: 'semana', aPartirDe: null });
+  assert.equal(expectativaNoIntervalo(completa, SEMANA.inicio, SEMANA.fim), 2);
+}
+
+testFaixaFlexivel();
 
 console.log('frequenciaSerie tests passed');

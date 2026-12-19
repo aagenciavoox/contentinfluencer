@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Check, Download, Layers, Minus, Target, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Check, Download, ImageIcon, Layers, ListChecks, Minus, Tag, Target, Trash2, X } from 'lucide-react';
 import { AppButton } from '../../../components/ui/AppButton';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { useIsMobile } from '../../../hooks/useIsMobile';
@@ -21,6 +21,9 @@ interface CreationSelectionBarProps {
   onChangeStatus: () => void;
   onChangeSeries: () => void;
   onChangePillar: () => void;
+  onChangeFuncao?: () => void;
+  onChangeTemas?: () => void;
+  onChangeFormato?: () => void;
   onExport: () => void;
   onDelete: () => void;
   onCancel: () => void;
@@ -65,6 +68,7 @@ function selectionDetail({
 export function CreationSelectionBar({
   selectedCount, availableCount, hiddenSelectedCount, selectedNoun, availableNoun,
   isExporting, onToggleAll, onChangeStatus, onChangeSeries, onChangePillar,
+  onChangeFuncao, onChangeTemas, onChangeFormato,
   onExport, onDelete, onCancel,
 }: CreationSelectionBarProps) {
   const isMobile = useIsMobile();
@@ -77,6 +81,9 @@ export function CreationSelectionBar({
     { id: 'status', label: 'Mudar etapa', onClick: onChangeStatus, disabled: nothingSelected },
     { id: 'series', label: 'Mudar série', onClick: onChangeSeries, disabled: nothingSelected },
     { id: 'pillar', label: 'Mudar pilar', onClick: onChangePillar, disabled: nothingSelected },
+    ...(onChangeFuncao ? [{ id: 'funcao', label: 'Mudar função editorial', onClick: onChangeFuncao, disabled: nothingSelected }] : []),
+    ...(onChangeTemas ? [{ id: 'temas', label: 'Temas (adicionar/remover)', onClick: onChangeTemas, disabled: nothingSelected }] : []),
+    ...(onChangeFormato ? [{ id: 'formato', label: 'Mudar formato visual', onClick: onChangeFormato, disabled: nothingSelected }] : []),
     { id: 'export', label: isExporting ? 'Gerando Word…' : 'Baixar em Word', onClick: onExport, disabled: nothingSelected || isExporting },
     { id: 'delete', label: 'Mover para a lixeira', onClick: onDelete, tone: 'danger', disabled: nothingSelected },
   ];
@@ -109,6 +116,15 @@ export function CreationSelectionBar({
           <AppButton variant="secondary" size="sm" leftIcon={<ArrowRightLeft className="h-4 w-4" />} disabled={nothingSelected} onClick={onChangeStatus}>Etapa</AppButton>
           <AppButton variant="secondary" size="sm" leftIcon={<Layers className="h-4 w-4" />} disabled={nothingSelected} onClick={onChangeSeries}>Série</AppButton>
           <AppButton variant="secondary" size="sm" leftIcon={<Target className="h-4 w-4" />} disabled={nothingSelected} onClick={onChangePillar}>Pilar</AppButton>
+          {onChangeFuncao ? (
+            <AppButton variant="secondary" size="sm" leftIcon={<ListChecks className="h-4 w-4" />} disabled={nothingSelected} onClick={onChangeFuncao}>Função</AppButton>
+          ) : null}
+          {onChangeTemas ? (
+            <AppButton variant="secondary" size="sm" leftIcon={<Tag className="h-4 w-4" />} disabled={nothingSelected} onClick={onChangeTemas}>Temas</AppButton>
+          ) : null}
+          {onChangeFormato ? (
+            <AppButton variant="secondary" size="sm" leftIcon={<ImageIcon className="h-4 w-4" />} disabled={nothingSelected} onClick={onChangeFormato}>Formato</AppButton>
+          ) : null}
           <AppButton variant="secondary" size="sm" leftIcon={<Download className="h-4 w-4" />} disabled={nothingSelected || isExporting} onClick={onExport}>{isExporting ? 'Gerando…' : 'Word'}</AppButton>
           <AppButton variant="ghost" size="sm" className="text-[var(--danger)]" leftIcon={<Trash2 className="h-4 w-4" />} disabled={nothingSelected} onClick={onDelete}>Excluir</AppButton>
         </div>

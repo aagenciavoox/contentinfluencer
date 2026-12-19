@@ -1,5 +1,6 @@
 import { BookmarkPlus, Calendar, ChevronDown, ListPlus, Plus } from 'lucide-react';
 import { statusDaSerie } from '../../lib/statusSerie';
+import { useStatusDaSerie } from '../../hooks/useStatusDaSerie';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
 import { MoreMenu, type MoreMenuItem } from '../../../../components/ui/MoreMenu';
@@ -10,6 +11,7 @@ import { PAGE_SECTION } from '../../../../layouts/navigation/navConfig';
 import { useAppContext } from '../../../../context/AppContext';
 import type { Serie, SerieTipoAgrupamento, Temporada } from '../../../../lib/databaseTypes';
 import { limiteRegraDeOuro } from '../../../editorial/lib/avisosEditoriais';
+import { situacaoEfetiva } from '../../../editorial/lib/estadoEditorial';
 import { TIPO_AGRUPAMENTO_LABEL } from '../../lib/serieAgrupamento';
 import { textoDaCadencia, type TotaisDoCabecalho } from '../../lib/serieCabecalho';
 
@@ -18,16 +20,32 @@ function capaHttp(value: string | null | undefined) {
   return /^https?:\/\//i.test(trimmed) ? trimmed : null;
 }
 
-/** Ativa no ar; arquivada aparece como pausa. Rascunho continua rascunho. */
+function formatarDataPausaCurta(dia: string | null | undefined): string | null {
+  if (!dia) return null;
+  const partes = dia.slice(0, 10).split('-');
+  if (partes.length !== 3) return null;
+  return `${partes[2]}/${partes[1]}`;
+}
+
+/** Selo discreto da situação operacional da série. */
 function seloDaSerie(serie: Serie): { rotulo: string; variant: 'success' | 'warning' | 'neutral'; dotClass: string } {
-  const status = statusDaSerie(serie);
-  if (status === 'ativa') {
-    return { rotulo: 'Ativa', variant: 'success', dotClass: 'bg-[var(--brand-accent-strong)]' };
+  const situacao = situacaoEfetiva(serie);
+  if (situacao === 'pausada') {
+    const ate = formatarDataPausaCurta(serie.retomarEm);
+    return {
+      rotulo: ate ? `Pausada até ${ate}` : 'Pausada',
+      variant: 'warning',
+      dotClass: 'bg-[var(--warning)]',
+    };
   }
+  if (situacao === 'arquivada') {
+    return { rotulo: 'Arquivada', variant: 'neutral', dotClass: 'bg-[var(--text-tertiary)]' };
+  }
+  const status = statusDaSerie(serie);
   if (status === 'rascunho') {
     return { rotulo: 'Rascunho', variant: 'warning', dotClass: 'bg-[var(--warning)]' };
   }
-  return { rotulo: 'Pausada', variant: 'neutral', dotClass: 'bg-[var(--text-tertiary)]' };
+  return { rotulo: 'Ativa', variant: 'success', dotClass: 'bg-[var(--brand-accent-strong)]' };
 }
 
 function contagem(n: number, um: string, varios: string): string {
@@ -66,8 +84,10 @@ export function SeriesDetailHeader({
   adicionar?: { onEpisodio: () => void; onTemporada?: () => void; onQuadro?: () => void } | null;
 }) {
   const { state } = useAppContext();
+  const { pausarSerie, retomarSerie, arquivarSerie, restaurarSerie, modalAtivacao } = useStatusDaSerie();
   const descricao = (temporada?.descricao?.trim() || serie.notes?.trim()) || '';
   const selo = seloDaSerie(serie);
+  const situacao = situacaoEfetiva(serie);
   const pai = ancestrais.at(-1) ?? null;
   const nome = serie.name.trim() || 'Sem nome';
   const titulo = temporada ? temporada.nome : nome;
@@ -75,11 +95,24 @@ export function SeriesDetailHeader({
   const iniciais = nome.slice(0, 2).toUpperCase();
   const cadencia = textoDaCadencia(serie, tipo, limiteRegraDeOuro(state.editorial.avisos)).replace(/^Cadência: /, '');
   const depoisDaVolta = temporada ? nome : pai?.name?.trim() || '';
+  const acoesSituacao: MoreMenuItem[] = situacao === 'ativa'
+    ? [
+      { label: 'Pausar série', onClick: () => pausarSerie(serie.id) },
+      { label: 'Arquivar série', onClick: () => arquivarSerie(serie.id) },
+    ]
+    : situacao === 'pausada'
+      ? [
+        { label: 'Retomar série', onClick: () => retomarSerie(serie.id) },
+        { label: 'Arquivar série', onClick: () => arquivarSerie(serie.id) },
+      ]
+      : [{ label: 'Restaurar série', onClick: () => restaurarSerie(serie.id) }];
+
   const menuMobile: MoreMenuItem[] = [
     { label: tipo === 'quadro' ? 'Editar quadro' : 'Editar série', onClick: onConfigure },
     { label: 'Criar em massa', onClick: onBulk },
     ...(adicionar?.onTemporada ? [{ label: 'Nova temporada', onClick: adicionar.onTemporada }] : []),
     ...(adicionar?.onQuadro ? [{ label: 'Novo quadro', onClick: adicionar.onQuadro }] : []),
+    ...acoesSituacao,
   ];
 
   if (celular) {
@@ -162,6 +195,7 @@ export function SeriesDetailHeader({
             </Badge>
           </div>
         </div>
+        {modalAtivacao}
       </div>
     );
   }
@@ -169,6 +203,7 @@ export function SeriesDetailHeader({
   const menuDesktop: MoreMenuItem[] = [
     { label: tipo === 'quadro' ? 'Editar quadro' : 'Editar série', onClick: onConfigure },
     ...(adicionar?.onQuadro ? [{ label: 'Novo quadro derivado', onClick: adicionar.onQuadro }] : []),
+    ...acoesSituacao,
   ];
 
   const identidade = (
@@ -255,6 +290,7 @@ export function SeriesDetailHeader({
           ].join(' · ')}
         </Text>
       </div>
+      {modalAtivacao}
     </div>
   );
 }

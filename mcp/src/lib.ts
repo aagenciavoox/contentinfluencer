@@ -306,40 +306,35 @@ export function resolvePlatform(lookups: Lookups, ref: string): string {
 // Espelha src/features/editorial/lib/funcoes.ts do app.
 // ---------------------------------------------------------------------------
 
-export const FUNCOES = ['atrair', 'converter', 'aprofundar', 'comunidade', 'acao', 'reter'] as const;
-export type Funcao = typeof FUNCOES[number];
+import {
+  FUNCOES,
+  FUNCOES_DA_GRADE,
+  FUNCAO_LABELS,
+  FUNIL_DA_FUNCAO,
+  contaNaGradePadrao,
+  isFuncaoEditorial,
+} from '../../src/features/editorial/lib/funcoes.ts';
+import {estaProntoParaPublicar} from '../../src/features/editorial/lib/estoque.ts';
 
-/** As 5 funções que entram na grade. Reter fica fora (não divide % com as outras). */
-export const FUNCOES_DA_GRADE: readonly Funcao[] = FUNCOES.filter(f => f !== 'reter');
-
-export const FUNCAO_LABELS: Record<Funcao, string> = {
-  atrair: 'Atrair alcance',
-  converter: 'Converter em seguidor',
-  aprofundar: 'Aprofundar',
-  comunidade: 'Gerar comunidade',
-  acao: 'Levar à ação',
-  reter: 'Reter',
-};
-
-export const FUNIL_DA_FUNCAO: Record<Funcao, 'topo' | 'meio' | 'fundo' | null> = {
-  atrair: 'topo',
-  converter: 'topo',
-  aprofundar: 'meio',
-  comunidade: 'meio',
-  acao: 'fundo',
-  reter: null,
-};
+export {FUNCOES, FUNCOES_DA_GRADE, FUNCAO_LABELS, FUNIL_DA_FUNCAO, contaNaGradePadrao};
+export type Funcao = (typeof FUNCOES)[number];
 
 export function isFuncao(value: unknown): value is Funcao {
-  return typeof value === 'string' && (FUNCOES as readonly string[]).includes(value);
+  return isFuncaoEditorial(value);
+}
+
+/** Data local de hoje no fuso editorial (America/Sao_Paulo), formato AAAA-MM-DD. */
+export function todaySaoPaulo(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Sao_Paulo'}).format(now);
 }
 
 /** Só uma função concreta é herdável; `varia` e vazio não passam valor ao roteiro. */
 export function funcaoHerdavel(serie: Row | null | undefined): Funcao | null {
-  return isFuncao(serie?.funcao_padrao) ? serie.funcao_padrao : null;
+  const padrao = serie?.funcao_padrao;
+  return isFuncao(padrao) ? padrao : null;
 }
 
-/** Sobe parent_id até achar função herdável. `varia` para a subida. */
+/** Sobe parent_id até achar função herdável (pula famílias; `varia` para a subida). */
 export function funcaoHerdavelNaCadeia(
   serieId: string | null | undefined,
   series: readonly Row[],
@@ -352,18 +347,71 @@ export function funcaoHerdavelNaCadeia(
     vistos.add(cursor);
     const serie = porId.get(cursor);
     if (!serie) return null;
-    if (serie.funcao_padrao === 'varia') return null;
-    const herdavel = funcaoHerdavel(serie);
-    if (herdavel) return herdavel;
+    if (serie.tipo_agrupamento !== 'familia') {
+      if (serie.funcao_padrao === 'varia') return null;
+      const herdavel = funcaoHerdavel(serie);
+      if (herdavel) return herdavel;
+    }
     cursor = typeof serie.parent_id === 'string' && serie.parent_id ? serie.parent_id : null;
   }
   return null;
 }
 
-/** Stories, Live e a função reter ficam fora da grade por padrão. */
-export function contaNaGradePadrao(formato: string | null | undefined, funcao: Funcao | null | undefined): boolean {
-  if (funcao === 'reter') return false;
-  return !['stories', 'story', 'live'].includes(fold(formato ?? ''));
+/** Pilar direto de uma série: `pilar_principal_id` tem prioridade sobre `serie_pilares[0]`. */
+function pilarDiretoDaSerie(serie: Row | null | undefined): string | null {
+  if (!serie) return null;
+  if (typeof serie.pilar_principal_id === 'string' && serie.pilar_principal_id) {
+    return serie.pilar_principal_id;
+  }
+  const primeiro = Array.isArray(serie.serie_pilares) ? serie.serie_pilares[0]?.pilar_id : null;
+  return typeof primeiro === 'string' && primeiro ? primeiro : null;
+}
+
+/** Sobe parent_id até achar pilar herdável (pula famílias; `sem_pilar = true` para a subida). */
+export function pilarHerdadoNaCadeia(
+  serieId: string | null | undefined,
+  series: readonly Row[],
+): string | null {
+  if (!serieId) return null;
+  const porId = new Map(series.map(item => [String(item.id), item]));
+  let cursor: string | null = serieId;
+  const vistos = new Set<string>();
+  while (cursor && !vistos.has(cursor)) {
+    vistos.add(cursor);
+    const serie = porId.get(cursor);
+    if (!serie) return null;
+    if (serie.tipo_agrupamento !== 'familia') {
+      if (serie.sem_pilar === true) return null;
+      const pilar = pilarDiretoDaSerie(serie);
+      if (pilar) return pilar;
+    }
+    cursor = typeof serie.parent_id === 'string' && serie.parent_id ? serie.parent_id : null;
+  }
+  return null;
+}
+
+/** Pilar efetivo do conteúdo: respeita escolha manual, `nenhuma`, congelamento e herança em cadeia. */
+export function pilarEfetivo(row: Row, lookups: Lookups): {
+  pilar_id: string | null;
+  pilar: string | null;
+  pilar_origem: string;
+} {
+  const congelada = Boolean(row.classificacao_congelada_em);
+  const stored = typeof row.pilar_id === 'string' && row.pilar_id ? row.pilar_id : null;
+  const origem: string = typeof row.pilar_origem === 'string' && row.pilar_origem
+    ? row.pilar_origem
+    : (stored ? 'escolhida' : 'herdada');
+  if (origem === 'nenhuma') return {pilar_id: null, pilar: null, pilar_origem: 'nenhuma'};
+  if (origem === 'escolhida') return {pilar_id: stored, pilar: lookups.pilarName(stored), pilar_origem: 'escolhida'};
+  if (congelada) {
+    return {pilar_id: stored, pilar: lookups.pilarName(stored), pilar_origem: origem};
+  }
+  const herdado = pilarHerdadoNaCadeia(
+    typeof row.series_id === 'string' ? row.series_id : null,
+    lookups.series,
+  );
+  const resolvido = herdado ?? stored;
+  return {pilar_id: resolvido, pilar: lookups.pilarName(resolvido), pilar_origem: resolvido ? origem : 'indefinida'};
 }
 
 /**
@@ -397,32 +445,48 @@ export function funcaoEfetiva(row: Row, lookups: Lookups) {
 // ---------------------------------------------------------------------------
 
 export const CONTENT_LIST_COLUMNS = [
-  'id', 'title', 'status', 'series_id', 'pilar_id', 'formato_visual', 'energia_necessaria',
-  'funcao', 'funcao_origem', 'classificacao_congelada_em', 'conta_na_grade',
+  'id', 'title', 'status', 'series_id', 'pilar_id', 'pilar_origem', 'formato_visual', 'energia_necessaria',
+  'funcao', 'funcao_origem', 'classificacao_congelada_em', 'conta_na_grade', 'conta_na_grade_origem',
   'legenda_base', 'link',
   'publish_date', 'publish_time', 'recording_date', 'recording_time', 'recorded_at', 'posted_at', 'tags',
+  'edicao_concluida_em', 'edicao_dispensada',
+  'origem_conteudo_id', 'tipo_derivacao', 'depende_da_origem', 'versao_vigente',
+  'status_entered_at',
   'biblioteca_item_id', 'livro_ids', 'archived_at', 'deleted_at', 'created_at', 'updated_at',
   'content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, status, post_url, post_codigo, legenda_propria, conta_na_grade)',
 ].join(', ');
 
-export function displayStatus(row: Row): string {
+export function displayStatus(row: Row, hoje: string = todaySaoPaulo()): string {
   const status = normalizeStatus(row.status);
   if (status === 'Publicado' || row.posted_at) return 'Publicado';
-  if (row.publish_date && row.publish_date > new Date().toISOString().slice(0, 10)) return 'Programado';
+  if (row.publish_date && row.publish_date > hoje) return 'Programado';
   return status;
 }
 
 export function contentSummary(row: Row, lookups: Lookups) {
+  const pilarRes = pilarEfetivo(row, lookups);
+  const pronto = estaProntoParaPublicar({
+    status: normalizeStatus(row.status),
+    formatoVisual: row.formato_visual ?? null,
+    writingMode: row.writing_mode ?? null,
+    recordedAt: row.recorded_at ?? null,
+    postedAt: row.posted_at ?? null,
+    edicaoConcluidaEm: row.edicao_concluida_em ?? null,
+    edicaoDispensada: row.edicao_dispensada === true,
+  });
   return {
     id: row.id,
     titulo: row.title,
     status: normalizeStatus(row.status),
     status_exibido: displayStatus(row),
-    pilar: lookups.pilarName(row.pilar_id),
+    pilar: pilarRes.pilar,
+    pilar_origem: pilarRes.pilar_origem,
     serie: lookups.serieName(row.series_id),
     formato: row.formato_visual ?? null,
+    energia: row.energia_necessaria ?? null,
     ...funcaoEfetiva(row, lookups),
     conta_na_grade: row.conta_na_grade !== false,
+    conta_na_grade_origem: row.conta_na_grade_origem ?? 'regra',
     legenda_base: row.legenda_base ?? null,
     data_publicacao: row.publish_date ?? null,
     hora_publicacao: horaCurta(row.publish_time),
@@ -430,7 +494,13 @@ export function contentSummary(row: Row, lookups: Lookups) {
     data_gravacao: row.recording_date ?? null,
     hora_gravacao: horaCurta(row.recording_time),
     gravado_em: row.recorded_at ?? null,
+    edicao_concluida_em: row.edicao_concluida_em ?? null,
+    pronto_para_publicar: pronto,
     postado_em: row.posted_at ?? null,
+    origem_conteudo_id: row.origem_conteudo_id ?? null,
+    tipo_derivacao: row.tipo_derivacao ?? null,
+    depende_da_origem: row.depende_da_origem === true,
+    versao_vigente: row.versao_vigente !== false,
     tags: row.tags ?? [],
     biblioteca_item_id: row.biblioteca_item_id ?? null,
     livro_ids: livrosDoConteudo(row),

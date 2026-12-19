@@ -9,19 +9,29 @@ import {
   TIPOS_PROJETO,
 } from '../editorial.ts';
 import {
+  FUNCOES,
   check,
   displayStatus,
+  funcaoEfetiva,
+  funcaoHerdavelNaCadeia,
   json,
   loadLookups,
   newId,
   normalizeStatus,
   nowIso,
+  pilarEfetivo,
+  pilarHerdadoNaCadeia,
   readCompat,
+  resolvePilar,
   resolvePlatform,
+  resolveSerie,
+  todaySaoPaulo,
   tool,
   writeCompat,
+  type Lookups,
   type Row,
 } from '../lib.ts';
+import {REDES_DO_POSTIT, normalizarRedesPostIt} from '../../../src/features/planejamento/lib/redesPostIt.ts';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
 const timeSchema = z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM');
@@ -39,7 +49,7 @@ function addDays(date: string, days: number): string {
 }
 
 function today(): string {
-  return new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Sao_Paulo'}).format(new Date());
+  return todaySaoPaulo();
 }
 
 function tabelaAusente(error: {message?: string} | null, nome: string): boolean {
@@ -50,26 +60,31 @@ function tabelaAusente(error: {message?: string} | null, nome: string): boolean 
   throw new Error(`${nome}: ${error.message}`);
 }
 
-// 'blog' (Blog/site) entrou em 2026-10-17; sem ele, post-it com blog perderia a rede ao passar pelo MCP.
-const REDES_POSTIT = ['instagram', 'tiktok', 'youtube', 'blog', 'outra'] as const;
+const REDES_POSTIT_ENUM = REDES_DO_POSTIT as [string, ...string[]];
+const objetivoPostitSchema = z.enum(FUNCOES);
 
-/** Só redes conhecidas, sem repetir, na ordem fixa. Igual ao app (redesPostIt.ts). */
-function redesDoPostit(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const escolhidas = new Set(value.filter((item): item is string => typeof item === 'string').map(item => item.trim().toLowerCase()));
-  return REDES_POSTIT.filter(rede => escolhidas.has(rede));
-}
-
-function postitView(row: Row) {
+function postitView(row: Row, lookups?: Lookups) {
+  const serieId = typeof row.serie_id === 'string' && row.serie_id ? row.serie_id : null;
+  const pilarId = typeof row.pilar_id === 'string' && row.pilar_id ? row.pilar_id : null;
+  const contaIds = Array.isArray(row.conta_ids)
+    ? row.conta_ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : [];
   return {
     id: row.id,
     texto: row.texto ?? '',
     data: row.date ?? null,
+    ordem: typeof row.ordem === 'number' ? row.ordem : null,
     conteudo_id: row.content_id ?? null,
-    serie_id: row.serie_id ?? null,
-    pilar_id: row.pilar_id ?? null,
+    serie_id: serieId,
+    ...(lookups ? {serie: lookups.serieName(serieId)} : {}),
+    pilar_id: pilarId,
+    ...(lookups ? {pilar: lookups.pilarName(pilarId)} : {}),
     objetivo: row.objetivo ?? null,
-    redes: redesDoPostit(row.redes),
+    redes: normalizarRedesPostIt(row.redes),
+    conta_ids: contaIds,
+    ...(lookups ? {contas: contaIds.map(id => lookups.platformName(id))} : {}),
+    pauta_definida: typeof row.pauta_definida === 'boolean' ? row.pauta_definida : null,
+    fixado: row.fixado === true,
     atualizado_em: row.updated_at ?? null,
   };
 }
@@ -93,7 +108,7 @@ export function registerAgenda(server: McpServer) {
       const de = args.de ?? today();
       const ate = args.ate ?? addDays(de, 14);
       const lookups = await loadLookups(session);
-      const contentColumns = 'id, title, status, publish_date, publish_time, recording_date, recording_time, posted_at, pilar_id, series_id, formato_visual, funcao, funcao_origem, conta_na_grade';
+      const contentColumns = 'id, title, status, publish_date, publish_time, recording_date, recording_time, posted_at, pilar_id, pilar_origem, series_id, formato_visual, funcao, funcao_origem, classificacao_congelada_em, conta_na_grade';
       const platformColumns = 'id, platform_id, publish_date, publish_time, publication_kind, status, post_url, conta_na_grade, contents!inner(id, title, status, posted_at, deleted_at, archived_at)';
 
       const [publicacoes, porPlataforma, gravacoes, compromissos, projetos, postits] = await Promise.all([
@@ -111,7 +126,7 @@ export function registerAgenda(server: McpServer) {
         readCompat('projetos', 'id, nome, tipo, status, data_inicio, data_fim, aviso_dias', columns => client.from('projetos').select(columns)
           .eq('user_id', userId).is('deleted_at', null)
           .gte('data_inicio', addDays(de, -120)).lte('data_inicio', addDays(ate, 120))),
-        client.from('planejamento_postits').select('id, texto, date, content_id')
+        client.from('planejamento_postits').select('*')
           .eq('user_id', userId).gte('date', de).lte('date', ate),
       ]);
 
@@ -128,10 +143,10 @@ export function registerAgenda(server: McpServer) {
           conteudo_id: row.id,
           titulo: row.title,
           status: displayStatus(row),
-          pilar: lookups.pilarName(row.pilar_id),
+          pilar: pilarEfetivo(row, lookups).pilar,
           serie: lookups.serieName(row.series_id),
           formato: row.formato_visual ?? null,
-          funcao: row.funcao ?? null,
+          funcao: funcaoEfetiva(row, lookups).funcao,
           conta_na_grade: row.conta_na_grade === false ? false : true,
         });
       }
@@ -204,9 +219,7 @@ export function registerAgenda(server: McpServer) {
           if (!row.date) continue;
           push(row.date, {
             tipo: 'post-it',
-            postit_id: row.id,
-            texto: row.texto ?? '',
-            conteudo_id: row.content_id ?? null,
+            ...postitView(row, lookups),
           });
         }
       }
@@ -317,7 +330,7 @@ export function registerAgenda(server: McpServer) {
             platform_id: platformId,
             legenda: '',
             hashtags: '',
-            status: 'agendada',
+            status: 'prevista',
             ...fields,
           }, payload => client.from('content_plataformas').insert(payload)));
         }
@@ -333,11 +346,16 @@ export function registerAgenda(server: McpServer) {
         const row = fresh.data as Row;
         const publicadas = ((row.content_plataformas ?? []) as Row[]).filter(item => item.status === 'publicada');
         const postUrl = publicadas.find(item => item.post_url)?.post_url ?? null;
-        const serie = row.series_id ? lookups.series.find(item => item.id === row.series_id) : null;
+        const serieId = typeof row.series_id === 'string' ? row.series_id : null;
+        const serie = serieId ? lookups.series.find(item => item.id === serieId) : null;
         const realizadas = publicadas.map(item => item.realizada_api_em ?? item.realizada_manual_em ?? now);
+        const herancaResolvida = {
+          funcao: funcaoHerdavelNaCadeia(serieId, lookups.series),
+          pilarId: pilarHerdadoNaCadeia(serieId, lookups.series),
+        };
         omitidasConteudo.push(...await writeCompat(
           'congelar publicação',
-          {...patchPrimeiraPublicacao(row, serie, now, realizadas.length ? realizadas : [now], postUrl), updated_at: now},
+          {...patchPrimeiraPublicacao(row, serie, now, realizadas.length ? realizadas : [now], postUrl, herancaResolvida), updated_at: now},
           payload => client.from('contents').update(payload).eq('id', content.id).eq('user_id', userId),
         ));
       }
@@ -545,6 +563,7 @@ export function registerAgenda(server: McpServer) {
         de: dateSchema.optional(),
         ate: dateSchema.optional(),
         sem_data: z.boolean().default(false).describe('true = só os que ainda não têm dia'),
+        fixado: z.boolean().optional().describe('Filtra por post-its fixados (true) ou não fixados (false)'),
         limite: z.number().int().min(1).max(100).default(50),
       },
       annotations: {readOnlyHint: true},
@@ -561,11 +580,13 @@ export function registerAgenda(server: McpServer) {
         if (args.de) query = query.gte('date', args.de);
         if (args.ate) query = query.lte('date', args.ate);
       }
+      if (args.fixado !== undefined) query = query.eq('fixado', args.fixado);
+      const lookups = await loadLookups(session);
       const result = await query;
       if (tabelaAusente(result.error, 'planejamento_postits')) {
         return json({itens: [], colunas_ausentes_no_banco: ['planejamento_postits']});
       }
-      return json({itens: ((result.data ?? []) as Row[]).map(postitView)});
+      return json({itens: ((result.data ?? []) as Row[]).map(row => postitView(row, lookups))});
     }),
   );
 
@@ -575,25 +596,47 @@ export function registerAgenda(server: McpServer) {
       title: 'Salvar post-it',
       description:
         'Cria ou atualiza um post-it de planejamento. Sem id, cria. ' +
-        'data e conteudo_id aceitam null para limpar. O roteiro ligado não muda de status. ' +
-        'redes guarda só a plataforma (instagram, tiktok, youtube, outra), sem conta; [] limpa.',
+        'Campos omitidos numa atualização são preservados; envie null (ou [] em redes/conta_ids) para limpar explicitamente. ' +
+        'O roteiro ligado não muda de status. ' +
+        'redes aceita todas as 10 opções do app (instagram, instagram-video, instagram-carrossel, tiktok, tiktok-video, tiktok-carrossel, youtube, youtube-shorts, blog, outra).',
       inputSchema: {
         id: z.string().uuid().optional().describe('Vazio cria um post-it novo'),
         texto: z.string().optional(),
         data: dateSchema.nullable().optional(),
+        ordem: z.number().int().min(0).nullable().optional().describe('Posição do post-it no dia'),
         conteudo_id: z.string().nullable().optional().describe('Roteiro puxado pelo post-it, sem mudar o status'),
-        redes: z.array(z.enum(REDES_POSTIT)).optional().describe('Redes onde vai sair. Só a plataforma'),
+        serie: z.string().nullable().optional().describe('Nome ou id da série (null ou "" limpa)'),
+        pilar: z.string().nullable().optional().describe('Nome ou id do pilar (null ou "" limpa)'),
+        objetivo: objetivoPostitSchema.nullable().optional().describe('Função editorial (null limpa)'),
+        redes: z.array(z.enum(REDES_POSTIT_ENUM)).optional().describe('Redes/formatos previstos ([] limpa)'),
+        conta_ids: z.array(z.string().min(1)).optional().describe('Contas/plataformas específicas (nomes ou ids; [] limpa)'),
+        pauta_definida: z.boolean().nullable().optional().describe('true/false ou null para voltar à inferência pelo texto'),
+        fixado: z.boolean().optional().describe('true fixa o post-it no planejamento (não é movido automaticamente)'),
       },
     },
     tool(async (args, session) => {
       const {client, userId} = session;
       const creating = !args.id;
-      if (creating && args.texto === undefined && args.data === undefined && args.conteudo_id === undefined) {
+      const hasAnyField =
+        args.texto !== undefined ||
+        args.data !== undefined ||
+        args.ordem !== undefined ||
+        args.conteudo_id !== undefined ||
+        args.serie !== undefined ||
+        args.pilar !== undefined ||
+        args.objetivo !== undefined ||
+        args.redes !== undefined ||
+        args.conta_ids !== undefined ||
+        args.pauta_definida !== undefined ||
+        args.fixado !== undefined;
+
+      if (creating && !hasAnyField) {
         args = {...args, texto: ''};
       }
-      if (!creating && args.texto === undefined && args.data === undefined && args.conteudo_id === undefined && args.redes === undefined) {
+      if (!creating && !hasAnyField) {
         throw new Error('Nenhum campo para atualizar.');
       }
+      const lookups = await loadLookups(session);
       if (args.conteudo_id) {
         const content = await client.from('contents').select('id').eq('user_id', userId).eq('id', args.conteudo_id).maybeSingle();
         if (content.error) throw new Error(`roteiro: ${content.error.message}`);
@@ -610,12 +653,27 @@ export function registerAgenda(server: McpServer) {
         payload.texto = args.texto;
       }
       if (args.data !== undefined) payload.date = args.data;
+      if (args.ordem !== undefined) payload.ordem = args.ordem;
       if (args.conteudo_id !== undefined) payload.content_id = args.conteudo_id;
-      if (args.redes !== undefined) payload.redes = redesDoPostit(args.redes);
+      if (args.serie !== undefined) payload.serie_id = args.serie === null ? null : (resolveSerie(lookups, args.serie) ?? null);
+      if (args.pilar !== undefined) payload.pilar_id = args.pilar === null ? null : (resolvePilar(lookups, args.pilar) ?? null);
+      if (args.objetivo !== undefined) payload.objetivo = args.objetivo;
+      if (args.redes !== undefined) payload.redes = normalizarRedesPostIt(args.redes);
+      if (args.conta_ids !== undefined) {
+        payload.conta_ids = [...new Set(args.conta_ids.map(ref => resolvePlatform(lookups, ref)))];
+      }
+      if (args.pauta_definida !== undefined) payload.pauta_definida = args.pauta_definida;
+      if (args.fixado !== undefined) payload.fixado = args.fixado;
 
-      const saved = await (creating
+      let saved = await (creating
         ? client.from('planejamento_postits').insert(payload).select('*').single()
         : client.from('planejamento_postits').update(payload).eq('id', id).eq('user_id', userId).select('*').maybeSingle());
+      if (args.fixado !== undefined && saved.error && /fixado/.test(saved.error.message ?? '')) {
+        const {fixado: _fixado, ...semFixado} = payload;
+        saved = await (creating
+          ? client.from('planejamento_postits').insert(semFixado).select('*').single()
+          : client.from('planejamento_postits').update(semFixado).eq('id', id).eq('user_id', userId).select('*').maybeSingle());
+      }
       if (tabelaAusente(saved.error, 'planejamento_postits')) {
         throw new Error('O banco ainda não tem post-its. Rode supabase/migrations/20261004223000_planejamento_postits.sql.');
       }
@@ -624,7 +682,7 @@ export function registerAgenda(server: McpServer) {
       }
       if (saved.error) throw new Error(`post-it: ${saved.error.message}`);
       if (!saved.data) throw new Error(`Post-it não encontrado: ${id}`);
-      return json(postitView(saved.data as Row));
+      return json(postitView(saved.data as Row, lookups));
     }),
   );
 

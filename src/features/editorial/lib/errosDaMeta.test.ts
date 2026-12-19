@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { errosDaMeta, ID_META } from './errosDaMeta.ts';
+import { errosDaFaixaFrequencia, errosDaMeta, ID_META } from './errosDaMeta.ts';
 
 const base = { vezes: '1', unidade: 'semana', inicio: '', tipo: 'serie' as const, comEscopos: false };
 
@@ -62,4 +62,52 @@ console.log('errosDaMeta: ok');
   assert.deepEqual(naConta.map(erro => erro.id), ['escopo-l2-meta-vezes']);
   assert.match(naConta[0].mensagem, /^Em Instagram: Regra de Ouro/);
   console.log('errosDaMeta (regra de ouro): ok');
+}
+
+// --- Faixa flexível { minimo?, meta?, maximo? }
+{
+  // Só um dos campos preenchido é válido
+  assert.deepEqual(errosDaFaixaFrequencia({ minimo: '1', exigirAoMenosUm: true }), []);
+  assert.deepEqual(errosDaFaixaFrequencia({ meta: '2', exigirAoMenosUm: true }), []);
+  assert.deepEqual(errosDaFaixaFrequencia({ maximo: '3', exigirAoMenosUm: true }), []);
+  assert.deepEqual(errosDaFaixaFrequencia({ minimo: '1', meta: '2', maximo: '4', exigirAoMenosUm: true }), []);
+
+  // Nenhum preenchido quando exigirAoMenosUm = true
+  const vazio = errosDaFaixaFrequencia({ minimo: '', meta: '', maximo: '', exigirAoMenosUm: true });
+  assert.equal(vazio.length, 1);
+  assert.equal(vazio[0].id, ID_META.quantidade);
+
+  // minimo > meta
+  const minMaiorMeta = errosDaFaixaFrequencia({ minimo: '3', meta: '2' });
+  assert.equal(minMaiorMeta[0]?.id, ID_META.minimo);
+
+  // meta > maximo
+  const metaMaiorMax = errosDaFaixaFrequencia({ meta: '4', maximo: '2' });
+  assert.equal(metaMaiorMax[0]?.id, ID_META.maximo);
+
+  // minimo > maximo (sem meta)
+  const minMaiorMax = errosDaFaixaFrequencia({ minimo: '5', maximo: '3' });
+  assert.equal(minMaiorMax[0]?.id, ID_META.maximo);
+
+  // Família coletiva aceita soma maior que Regra de Ouro individual
+  assert.deepEqual(errosDaMeta({
+    minimo: '2',
+    vezes: '3',
+    maximo: '5',
+    unidade: 'semana',
+    inicio: '',
+    tipo: 'familia',
+    comEscopos: false,
+  }), []);
+
+  // Só máximo na série funciona sem erro
+  assert.deepEqual(errosDaMeta({
+    vezes: '',
+    maximo: '2',
+    unidade: 'semana',
+    inicio: '',
+    tipo: 'serie',
+    comEscopos: false,
+  }), []);
+  console.log('errosDaMeta (faixa flexível): ok');
 }

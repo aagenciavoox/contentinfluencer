@@ -166,11 +166,22 @@ export interface Serie {
   cor: string | null;
   capaUrl: string | null;
   ativa: boolean;
-  /** Rascunho, ativa ou arquivada. `ativa` segue o status (ativa = 'ativa'). Ausente no banco antigo. */
+  /** Compatibilidade: segue o estado editorial (pausada/encerrada = arquivada). `ativa` = status 'ativa'. */
   status?: StatusSerie;
+  /** Estado editorial. Ausente no banco antigo: deduzido pelo status (ver estadoDaSerie). */
+  estadoEditorial?: EstadoEditorial;
+  /** Período da série em temporada (yyyy-MM-dd). */
+  estadoInicio?: string | null;
+  estadoFim?: string | null;
+  /** Série pausada: dia para lembrar de retomar. Só avisa. */
+  retomarEm?: string | null;
   frequenciaRecomendada: string | null;
   /** Quantas vezes a série entra no período. Ausente no banco antigo. */
   frequenciaVezes?: number | null;
+  /** Mínimo opcional de episódios no período. Ausente no banco antigo. */
+  frequenciaMinimo?: number | null;
+  /** Máximo opcional de episódios no período. Ausente no banco antigo. */
+  frequenciaMaximo?: number | null;
   /** semana, mes ou outro texto livre. Ausente no banco antigo. */
   frequenciaUnidade?: string | null;
   /** Primeiro dia em que a frequência passa a valer. */
@@ -217,7 +228,7 @@ export interface Serie {
   /** Acompanhamentos da série por escopo (serie_acompanhamento). */
   acompanhamentos?: AcompanhamentoSerie[];
   /** Frequência da série numa conta ou formato (serie_meta). A geral fica nas colunas acima. */
-  metasPorEscopo?: MetaDaSerieNoEscopo[];
+  metasPorEscopo?: (MetaDaSerieNoEscopo & { minimo?: number | null; maximo?: number | null })[];
   createdAt: string;
   updatedAt: string;
   pilarIds: string[];
@@ -225,11 +236,49 @@ export interface Serie {
 }
 
 /** Temporada com identidade no escopo de uma série. */
-/** Rascunho organiza sem cobrar; ativa entra na Saúde e nas metas; arquivada sai de tudo. */
-export type StatusSerie = 'rascunho' | 'ativa' | 'arquivada';
+/** Situação da série: ativa, pausada (preserva seleção para ideias) ou arquivada. */
+export type SituacaoSerie = 'ativa' | 'pausada' | 'arquivada';
+
+/** Modo de participação editorial da série. */
+export type ModoParticipacao = 'recorrente' | 'alternada' | 'sob-demanda';
+
+/** Disponibilidade semanal para planejamento/capacidade editorial. */
+export type DisponibilidadeSemanal = 'reduzida' | 'normal' | 'ampliada' | 'pausa-gravacao';
+
+/** Faixa de meta de frequência por escopo (serie_meta). */
+export interface SerieMeta {
+  serieId: string;
+  platformId: string | null;
+  formato: string | null;
+  vezes?: number | null;
+  minimo?: number | null;
+  maximo?: number | null;
+  unidade: 'semana' | 'quinzena' | 'mes' | 'bimestre' | 'trimestre' | 'semestre';
+  aPartirDe: string | null;
+  ancora?: string | null;
+}
+
+/** Rascunho organiza sem cobrar; ativa entra na Saúde e nas metas; pausada preserva histórico/ideias; arquivada sai de tudo. */
+export type StatusSerie = 'rascunho' | 'ativa' | 'pausada' | 'arquivada';
 
 export function readStatusSerie(value: unknown): StatusSerie | undefined {
-  return value === 'rascunho' || value === 'ativa' || value === 'arquivada' ? value : undefined;
+  return value === 'rascunho' || value === 'ativa' || value === 'pausada' || value === 'arquivada' ? value : undefined;
+}
+
+/**
+ * Estado editorial da série (migração 20261218213000 / Fase 1): separa existir de ter de publicar.
+ * Só fixa, recorrente, alternada e em-temporada (dentro do período) geram pendência.
+ */
+export type EstadoEditorial = 'fixa' | 'recorrente' | 'alternada' | 'em-temporada' | 'sob-demanda' | 'experimental' | 'pausada' | 'encerrada';
+
+export const ESTADOS_EDITORIAIS: readonly EstadoEditorial[] = [
+  'fixa', 'recorrente', 'alternada', 'em-temporada', 'sob-demanda', 'experimental', 'pausada', 'encerrada',
+];
+
+export function readEstadoEditorial(value: unknown): EstadoEditorial | undefined {
+  return typeof value === 'string' && (ESTADOS_EDITORIAIS as readonly string[]).includes(value)
+    ? value as EstadoEditorial
+    : undefined;
 }
 
 export function readModoSequencia(value: unknown): ModoSequenciaSerie | null {
@@ -581,6 +630,37 @@ export type FormatoEscolhidoNaPublicacao = 'short' | 'video-longo' | 'reels' | '
 /** Migração do formato por publicação (Shorts ou vídeo longo no YouTube). */
 export const MIGRACAO_FORMATO_PUBLICACAO = '20261103200000_formato_da_publicacao';
 
+export type TipoDerivacao = 'derivado' | 'recorte' | 'adaptacao' | 'continuacao' | 'nova-versao';
+
+export const TIPOS_DERIVACAO: readonly TipoDerivacao[] = [
+  'derivado', 'recorte', 'adaptacao', 'continuacao', 'nova-versao',
+];
+
+export function readTipoDerivacao(value: unknown): TipoDerivacao | null {
+  return typeof value === 'string' && (TIPOS_DERIVACAO as readonly string[]).includes(value)
+    ? value as TipoDerivacao
+    : null;
+}
+
+export interface AnotacaoConteudo {
+  anotacaoId: string;
+  contentId: string;
+  userId: string;
+  createdAt: string;
+}
+
+export interface EditorialOperacaoLog {
+  id: string;
+  userId: string;
+  tipo: string;
+  origem: 'app' | 'mcp';
+  resumo: string;
+  snapshotAntes: Record<string, unknown>;
+  afetadosCount: number;
+  revertidaEm: string | null;
+  createdAt: string;
+}
+
 export interface Content {
   id: string;
   userId: string;
@@ -651,6 +731,12 @@ export interface Content {
   temaIds?: string[];
   /** Conteúdo do qual este deriva. Distinto de republicação. Ausente no banco antigo. */
   origemConteudoId?: string | null;
+  /** Tipo de derivação em relação ao conteúdo de origem. Ausente no banco antigo. */
+  tipoDerivacao?: TipoDerivacao | null;
+  /** Indica se este conteúdo depende do conteúdo de origem. Ausente no banco antigo. */
+  dependeDaOrigem?: boolean;
+  /** Indica se esta é a versão vigente quando há derivações do tipo nova-versao. */
+  versaoVigente?: boolean;
   /** Temporada do escopo ativo. Ausente no banco antigo. */
   temporadaId?: string | null;
   /**
@@ -847,6 +933,8 @@ export interface PlanejamentoPostIt {
   pautaDefinida?: boolean | null;
   /** Posição dentro do dia. Sem número, fica na ordem em que foi criado. */
   ordem?: number | null;
+  /** Post-it fixado em destaque no planejamento. Ausente no banco antigo. */
+  fixado?: boolean;
   createdAt: string;
   updatedAt: string;
 }

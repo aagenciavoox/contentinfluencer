@@ -2,6 +2,7 @@ import { Badge } from '../../../../components/ui/Badge';
 import { MoreMenu } from '../../../../components/ui/MoreMenu';
 import { Text } from '../../../../components/ui/Text';
 import { cn } from '../../../../lib/utils';
+import { situacaoEfetiva } from '../../../editorial/lib/estadoEditorial';
 import {
   TIPO_AGRUPAMENTO_LABEL,
   textoRoteirosIdeias,
@@ -10,11 +11,22 @@ import { textoTipoEOnde, type ItemLista } from '../../lib/seriesListaView';
 import type { StatusSerie } from '../../lib/statusSerie';
 import { itensDoMenuDaSerie } from './SerieCard';
 
+function formatarDataCurtaPausa(dia: string | null | undefined): string | null {
+  if (!dia) return null;
+  const partes = dia.slice(0, 10).split('-');
+  if (partes.length !== 3) return null;
+  return `${partes[2]}/${partes[1]}`;
+}
+
 type AcoesDaSerie = {
   onOpen: (serieId: string) => void;
   onEdit: (serieId: string) => void;
   onToggleAtiva: (serieId: string) => void;
   onMudarStatus?: (serieId: string, status: StatusSerie) => void;
+  onPausar?: (serieId: string) => void;
+  onRetomar?: (serieId: string) => void;
+  onArquivar?: (serieId: string) => void;
+  onRestaurar?: (serieId: string) => void;
   onCriarFilho?: (item: Pick<ItemLista, 'serie' | 'tipo'>) => void;
   onMoverParaFamilia?: (serieId: string) => void;
 };
@@ -36,6 +48,8 @@ export function SerieLinha({
 }) {
   const nome = item.serie.name.trim() || 'Sem nome';
   const tipo = recuo ? TIPO_AGRUPAMENTO_LABEL[item.tipo] : textoTipoEOnde(item, TIPO_AGRUPAMENTO_LABEL);
+  const situacao = situacaoEfetiva(item.serie);
+  const dataPausa = situacao === 'pausada' ? formatarDataCurtaPausa(item.serie.retomarEm) : null;
   return (
     <li
       className={cn(
@@ -61,7 +75,15 @@ export function SerieLinha({
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 flex-wrap items-center gap-2">
             <Text variant="itemTitle" as="span" className="min-w-0 break-words">{nome}</Text>
-            {!item.serie.ativa ? <Badge variant="neutral">Inativa</Badge> : null}
+            {situacao === 'pausada' ? (
+              <Badge variant="warning" className="tabular-nums">
+                {dataPausa ? `Pausada até ${dataPausa}` : 'Pausada'}
+              </Badge>
+            ) : situacao === 'arquivada' ? (
+              <Badge variant="neutral">Arquivada</Badge>
+            ) : !item.serie.ativa ? (
+              <Badge variant="neutral">Inativa</Badge>
+            ) : null}
             {emAberto ? <Badge variant="neutral">Em aberto</Badge> : null}
           </span>
           <Text variant="meta" as="span" className="block truncate md:hidden">

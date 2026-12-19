@@ -15,6 +15,7 @@ import {
   type Pilar,
   type PilarPlataforma,
   type Serie,
+  type SerieMeta,
   type SeriePlataforma,
   type Tema,
   type Temporada,
@@ -38,6 +39,7 @@ import {
   MIGRACAO_SERIE_META_PERIODOS,
   MIGRACAO_SERIE_MODO_SEQUENCIA,
   MIGRACAO_SERIE_STATUS,
+  MIGRACAO_SERIE_ESTADO_EDITORIAL,
   MIGRACAO_SERIE_TIPO,
   MIGRACAO_TEMPORADA_ACOMPANHAMENTO,
   MIGRACAO_YOUTUBE_LONGO,
@@ -157,6 +159,8 @@ export async function saveSerie(serie: Omit<Serie, 'pilarIds' | 'plataformas' | 
     motivo_enviar: serie.motivoEnviar?.trim() || null,
   };
   if ('frequenciaVezes' in serie) row.frequencia_vezes = serie.frequenciaVezes ?? null;
+  if ('frequenciaMinimo' in serie) row.frequencia_minimo = serie.frequenciaMinimo ?? null;
+  if ('frequenciaMaximo' in serie) row.frequencia_maximo = serie.frequenciaMaximo ?? null;
   if ('frequenciaUnidade' in serie) row.frequencia_unidade = serie.frequenciaUnidade?.trim() || null;
   if ('frequenciaAPartirDe' in serie) row.frequencia_a_partir_de = serie.frequenciaAPartirDe || null;
   if (serie.frequenciaAncora) row.frequencia_ancora = serie.frequenciaAncora;
@@ -173,12 +177,29 @@ export async function saveSerie(serie: Omit<Serie, 'pilarIds' | 'plataformas' | 
   if ('usaCorDaSerie' in serie) row.usa_cor_da_serie = serie.usaCorDaSerie === true;
   if ('focoRedes' in serie) row.foco_redes = normalizarRedesPostIt(serie.focoRedes ?? []);
   if ('modoSequencia' in serie) row.modo_sequencia = readModoSequencia(serie.modoSequencia);
-  if (serie.status) {
+  if (serie.estadoEditorial) {
+    // status (situação) e estado_editorial (modo de participação) podem evoluir separados.
+    row.estado_editorial = serie.estadoEditorial;
+    const resolvedStatus = serie.status
+      ?? (serie.estadoEditorial === 'pausada'
+        ? 'pausada'
+        : serie.estadoEditorial === 'encerrada'
+          ? 'arquivada'
+          : 'ativa');
+    row.status = resolvedStatus;
+    row.ativa = resolvedStatus !== 'arquivada';
+    row.estado_inicio = serie.estadoEditorial === 'em-temporada' ? serie.estadoInicio || null : null;
+    row.estado_fim = serie.estadoEditorial === 'em-temporada' ? serie.estadoFim || null : null;
+    row.retomar_em = (resolvedStatus === 'pausada' || serie.estadoEditorial === 'pausada') ? serie.retomarEm || null : null;
+  } else if (serie.status) {
     row.status = serie.status;
-    row.ativa = serie.status === 'ativa';
+    row.ativa = serie.status !== 'arquivada';
+    if ('retomarEm' in serie) {
+      row.retomar_em = serie.status === 'pausada' ? serie.retomarEm || null : null;
+    }
   }
 
-  for (let attempt = 0; attempt < 16; attempt += 1) {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
     const { error } = await supabase.from('series').upsert(row);
     if (!error) return;
 
@@ -212,6 +233,10 @@ export async function saveSerie(serie: Omit<Serie, 'pilarIds' | 'plataformas' | 
       }
       if (missing === 'status' && row.status === 'rascunho') {
         throw new Error(`Para guardar a série como rascunho, aplique a migração ${MIGRACAO_SERIE_STATUS}.`);
+      }
+      // Sem a coluna, só fixa (ativa) e encerrada (arquivada) cabem no banco antigo.
+      if (missing === 'estado_editorial' && row.estado_editorial !== 'fixa' && row.estado_editorial !== 'encerrada') {
+        throw new Error(`Para guardar o estado editorial da série, aplique a migração ${MIGRACAO_SERIE_ESTADO_EDITORIAL}.`);
       }
       if (missing === 'foco_redes' && Array.isArray(row.foco_redes) && row.foco_redes.length > 0) {
         throw new Error(`Para guardar as redes do quadro, aplique a migração ${MIGRACAO_SERIE_FOCO_REDES}.`);
@@ -347,10 +372,16 @@ function erroDaMetaNoBanco(message: string, unidade: string | null | undefined):
 }
 
 /** Meta da série por conta ou formato (serie_meta). A geral continua nas colunas da série. */
-export async function saveSerieMetas(serieId: string, userId: string, metas: readonly MetaDaSerieNoEscopo[]): Promise<void> {
+export async function saveSerieMetas(serieId: string, userId: string, metas: readonly (MetaDaSerieNoEscopo | SerieMeta)[]): Promise<void> {
   if (!supabase) return;
-  const validas = metas.filter(meta => (meta.platformId || meta.formato) && meta.vezes > 0
-    && (meta.unidade !== 'quinzena' || meta.aPartirDe || meta.ancora));
+  const validas = metas.filter(meta => {
+    const m = meta as SerieMeta;
+    const temAlvo = (m.vezes != null && m.vezes > 0)
+      || (m.minimo != null && m.minimo > 0)
+      || (m.maximo != null && m.maximo > 0);
+    return (m.platformId || m.formato) && temAlvo
+      && (m.unidade !== 'quinzena' || m.aPartirDe || m.ancora);
+  });
 
   // A meta da temporada fica de fora: só a da série por conta ou formato.
   let consulta = await supabase.from('serie_meta').select('id, platform_id, formato').eq('serie_id', serieId).is('temporada_id', null);
@@ -368,28 +399,46 @@ export async function saveSerieMetas(serieId: string, userId: string, metas: rea
   const atuais = (consulta.data ?? []) as Row[];
   const porChave = new Map(atuais.map(row => [chaveDaMeta(row.platform_id, row.formato), String(row.id)]));
   const manter = new Set<string>();
+  const optionalCols = ['minimo', 'maximo'] as const;
   // Atualiza ou insere antes de apagar. Uma falha no meio não deixa a série sem as metas que já tinha.
-  for (const meta of validas) {
-    const row = {
+  for (const rawMeta of validas) {
+    const meta = rawMeta as SerieMeta;
+    let row: Record<string, unknown> = {
       user_id: userId,
       serie_id: serieId,
       platform_id: meta.platformId || null,
       formato: meta.formato || null,
-      vezes: meta.vezes,
+      vezes: meta.vezes ?? null,
+      ...(meta.minimo !== undefined ? { minimo: meta.minimo ?? null } : {}),
+      ...(meta.maximo !== undefined ? { maximo: meta.maximo ?? null } : {}),
       unidade: meta.unidade,
       a_partir_de: meta.aPartirDe || null,
       ...(meta.ancora ? { ancora: meta.ancora } : {}),
       updated_at: new Date().toISOString(),
     };
-    const id = porChave.get(chaveDaMeta(row.platform_id, row.formato));
-    if (id) {
-      const { error } = await supabase.from('serie_meta').update(row).eq('id', id);
-      if (error) throw erroDaMetaNoBanco(error.message ?? '', meta.unidade);
-      manter.add(id);
-    } else {
-      const { data, error } = await supabase.from('serie_meta').insert(row).select('id').single();
-      if (error) throw erroDaMetaNoBanco(error.message ?? '', meta.unidade);
-      if (data && typeof data === 'object' && 'id' in data && data.id) manter.add(String(data.id));
+    const id = porChave.get(chaveDaMeta(meta.platformId || null, meta.formato || null));
+    for (let attempt = 0; attempt <= optionalCols.length; attempt += 1) {
+      if (id) {
+        const { error } = await supabase.from('serie_meta').update(row).eq('id', id);
+        if (!error) {
+          manter.add(id);
+          break;
+        }
+        const missing = optionalCols.find(col => col in row && isMissingNamedColumn(error.message ?? '', col));
+        if (!missing) throw erroDaMetaNoBanco(error.message ?? '', meta.unidade);
+        const { [missing]: _removed, ...rest } = row;
+        row = rest;
+      } else {
+        const { data, error } = await supabase.from('serie_meta').insert(row).select('id').single();
+        if (!error) {
+          if (data && typeof data === 'object' && 'id' in data && data.id) manter.add(String(data.id));
+          break;
+        }
+        const missing = optionalCols.find(col => col in row && isMissingNamedColumn(error.message ?? '', col));
+        if (!missing) throw erroDaMetaNoBanco(error.message ?? '', meta.unidade);
+        const { [missing]: _removed, ...rest } = row;
+        row = rest;
+      }
     }
   }
 
@@ -680,6 +729,65 @@ export async function saveTema(tema: Omit<Tema, 'createdAt'>): Promise<void> {
     if (isMissingTemasTable(error)) return;
     throw new Error(`temas: ${error.message}`);
   }
+}
+
+export async function updateTema(tema: Pick<Tema, 'id' | 'nome'> & { userId?: string }): Promise<void> {
+  if (!supabase) return;
+  const nome = tema.nome.trim().replace(/\s+/g, ' ');
+  let query = supabase.from('temas').update({ nome, updated_at: new Date().toISOString() }).eq('id', tema.id);
+  if (tema.userId) query = query.eq('user_id', tema.userId);
+  const { error } = await query;
+  if (error) {
+    if (isMissingTemasTable(error)) return;
+    throw new Error(`temas update: ${error.message}`);
+  }
+}
+
+export async function deleteTema(id: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('temas').delete().eq('id', id);
+  if (error) {
+    if (isMissingTemasTable(error)) return;
+    throw new Error(`temas delete: ${error.message}`);
+  }
+}
+
+export async function mergeTemas(origemId: string, destinoId: string): Promise<number> {
+  if (!supabase || !origemId || !destinoId || origemId === destinoId) return 0;
+  const rpc = await supabase.rpc('mesclar_temas', {
+    p_origem_id: origemId,
+    p_destino_id: destinoId,
+  });
+  if (!rpc.error) {
+    return typeof rpc.data === 'number' ? rpc.data : Number(rpc.data ?? 0);
+  }
+  const msg = rpc.error.message ?? '';
+  const missingRpc = rpc.error.code === '42883' || rpc.error.code === 'PGRST202' || /could not find the function|does not exist/i.test(msg);
+  if (!missingRpc) {
+    if (isMissingTemasTable(rpc.error)) return 0;
+    throw new Error(`mesclar_temas: ${msg}`);
+  }
+  // Fallback quando a migração da RPC ainda não foi aplicada.
+  const { data: links, error: linksError } = await supabase
+    .from('content_temas')
+    .select('content_id')
+    .eq('tema_id', origemId);
+  if (linksError) {
+    if (isMissingTemasTable(linksError)) return 0;
+    throw new Error(`content_temas fetch: ${linksError.message}`);
+  }
+  const contentIds = [...new Set((links ?? []).map((r: Row) => String(r.content_id)).filter(Boolean))];
+  if (contentIds.length > 0) {
+    const { error: upsertError } = await supabase
+      .from('content_temas')
+      .upsert(
+        contentIds.map(contentId => ({ content_id: contentId, tema_id: destinoId })),
+        { onConflict: 'content_id,tema_id', ignoreDuplicates: true },
+      );
+    if (upsertError) throw new Error(`content_temas merge: ${upsertError.message}`);
+  }
+  await deleteTema(origemId);
+  return contentIds.length;
 }
 
 export async function saveContentTemas(contentId: string, temaIds: readonly string[]): Promise<void> {

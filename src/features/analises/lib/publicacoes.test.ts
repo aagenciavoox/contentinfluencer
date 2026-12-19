@@ -133,4 +133,26 @@ const semDataEfetiva = filtrarPublicacoes({
 });
 assert.equal(semDataEfetiva.length, 0);
 
+const herdado = filtrarPublicacoes({
+  contents: [{
+    ...contents[0],
+    id: 'c-herdado',
+    seriesId: 'qua-1',
+    pilarId: null,
+    pilarOrigem: 'herdada',
+    funcao: null,
+    funcaoOrigem: 'herdada',
+  }],
+  contas,
+  series: [
+    { id: 'ser-1', name: 'Série Pai', pilarPrincipalId: 'pil-1', funcaoPadrao: 'aprofundar' },
+    { id: 'qua-1', name: 'Quadro Filho', parentId: 'ser-1', tipoAgrupamento: 'quadro', pilarPrincipalId: null, funcaoPadrao: null },
+  ],
+  pilares: [{ id: 'pil-1', nome: 'Literatura' }],
+  metricas: [],
+  filtro,
+});
+assert.equal(herdado[0].pilar, 'Literatura');
+assert.equal(herdado[0].objetivo, 'Aprofundar');
+
 console.log('publicacoes.test.ts passed');

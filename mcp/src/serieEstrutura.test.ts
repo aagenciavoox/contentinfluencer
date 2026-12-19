@@ -141,7 +141,12 @@ assert.ok('colunas' in (colunasDaFrequencia({vezes: 2, unidade: 'semana'}, vazia
 assert.match((colunasDaFrequencia({vezes: 3, unidade: 'semana'}, vazia, 'serie', 2) as {erro: string}).erro, /no máximo 2 episódios por semana/);
 assert.match((colunasDaFrequencia({vezes: 9, unidade: 'mes'}, vazia, 'serie', 2) as {erro: string}).erro, /até 8 por mês/);
 assert.match((colunasDaFrequencia({vezes: 1, unidade: 'semana'}, vazia, 'quadro') as {erro: string}).erro, /sob demanda/);
-assert.match((colunasDaFrequencia({vezes: 1, unidade: 'semana'}, vazia, 'familia') as {erro: string}).erro, /agrupamento visual/);
+// Ponto 2: família aceita frequência coletiva opcional (min/meta/máx) sem teto individual da Regra de Ouro.
+const famFreq = colunasDaFrequencia({minimo: 2, vezes: 3, maximo: 5, unidade: 'semana'}, vazia, 'familia');
+assert.ok(famFreq && 'colunas' in famFreq);
+assert.equal(famFreq.colunas.frequencia_minimo, 2);
+assert.equal(famFreq.colunas.frequencia_vezes, 3);
+assert.equal(famFreq.colunas.frequencia_maximo, 5);
 assert.match(avisoDaContinuidade(true, 'quadro', true).aviso ?? '', /sob demanda/);
 
 console.log('serieEstrutura ok');

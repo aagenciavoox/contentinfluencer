@@ -9,13 +9,19 @@ export const MIGRACAO_GRAVACAO = 'supabase/migrations/20261004230000_content_rec
 export const MIGRACAO_TEMAS = 'supabase/migrations/20261004233000_temas_roteiro.sql';
 export const MIGRACAO_POSTITS = 'supabase/migrations/20261004223000_planejamento_postits.sql';
 
-export const FUNCOES = ['atrair', 'converter', 'aprofundar', 'comunidade', 'acao', 'reter'] as const;
+import {
+  FUNCOES,
+  contaNaGradePadrao,
+  isFuncaoEditorial,
+} from '../../src/features/editorial/lib/funcoes.ts';
+
+export {FUNCOES, contaNaGradePadrao};
 export type FuncaoEditorial = (typeof FUNCOES)[number];
 
 export const FUNCAO_ORIGENS = ['herdada', 'escolhida', 'nenhuma', 'aplicada', 'migrada'] as const;
 export type FuncaoOrigem = (typeof FUNCAO_ORIGENS)[number];
 
-export const PUBLICACAO_STATUS = ['agendada', 'publicada', 'nao_publicada', 'removida'] as const;
+export const PUBLICACAO_STATUS = ['prevista', 'programada', 'agendada', 'publicada', 'nao_publicada', 'removida'] as const;
 export type PublicacaoStatus = (typeof PUBLICACAO_STATUS)[number];
 
 export const TIPOS_PROJETO = ['evento', 'publi', 'producao', 'outro', 'campanha'] as const;
@@ -23,7 +29,7 @@ export const TIPOS_PROJETO = ['evento', 'publi', 'producao', 'outro', 'campanha'
 const ORIGENS = new Set<string>(FUNCAO_ORIGENS);
 
 export function isFuncao(value: unknown): value is FuncaoEditorial {
-  return typeof value === 'string' && (FUNCOES as readonly string[]).includes(value);
+  return isFuncaoEditorial(value);
 }
 
 export function isOrigem(value: unknown): value is FuncaoOrigem {
@@ -32,7 +38,8 @@ export function isOrigem(value: unknown): value is FuncaoOrigem {
 
 /** Função da série que um roteiro pode herdar. `varia` e vazio não herdam valor. */
 export function funcaoHerdavel(serie: {funcao_padrao?: string | null} | null | undefined): FuncaoEditorial | null {
-  return isFuncao(serie?.funcao_padrao) ? serie.funcao_padrao : null;
+  const padrao = serie?.funcao_padrao;
+  return isFuncao(padrao) ? padrao : null;
 }
 
 export type FuncaoResolvida = {
@@ -62,15 +69,7 @@ export function resolveFuncao(
   return {funcao: stored, origem, congelada: false};
 }
 
-/** Stories, Live e a função reter ficam fora da grade por padrão. */
-export function contaNaGradePadrao(
-  formato: string | null | undefined,
-  funcao: FuncaoEditorial | null | undefined,
-): boolean {
-  if (funcao === 'reter') return false;
-  const normalized = (formato ?? '').trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
-  return !['stories', 'story', 'live'].includes(normalized);
-}
+// contaNaGradePadrao é re-exportada diretamente de src/features/editorial/lib/funcoes.ts (só Stories fica fora; Live e Reter contam).
 
 export function livrosDoConteudo(row: {livro_ids?: unknown; biblioteca_item_id?: string | null}): string[] {
   const fromList = Array.isArray(row.livro_ids)
@@ -149,14 +148,16 @@ export function dataMaisAntiga(values: Array<string | null | undefined>): string
 }
 
 /**
- * Primeira publicação congela a classificação.
- * Origem herdada copia a função da série. Origem escolhida não é sobrescrita.
+ * Primeira publicação congela a classificação (função e pilar).
+ * Origem herdada copia o valor efetivo da cadeia de séries. Origem escolhida não é sobrescrita.
  * Uma segunda publicação não congela de novo.
  */
 export function patchPrimeiraPublicacao(
   content: {
     funcao?: string | null;
     funcao_origem?: string | null;
+    pilar_id?: string | null;
+    pilar_origem?: string | null;
     classificacao_congelada_em?: string | null;
     posted_at?: string | null;
     link?: string | null;
@@ -165,6 +166,10 @@ export function patchPrimeiraPublicacao(
   now: string,
   realizadas: Array<string | null | undefined>,
   postUrl: string | null,
+  herancaResolvida?: {
+    funcao?: FuncaoEditorial | null;
+    pilarId?: string | null;
+  },
 ): Record<string, unknown> {
   const patch: Record<string, unknown> = {
     status: 'Publicado',
@@ -173,7 +178,18 @@ export function patchPrimeiraPublicacao(
   if (!content.link && postUrl) patch.link = postUrl;
   if (!content.classificacao_congelada_em) {
     patch.classificacao_congelada_em = now;
-    if (content.funcao_origem === 'herdada') patch.funcao = funcaoHerdavel(serie);
+    if (content.funcao_origem === 'herdada') {
+      patch.funcao = herancaResolvida?.funcao !== undefined
+        ? herancaResolvida.funcao
+        : funcaoHerdavel(serie);
+    }
+    const pilarHerdado = content.pilar_origem === 'herdada' || (!content.pilar_id && content.pilar_origem !== 'nenhuma');
+    if (pilarHerdado && herancaResolvida?.pilarId !== undefined) {
+      if (herancaResolvida.pilarId) {
+        patch.pilar_id = herancaResolvida.pilarId;
+        if (!content.pilar_origem) patch.pilar_origem = 'herdada';
+      }
+    }
   }
   return patch;
 }

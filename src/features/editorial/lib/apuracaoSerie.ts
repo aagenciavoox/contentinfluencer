@@ -1,10 +1,39 @@
 import { addDays, differenceInCalendarDays, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import type { Serie } from '../../../lib/databaseTypes.ts';
 import { complementoDoPeriodo, type UnidadeDaMeta } from './metaDaOnda.ts';
-import { blocoQueContem, blocosNoIntervalo, lerFrequencia, mesesDoBloco, type FrequenciaSerie } from './frequenciaSerie.ts';
+import {
+  avaliarFaixaFrequencia,
+  blocoQueContem,
+  blocosNoIntervalo,
+  expectativaNoIntervalo,
+  lerFrequencia,
+  mesesDoBloco,
+  type FaixaFrequencia,
+  type FrequenciaSerie,
+  type StatusFaixaFrequencia,
+} from './frequenciaSerie.ts';
 import { semanaDe, semanasNoIntervalo } from './periodoEditorial.ts';
-import { idsDaSubarvore } from './serieArvore.ts';
-import { ehFamiliaNaArvore, ehQuadroNaArvore, LIMITE_REGRA_DE_OURO_PADRAO, quadrosDaSubarvore, unidadesDaRegraDeOuro, vezesNaRegraDeOuro } from './regraDeOuro.ts';
+import { filhosDaSerie, idsDaSubarvore } from './serieArvore.ts';
+import {
+  entraNaCobranca,
+  estadoDaSerie,
+  modoDaSerie,
+  situacaoDaSerie,
+  type ModoParticipacao,
+  type SituacaoSerie,
+} from './estadoEditorial.ts';
+import {
+  ehFamiliaNaArvore,
+  ehQuadroNaArvore,
+  faixaColetivaDaFamilia,
+  LIMITE_REGRA_DE_OURO_PADRAO,
+  quadrosDaSubarvore,
+  unidadesDaRegraDeOuro,
+  vezesNaRegraDeOuro,
+} from './regraDeOuro.ts';
+import { intervaloTodoPausado, type PausaEditorial } from './pausas.ts';
+
+export { avaliarFaixaFrequencia, type FaixaFrequencia, type StatusFaixaFrequencia };
 
 /**
  * Apuração de uma série (ou quadro) num período: a mesma conta para o Editorial,
@@ -39,7 +68,13 @@ export type ItemDaApuracao = {
 export type SerieDaApuracao = Pick<
   Serie,
   'id' | 'name' | 'parentId' | 'frequenciaRecomendada' | 'frequenciaVezes' | 'frequenciaUnidade' | 'frequenciaAPartirDe'
-> & Partial<Pick<Serie, 'tipoAgrupamento' | 'ativa' | 'status' | 'acompanharContinuidade' | 'acompanhamentos' | 'frequenciaAncora'>>;
+> & Partial<Pick<Serie, 'tipoAgrupamento' | 'ativa' | 'status' | 'acompanharContinuidade' | 'acompanhamentos' | 'frequenciaAncora'
+  | 'estadoEditorial' | 'estadoInicio' | 'estadoFim' | 'retomarEm'>> & {
+  frequenciaMinimo?: number | null;
+  frequenciaMaximo?: number | null;
+  modoParticipacao?: ModoParticipacao | null;
+  situacao?: SituacaoSerie | null;
+};
 
 export type FrequenciaDefinida = FrequenciaSerie & { unidade: UnidadeDaMeta };
 
@@ -66,19 +101,26 @@ const UNIDADES = new Set([
  * ciclo de 14 dias sem data de início é "sem âncora" (não dá para saber onde cada ciclo começa).
  */
 export function situacaoDaFrequencia(
-  serie: Pick<SerieDaApuracao, 'frequenciaRecomendada' | 'frequenciaVezes' | 'frequenciaUnidade' | 'frequenciaAPartirDe' | 'frequenciaAncora'>,
+  serie: Pick<
+    SerieDaApuracao,
+    'frequenciaRecomendada' | 'frequenciaVezes' | 'frequenciaUnidade' | 'frequenciaAPartirDe' | 'frequenciaAncora'
+  > & Pick<SerieDaApuracao, 'frequenciaMinimo' | 'frequenciaMaximo'>,
   /** Limite por série da Regra de Ouro (episódios por semana). Sem valor, o padrão (1). Null: sem teto. */
   unidadesDaRegra: number | null = LIMITE_REGRA_DE_OURO_PADRAO,
 ): SituacaoFrequencia {
   const unidade = chave(serie.frequenciaUnidade);
   const vezes = serie.frequenciaVezes;
   const temVezes = typeof vezes === 'number' && Number.isFinite(vezes) && vezes > 0;
-  if (temVezes && !UNIDADES.has(unidade)) return { tipo: 'incompleta' };
+  const temMinimo = typeof serie.frequenciaMinimo === 'number' && Number.isFinite(serie.frequenciaMinimo) && serie.frequenciaMinimo > 0;
+  const temMaximo = typeof serie.frequenciaMaximo === 'number' && Number.isFinite(serie.frequenciaMaximo) && serie.frequenciaMaximo > 0;
+  if ((temVezes || temMinimo || temMaximo) && !UNIDADES.has(unidade)) return { tipo: 'incompleta' };
   const legado = chave(serie.frequenciaRecomendada);
   if (unidade === 'sob demanda' || (!unidade && legado === 'sob demanda')) return { tipo: 'sob-demanda' };
   const freq = lerFrequencia({
     frequenciaRecomendada: serie.frequenciaRecomendada,
+    minimo: serie.frequenciaMinimo,
     vezes: serie.frequenciaVezes,
+    maximo: serie.frequenciaMaximo,
     unidade: serie.frequenciaUnidade,
     aPartirDe: serie.frequenciaAPartirDe,
     ancora: serie.frequenciaAncora,
@@ -285,9 +327,9 @@ export function apurarSerie<T extends ItemDaApuracao>(input: {
     for (const filho of idsDaSubarvore(quadro, series)) ids.delete(filho);
     ids.delete(quadro);
   }
-  // Rascunho abaixo da série (com os filhos) organiza sem cobrar: fica fora da conta.
+  // Experimental abaixo da série (com os filhos) está em teste: fica fora da conta.
   for (const outra of series) {
-    if (outra.id === serie.id || outra.status !== 'rascunho' || !ids.has(outra.id)) continue;
+    if (outra.id === serie.id || estadoDaSerie(outra) !== 'experimental' || !ids.has(outra.id)) continue;
     for (const filho of idsDaSubarvore(outra.id, series)) ids.delete(filho);
     ids.delete(outra.id);
   }
@@ -524,4 +566,351 @@ export function textoDaMetaNoRecorte(
   if (maiores.length === 1) return `${maiores[0].meta} até ${curta(maiores[0].fim)}`;
   const prazo = [...maiores].sort((a, b) => a.fim.localeCompare(b.fim)).at(-1)!;
   return `${meta} até ${curta(prazo.fim)}`;
+}
+
+// ------------------------------------------------------------------ Apuração coletiva de Família
+
+export type ConteudoColetivo = {
+  id: string;
+  contentId?: string | null;
+  espacoId?: string | null;
+  serieId?: string | null;
+  seriesId?: string | null;
+  data?: string | null;
+  scheduledDate?: string | null;
+  publishedAt?: string | null;
+  status?: string | null;
+  tipo?: 'original' | 'repost';
+  realizada?: boolean;
+  etapa?: string | null;
+  postItId?: string | null;
+  publications?: readonly {
+    scheduledDate?: string | null;
+    publishedAt?: string | null;
+    status?: string | null;
+  }[] | null;
+};
+
+export type PostItColetivo = {
+  id: string;
+  serieId?: string | null;
+  seriesId?: string | null;
+  data?: string | null;
+  date?: string | null;
+  scheduledDate?: string | null;
+  contentId?: string | null;
+  status?: string | null;
+};
+
+export type ContribuicaoSerieColetiva = {
+  serieId: string;
+  nome: string;
+  modo: ModoParticipacao;
+  situacao: SituacaoSerie;
+  planejados: number;
+  confirmados: number;
+  publicados: number;
+  /** confirmados + publicados (conta efetiva contra a faixa). */
+  total: number;
+};
+
+export type PendenciaIndividualFamilia = {
+  serieId: string;
+  nome: string;
+  realizado: number;
+  minimo: number | null;
+  meta: number | null;
+  maximo: number | null;
+  statusFaixa: StatusFaixaFrequencia;
+  faltamParaMinimo: number;
+  faltamParaMeta: number;
+};
+
+export type ApuracaoFamiliaColetiva = {
+  familiaId: string;
+  nome: string;
+  /** True quando a família tem frequência coletiva configurada. */
+  coletivaAtiva: boolean;
+  /** Faixa escalada para o intervalo analisado (null quando coletiva desligada). */
+  faixa: FaixaFrequencia | null;
+  statusFaixa: StatusFaixaFrequencia;
+  /** Post-its e reservas em planejamento sem conteúdo confirmado. */
+  planejados: number;
+  /** Conteúdos com data/programados no intervalo, ainda não publicados. */
+  confirmados: number;
+  /** Conteúdos publicados/realizados no intervalo. */
+  publicados: number;
+  /** confirmados + publicados. */
+  totalConfirmadosEPublicados: number;
+  /** planejados + confirmados + publicados. */
+  totalComPlanejados: number;
+  /** Quanto falta (em confirmados + publicados) para atingir a meta (ou mínimo, se só mínimo estiver definido). */
+  restantesParaMeta: number;
+  contribuicoesPorSerie: ContribuicaoSerieColetiva[];
+  /** Pendências individuais das séries filhas, independentes de a meta coletiva ter sido batida. */
+  pendenciasIndividuais: PendenciaIndividualFamilia[];
+  pausadaNoIntervalo: boolean;
+};
+
+const STATUS_DESCONSIDERADO = new Set(['cancelado', 'descartado']);
+const STATUS_PUBLICADO = new Set(['publicado', 'published', 'postado', 'realizado']);
+
+function dataDoConteudoNoIntervalo(content: ConteudoColetivo, intervalo: Intervalo): {
+  data: string | null;
+  publicado: boolean;
+} {
+  let melhorData: string | null = null;
+  let publicado = Boolean(content.realizada)
+    || Boolean(content.status && STATUS_PUBLICADO.has(content.status.toLowerCase()));
+
+  const testar = (raw: string | null | undefined, ehPub: boolean) => {
+    if (!raw) return;
+    const dia = raw.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return;
+    if (!dentro(dia, intervalo)) return;
+    if (!melhorData || dia < melhorData) melhorData = dia;
+    if (ehPub) publicado = true;
+  };
+
+  if (Array.isArray(content.publications) && content.publications.length > 0) {
+    for (const pub of content.publications) {
+      if (pub.status && STATUS_DESCONSIDERADO.has(pub.status.toLowerCase())) continue;
+      const pubRealizada = Boolean(pub.publishedAt)
+        || Boolean(pub.status && STATUS_PUBLICADO.has(pub.status.toLowerCase()));
+      testar(pub.publishedAt ?? pub.scheduledDate, pubRealizada);
+    }
+  }
+
+  if (!melhorData) {
+    testar(content.publishedAt ?? content.data ?? content.scheduledDate, publicado || Boolean(content.publishedAt));
+  }
+
+  return { data: melhorData, publicado };
+}
+
+function escalarNumeroNoIntervalo(
+  valor: number | null | undefined,
+  unidade: UnidadeDaMeta,
+  aPartirDe: string | null,
+  ancora: string | null | undefined,
+  intervalo: Intervalo,
+): number | null {
+  if (typeof valor !== 'number' || !Number.isFinite(valor)) return null;
+  return expectativaNoIntervalo(
+    { vezes: valor, unidade, aPartirDe, ...(ancora ? { ancora } : {}) },
+    intervalo.inicio,
+    intervalo.fim,
+  );
+}
+
+/**
+ * Apura a frequência coletiva de uma Família num intervalo:
+ * - Conta conteúdos elegíveis de TODAS as séries filhas (`recorrente`, `alternada`, `sob-demanda`),
+ *   incluindo `quadros` filhos (cada conteúdo/espaço contado UMA única vez), e posts confirmados/realizados
+ *   de séries `pausadas` ou `arquivadas` (histórico).
+ * - Separa `planejados` (post-its/previstos), `confirmados` (agendados/com data) e `publicados` (realizados).
+ * - Calcula `pendenciasIndividuais` das séries filhas de forma independente da meta coletiva.
+ */
+export function apurarFamiliaColetiva(
+  familia: SerieDaApuracao,
+  series: readonly SerieDaApuracao[],
+  contents: readonly ConteudoColetivo[],
+  postIts: readonly PostItColetivo[],
+  intervalo: Intervalo,
+  pausas: readonly PausaEditorial[] = [],
+): ApuracaoFamiliaColetiva {
+  const arvore = series.some(s => s.id === familia.id) ? series : [...series, familia];
+  const idsSubarvore = idsDaSubarvore(familia.id, arvore);
+  idsSubarvore.add(familia.id);
+
+  // Mapeia cada série/quadro da subárvore para a série filha direta da família (ou para a própria família).
+  const filhosDiretos = filhosDaSerie(familia.id, arvore)
+    .map(no => arvore.find(s => s.id === no.id))
+    .filter((s): s is SerieDaApuracao => Boolean(s));
+
+  const donoDiretoPorId = new Map<string, string>();
+  donoDiretoPorId.set(familia.id, familia.id);
+  for (const filho of filhosDiretos) {
+    donoDiretoPorId.set(filho.id, filho.id);
+    for (const descId of idsDaSubarvore(filho.id, arvore)) {
+      donoDiretoPorId.set(descId, filho.id);
+    }
+  }
+
+  const contribMapa = new Map<string, ContribuicaoSerieColetiva>();
+  for (const filho of filhosDiretos) {
+    contribMapa.set(filho.id, {
+      serieId: filho.id,
+      nome: filho.name?.trim() || 'Série',
+      modo: modoDaSerie(filho),
+      situacao: situacaoDaSerie(filho),
+      planejados: 0,
+      confirmados: 0,
+      publicados: 0,
+      total: 0,
+    });
+  }
+
+  const ensureContrib = (serieId: string): ContribuicaoSerieColetiva => {
+    const existente = contribMapa.get(serieId);
+    if (existente) return existente;
+    const encontrada = arvore.find(s => s.id === serieId);
+    const nova: ContribuicaoSerieColetiva = {
+      serieId,
+      nome: encontrada?.name?.trim() || 'Família',
+      modo: modoDaSerie(encontrada),
+      situacao: situacaoDaSerie(encontrada),
+      planejados: 0,
+      confirmados: 0,
+      publicados: 0,
+      total: 0,
+    };
+    contribMapa.set(serieId, nova);
+    return nova;
+  };
+
+  let planejados = 0;
+  let confirmados = 0;
+  let publicados = 0;
+
+  const conteudosVistos = new Set<string>();
+  const contentIdsContados = new Set<string>();
+
+  for (const content of contents) {
+    if (content.tipo === 'repost') continue;
+    if (content.status && STATUS_DESCONSIDERADO.has(content.status.toLowerCase())) continue;
+    const serieId = content.serieId ?? content.seriesId ?? null;
+    if (!serieId || !idsSubarvore.has(serieId)) continue;
+
+    const { data, publicado } = dataDoConteudoNoIntervalo(content, intervalo);
+    if (!data) continue;
+
+    const ehReservaPostIt = Boolean(content.postItId) && content.etapa === 'planejamento';
+    const chaveUnica = ehReservaPostIt
+      ? `reserva:${content.postItId ?? content.id}`
+      : `conteudo:${content.espacoId ?? content.contentId ?? content.id}`;
+    if (conteudosVistos.has(chaveUnica)) continue;
+    conteudosVistos.add(chaveUnica);
+    if (!ehReservaPostIt) {
+      contentIdsContados.add(content.contentId ?? content.id);
+    }
+
+    const donoId = donoDiretoPorId.get(serieId) ?? familia.id;
+    const contrib = ensureContrib(donoId);
+
+    if (ehReservaPostIt) {
+      planejados += 1;
+      contrib.planejados += 1;
+    } else if (publicado) {
+      publicados += 1;
+      contrib.publicados += 1;
+      contrib.total += 1;
+    } else {
+      confirmados += 1;
+      contrib.confirmados += 1;
+      contrib.total += 1;
+    }
+  }
+
+  const postItsVistos = new Set<string>();
+  for (const postIt of postIts) {
+    if (postIt.status && STATUS_DESCONSIDERADO.has(postIt.status.toLowerCase())) continue;
+    if (postIt.contentId && contentIdsContados.has(postIt.contentId)) continue;
+    if (postItsVistos.has(postIt.id)) continue;
+
+    const serieId = postIt.serieId ?? postIt.seriesId ?? null;
+    if (!serieId || !idsSubarvore.has(serieId)) continue;
+
+    const rawData = postIt.data ?? postIt.date ?? postIt.scheduledDate ?? null;
+    if (!rawData) continue;
+    const dia = rawData.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !dentro(dia, intervalo)) continue;
+
+    postItsVistos.add(postIt.id);
+    const donoId = donoDiretoPorId.get(serieId) ?? familia.id;
+    const contrib = ensureContrib(donoId);
+    planejados += 1;
+    contrib.planejados += 1;
+  }
+
+  const faixaRaw = faixaColetivaDaFamilia(familia);
+  const faixa: FaixaFrequencia | null = faixaRaw
+    ? {
+        minimo: escalarNumeroNoIntervalo(faixaRaw.minimo, faixaRaw.unidade, faixaRaw.aPartirDe, faixaRaw.ancora, intervalo),
+        meta: escalarNumeroNoIntervalo(faixaRaw.meta, faixaRaw.unidade, faixaRaw.aPartirDe, faixaRaw.ancora, intervalo),
+        maximo: escalarNumeroNoIntervalo(faixaRaw.maximo, faixaRaw.unidade, faixaRaw.aPartirDe, faixaRaw.ancora, intervalo),
+      }
+    : null;
+
+  const totalConfirmadosEPublicados = confirmados + publicados;
+  const statusFaixa = avaliarFaixaFrequencia(totalConfirmadosEPublicados, faixa);
+  const referenciaMeta = faixa?.meta ?? faixa?.minimo ?? null;
+  const restantesParaMeta = referenciaMeta != null ? Math.max(0, referenciaMeta - totalConfirmadosEPublicados) : 0;
+
+  // Pendências individuais de cada série filha (independentes de a meta coletiva ter sido atingida).
+  const pendenciasIndividuais: PendenciaIndividualFamilia[] = [];
+  for (const filho of filhosDiretos) {
+    if (ehQuadroNaArvore(filho.id, arvore)) continue;
+    if (!entraNaCobranca(filho, intervalo, intervalo.fim)) continue;
+
+    const freqFilho = lerFrequencia({
+      frequenciaRecomendada: filho.frequenciaRecomendada,
+      minimo: filho.frequenciaMinimo,
+      vezes: filho.frequenciaVezes,
+      maximo: filho.frequenciaMaximo,
+      unidade: filho.frequenciaUnidade,
+      aPartirDe: filho.frequenciaAPartirDe,
+      ancora: filho.frequenciaAncora,
+    });
+    if (freqFilho.unidade === 'sob-demanda') continue;
+
+    const minFilho = escalarNumeroNoIntervalo(freqFilho.minimo, freqFilho.unidade, freqFilho.aPartirDe, freqFilho.ancora, intervalo);
+    const metaFilho = escalarNumeroNoIntervalo(freqFilho.vezes, freqFilho.unidade, freqFilho.aPartirDe, freqFilho.ancora, intervalo);
+    const maxFilho = escalarNumeroNoIntervalo(freqFilho.maximo, freqFilho.unidade, freqFilho.aPartirDe, freqFilho.ancora, intervalo);
+    if (minFilho == null && metaFilho == null && maxFilho == null) continue;
+
+    const realizadoFilho = contribMapa.get(filho.id)?.total ?? 0;
+    const statusFilho = avaliarFaixaFrequencia(realizadoFilho, { minimo: minFilho, meta: metaFilho, maximo: maxFilho });
+    const faltamParaMinimo = minFilho != null ? Math.max(0, minFilho - realizadoFilho) : 0;
+    const faltamParaMeta = metaFilho != null ? Math.max(0, metaFilho - realizadoFilho) : 0;
+
+    if (statusFilho === 'abaixo-minimo' || (minFilho == null && metaFilho != null && realizadoFilho < metaFilho)) {
+      pendenciasIndividuais.push({
+        serieId: filho.id,
+        nome: filho.name?.trim() || 'Série',
+        realizado: realizadoFilho,
+        minimo: minFilho,
+        meta: metaFilho,
+        maximo: maxFilho,
+        statusFaixa: statusFilho,
+        faltamParaMinimo,
+        faltamParaMeta,
+      });
+    }
+  }
+
+  const pausadaNoIntervalo = pausas.length > 0 && (
+    intervaloTodoPausado(pausas, { tipo: 'publicacao' }, intervalo)
+    || (
+      filhosDiretos.length > 0
+      && filhosDiretos.every(f => intervaloTodoPausado(pausas, { tipo: 'serie', serieIds: new Set([f.id]) }, intervalo))
+    )
+  );
+
+  return {
+    familiaId: familia.id,
+    nome: familia.name?.trim() || 'Família',
+    coletivaAtiva: faixa !== null,
+    faixa,
+    statusFaixa,
+    planejados,
+    confirmados,
+    publicados,
+    totalConfirmadosEPublicados,
+    totalComPlanejados: planejados + totalConfirmadosEPublicados,
+    restantesParaMeta,
+    contribuicoesPorSerie: [...contribMapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    pendenciasIndividuais: pendenciasIndividuais.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    pausadaNoIntervalo,
+  };
 }

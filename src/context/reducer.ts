@@ -77,6 +77,9 @@ export type AppAction =
   | { type: 'UPDATE_SERIE'; payload: Serie }
   | { type: 'DELETE_SERIE'; payload: string }
   | { type: 'ADD_TEMA';     payload: Tema }
+  | { type: 'UPDATE_TEMA';  payload: Tema }
+  | { type: 'DELETE_TEMA';  payload: string }
+  | { type: 'MERGE_TEMA';   payload: { origemId: string; destinoId: string } }
   | { type: 'ADD_TEMPORADA';    payload: Temporada }
   | { type: 'UPDATE_TEMPORADA'; payload: Temporada }
   | { type: 'DELETE_TEMPORADA'; payload: string }
@@ -522,6 +525,36 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'ADD_TEMA':
       if (state.temas.some(tema => tema.id === action.payload.id)) return state;
       return { ...state, temas: [...state.temas, action.payload] };
+    case 'UPDATE_TEMA':
+      return {
+        ...state,
+        temas: state.temas.map(tema =>
+          tema.id === action.payload.id ? { ...tema, nome: action.payload.nome } : tema
+        ),
+      };
+    case 'DELETE_TEMA':
+      return {
+        ...state,
+        temas: state.temas.filter(tema => tema.id !== action.payload),
+        contents: state.contents.map(content => (
+          content.temaIds?.includes(action.payload)
+            ? { ...content, temaIds: content.temaIds.filter(id => id !== action.payload) }
+            : content
+        )),
+      };
+    case 'MERGE_TEMA': {
+      const { origemId, destinoId } = action.payload;
+      if (!origemId || !destinoId || origemId === destinoId) return state;
+      return {
+        ...state,
+        temas: state.temas.filter(tema => tema.id !== origemId),
+        contents: state.contents.map(content => {
+          if (!content.temaIds?.includes(origemId)) return content;
+          const nextIds = [...new Set(content.temaIds.map(id => (id === origemId ? destinoId : id)))];
+          return { ...content, temaIds: nextIds };
+        }),
+      };
+    }
     case 'ADD_TEMPORADA':
       if (state.temporadas.some(item => item.id === action.payload.id)) {
         return {

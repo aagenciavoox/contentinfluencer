@@ -81,6 +81,7 @@ export function IdeaOrganizationPanel({
           onChange={values => onChange(aplicarEscolhasDaSerie(
             draft,
             series.find(serie => serie.id === values[0]) ?? null,
+            series,
           ))}
           options={seriesParaFiltro(series, draft.seriesId).map(serie => ({value: serie.id, label: serie.name}))}
         />

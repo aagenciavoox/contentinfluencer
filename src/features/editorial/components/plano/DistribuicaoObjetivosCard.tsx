@@ -6,11 +6,13 @@ import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
+import { useAppContext } from '../../../../context/AppContext';
 import type { FuncaoEditorial } from '../../../../lib/databaseTypes';
 import { inteiroNaoNegativo } from '../../../../lib/inteiro';
 import { cn, tintedTextColor } from '../../../../lib/utils';
 import { ANCORA_PROPORCAO } from '../../lib/abasEditorial';
 import { COR_DA_FUNCAO, FUNCAO_CURTA, FUNCAO_DESCRICOES, FUNCOES } from '../../lib/funcoes';
+import { distribuicaoJanelaMovel, type StatusTendencia28d } from '../../lib/gradeCounts';
 import { proporcaoIgual, somaDaProporcao, type ProporcaoFuncoes } from '../../lib/proporcaoObjetivos';
 import {
   agendarVigencia,
@@ -67,13 +69,38 @@ function mesmoRascunho(a: RascunhoProporcao, b: RascunhoProporcao): boolean {
   return FUNCOES.every(funcao => a[funcao] === b[funcao]);
 }
 
+const TENDENCIA_BADGE: Record<StatusTendencia28d, { label: string; variant: 'success' | 'warning' | 'neutral' }> = {
+  equilibrado: { label: 'Equilibrado', variant: 'success' },
+  abaixo: { label: 'Abaixo', variant: 'warning' },
+  acima: { label: 'Acima', variant: 'warning' },
+  'sem-meta': { label: 'Sem meta', variant: 'neutral' },
+};
+
+function formatarDesvio(desvio: number | null): string | null {
+  if (desvio == null) return null;
+  const arredondado = Math.round(desvio);
+  if (arredondado === 0) return '0 p.p.';
+  return `${arredondado > 0 ? '+' : ''}${arredondado} p.p.`;
+}
+
 /**
  * Cartão de leitura da distribuição por objetivo com barra de cores, percentuais em linha e data de vigência.
  * Edição acontece no drawer lateral e só permite salvar quando o total fechar 100%.
  */
 export function DistribuicaoObjetivosCard() {
+  const { state } = useAppContext();
   const { settings, gravar } = useEditorialPlano();
   const hoje = format(new Date(), 'yyyy-MM-dd');
+  const janela28d = useMemo(
+    () => distribuicaoJanelaMovel({
+      contents: state.contents,
+      series: state.series,
+      settings,
+      hoje,
+      dias: 28,
+    }),
+    [state.contents, state.series, settings, hoje],
+  );
   const { estaSemana } = domingosParaVigencia(hoje);
   const vigenciaAtual = vigenciaNaSemana(settings.vigencias, estaSemana);
   const mudancas = mudancasAgendadas(settings, hoje).filter(item => item.proporcao);
@@ -197,6 +224,62 @@ export function DistribuicaoObjetivosCard() {
             </div>
           </div>
         )}
+
+        <div className="border-t border-[var(--border-subtle)] pt-4 stack-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Text variant="bodyStrong" as="h4">Tendência (28 dias)</Text>
+              <Badge variant="neutral" className="tabular-nums">
+                Realizado: {janela28d.realizado.total} · Planejado: {janela28d.planejado.total}
+              </Badge>
+            </div>
+            {(janela28d.semClassificacao.planejado > 0 || janela28d.semClassificacao.realizado > 0) ? (
+              <Badge variant="warning" className="tabular-nums">
+                Sem classificação: {janela28d.semClassificacao.realizado} real. / {janela28d.semClassificacao.planejado} plan.
+              </Badge>
+            ) : null}
+          </div>
+
+          {janela28d.planejado.total === 0 && janela28d.realizado.total === 0 ? (
+            <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+              Sem conteúdos classificados nos últimos 28 dias. As metas configuradas permanecem inalteradas.
+            </Text>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {janela28d.tendencia28d.map(item => {
+                const cfg = OBJETIVO_CONFIG[item.funcao];
+                const badgeCfg = TENDENCIA_BADGE[item.status];
+                const desvioTexto = formatarDesvio(item.desvioPercentual);
+                return (
+                  <div
+                    key={item.funcao}
+                    className="flex flex-col gap-1.5 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: cfg.cor }}
+                          aria-hidden
+                        />
+                        <Text variant="bodyStrong" as="span" truncate className="text-[var(--text-primary)]">
+                          {FUNCAO_CURTA[item.funcao]}
+                        </Text>
+                      </span>
+                      <Badge variant={badgeCfg.variant} className="shrink-0 tabular-nums">
+                        {desvioTexto ? `${badgeCfg.label} (${desvioTexto})` : badgeCfg.label}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 t-meta text-[var(--text-secondary)] tabular-nums">
+                      <span>Plan.: {Math.round(item.planejadoPercentual)}% ({item.planejadoQuantidade})</span>
+                      <span>Real.: {Math.round(item.realizadoPercentual)}% ({item.realizadoQuantidade})</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         {mudancas.map(mudanca => (
           <div

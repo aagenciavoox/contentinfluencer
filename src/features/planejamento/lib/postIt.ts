@@ -32,6 +32,8 @@ export interface PlanejamentoPostIt {
   contaIds?: string[];
   /** true/false manda; null herda do texto. */
   pautaDefinida?: boolean | null;
+  /** true fixa o espaço durante recálculos automáticos de sugestão de grade. */
+  fixado?: boolean;
   /** Posição dentro do dia. Sem número, fica na ordem em que foi criado. */
   ordem?: number | null;
   createdAt: string;
