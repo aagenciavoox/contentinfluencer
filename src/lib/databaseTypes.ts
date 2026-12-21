@@ -225,6 +225,12 @@ export interface Serie {
   focoRedes?: RedeDoFiltro[];
   /** Como priorizar episódios no Planejamento (Fase 3). Ausente antes da migração 20261105220000. */
   modoSequencia?: ModoSequenciaSerie | null;
+  /** Fluxo padrão de produção dos episódios ('completo' | 'simplificado'). */
+  fluxoProducaoPadrao?: FluxoProducao | null;
+  /** Óticas padrão da série/quadro/família. */
+  oticaIds?: string[];
+  /** Comportamento de herança das óticas ('herdar' | 'personalizada' | 'nenhuma'). */
+  oticasHeranca?: 'herdar' | 'personalizada' | 'nenhuma' | null;
   /** Acompanhamentos da série por escopo (serie_acompanhamento). */
   acompanhamentos?: AcompanhamentoSerie[];
   /** Frequência da série numa conta ou formato (serie_meta). A geral fica nas colunas acima. */
@@ -555,6 +561,8 @@ export interface ScriptNote {
 
 /** Como o roteiro é escrito: texto corrido, vídeo do YouTube (seções e "Na tela") ou telas de carrossel. */
 export type WritingMode = 'texto' | 'youtube' | 'carrossel';
+export type FluxoProducao = 'completo' | 'simplificado';
+export type PostItOrigem = 'manual' | 'sugestao' | 'compromisso';
 
 /** Link (URL) ou nota livre de imagem de uma tela, para usar depois no design. */
 export interface CarouselImageRef {
@@ -737,6 +745,12 @@ export interface Content {
   dependeDaOrigem?: boolean;
   /** Indica se esta é a versão vigente quando há derivações do tipo nova-versao. */
   versaoVigente?: boolean;
+  /** Override de fluxo de produção ('completo' | 'simplificado'). Null/undefined herda da série. */
+  fluxoProducao?: FluxoProducao | null;
+  /** Óticas editoriais vinculadas ao conteúdo (N:N). */
+  oticaIds?: string[];
+  /** Origem das óticas no conteúdo ('herdada' | 'escolhida' | 'nenhuma'). */
+  oticasOrigem?: 'herdada' | 'escolhida' | 'nenhuma' | null;
   /** Temporada do escopo ativo. Ausente no banco antigo. */
   temporadaId?: string | null;
   /**
@@ -935,6 +949,8 @@ export interface PlanejamentoPostIt {
   ordem?: number | null;
   /** Post-it fixado em destaque no planejamento. Ausente no banco antigo. */
   fixado?: boolean;
+  /** Origem da decisão na grade: manual (protegida por padrão), sugestao ou compromisso. */
+  origem?: PostItOrigem | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -110,7 +110,18 @@ function testParadosDuplicadosSeriesAlternadaEConfig() {
         funcao: 'atrair',
         formatoVisual: 'Reels',
         energiaNecessaria: 'baixa',
-        statusEnteredAt: '2026-04-01T10:00:00Z', // 61 dias parado
+        recordingDate: '2026-06-10',
+        statusEnteredAt: '2026-04-01T10:00:00Z', // 61 dias parado com compromisso
+      },
+      {
+        id: 'acervo-antigo',
+        title: 'Roteiro antigo no acervo sem prazo',
+        status: 'Roteiro',
+        pilarId: 'p1',
+        funcao: 'atrair',
+        formatoVisual: 'Reels',
+        energiaNecessaria: 'baixa',
+        statusEnteredAt: '2026-01-01T10:00:00Z', // sem data/compromisso: acervo criativo
       },
       {
         id: 'dup-1',
@@ -121,6 +132,7 @@ function testParadosDuplicadosSeriesAlternadaEConfig() {
   });
 
   assert.ok(res.itens.some(i => i.codigo === 'conteudo-parado' && i.entidadeId === 'parado-1'));
+  assert.ok(!res.itens.some(i => i.codigo === 'conteudo-parado' && i.entidadeId === 'acervo-antigo'));
   assert.ok(res.itens.some(i => i.codigo === 'titulo-duplicado'));
   assert.ok(res.itens.some(i => i.codigo === 'serie-incompleta' && i.entidadeId === 'ser-orfa'));
   assert.ok(res.itens.some(i => i.codigo === 'alternada-orfa' && i.entidadeId === 'ser-orfa'));

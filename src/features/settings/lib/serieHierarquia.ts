@@ -23,9 +23,9 @@ export function paiObrigatorio(tipo: SerieTipoAgrupamento): boolean {
   return tipo === 'quadro';
 }
 
-/** Temporadas ficam na série; os quadros dela usam as mesmas. */
+/** Temporadas são opcionais e funcionam tanto em séries quanto em quadros. */
 export function podeTerTemporadas(tipo: SerieTipoAgrupamento): boolean {
-  return tipo === 'serie';
+  return tipo === 'serie' || tipo === 'quadro';
 }
 
 type SerieNoHierarquia = Pick<Serie, 'id' | 'name' | 'parentId' | 'tipoAgrupamento'>;

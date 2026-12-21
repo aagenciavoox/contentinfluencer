@@ -19,15 +19,16 @@ function item(id: string, serieId: string, temporadaId: string | null = null): I
   return { id, contentId: id, serieId, temporadaId, data: '2026-11-03', tipo: 'post', realizada: false, postItId: null, etapa: 'pauta' } as unknown as ItemDaApuracao;
 }
 
-function testQuadroSaiDaContaDoPai() {
-  // Quadro é sob demanda: nenhum quadro conta na cadência da série (com meta antiga gravada ou sem).
+function testQuadroContribuiParaSeriePai() {
+  // Episódios de quadros contribuem para a frequência da série principal (com deduplicação),
+  // enquanto os quadros permanecem sob demanda sem gerar obrigação própria.
   const excluir = exclusaoDeMetaPropria(pai, series);
-  assert.deepEqual([...(excluir.serieIds ?? [])].sort(), ['livre', 'quadro']);
+  assert.deepEqual([...(excluir.serieIds ?? [])].sort(), []);
   const periodo = { inicio: '2026-11-02', fim: '2026-11-08' };
   const itens = [item('a', 'pai'), item('b', 'quadro'), item('c', 'livre')];
-  assert.equal(apurarSerie({ serie: pai, series, itens, periodo }).noPeriodo.episodios, 1);
-  assert.equal(apurarSerie({ serie: pai, series, itens, periodo, excluir }).noPeriodo.episodios, 1);
-  // O próprio quadro continua contando o episódio dele.
+  assert.equal(apurarSerie({ serie: pai, series, itens, periodo }).noPeriodo.episodios, 3);
+  assert.equal(apurarSerie({ serie: pai, series, itens, periodo, excluir }).noPeriodo.episodios, 3);
+  // O próprio quadro continua contando apenas o episódio dele.
   assert.equal(apurarSerie({ serie: quadro, series, itens, periodo, excluir: exclusaoDeMetaPropria(quadro, series) }).noPeriodo.episodios, 1);
 }
 
@@ -70,7 +71,7 @@ function testToggleDeRitmoProprio() {
   assert.deepEqual([...(exclusaoDeMetaPropria(pai, series, [desligada]).temporadaIds ?? [])], []);
 }
 
-testQuadroSaiDaContaDoPai();
+testQuadroContribuiParaSeriePai();
 testToggleDeRitmoProprio();
 testRascunhoFicaForaDaConta();
 testWaveComRitmoProprioSaiDaContaDaSerie();
@@ -108,8 +109,8 @@ console.log('metaPropria.test.ts ok');
   const temporadas = [{ id: 'T', serieId: 'S', acompanhar: true, ritmoProprio: true, frequenciaVezes: 1, frequenciaUnidade: 'semana', status: 'arquivada' as const, arquivadaEm: '2026-11-10' }];
   const ids = (lista: { contentId: string }[]) => lista.map(item => item.contentId).sort();
 
-  // Série: sem o quadro; episódio da temporada arquivada volta do dia do arquivo em diante.
-  assert.deepEqual(ids(plano.episodiosDaLinha({ tipo: 'serie', id: 'S', episodios: eps, series, temporadas })), ['e1', 'e2', 'e3', 'e6']);
+  // Série: inclui episódios do quadro (e4); episódio da temporada arquivada volta do dia do arquivo em diante.
+  assert.deepEqual(ids(plano.episodiosDaLinha({ tipo: 'serie', id: 'S', episodios: eps, series, temporadas })), ['e1', 'e2', 'e3', 'e4', 'e6']);
   // Temporada arquivada: só até a véspera do arquivo.
   assert.deepEqual(ids(plano.episodiosDaLinha({ tipo: 'temporada', id: 'T', episodios: eps, series, temporadas })), ['e5']);
 

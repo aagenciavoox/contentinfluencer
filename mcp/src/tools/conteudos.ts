@@ -332,6 +332,8 @@ export function registerConteudos(server: McpServer) {
         pilar: z.string().optional().describe('Nome ou id do pilar'),
         serie: z.string().optional().describe('Nome ou id da série'),
         tema: z.string().optional().describe('Nome ou id do tema, ex.: Halloween'),
+        otica: z.string().optional().describe('Nome ou id da ótica editorial'),
+        fluxo_producao: z.enum(['completo', 'simplificado']).optional().describe('Filtra por fluxo de produção'),
         temporada: z.string().optional().describe('Id ou nome da temporada (pelo nome, informe também a série)'),
         energia: energiaSchema.optional().describe('Filtra por energia necessária (baixa, média, alta)'),
         formato: z.string().optional().describe('Filtra por formato visual (ex.: Reels, Carrossel)'),
@@ -358,6 +360,17 @@ export function registerConteudos(server: McpServer) {
           return json({total: 0, pagina: args.pagina, itens: []});
         }
         somenteIds = doTema.ids;
+      }
+      if (args.otica) {
+        const otRes = await session.client.from('oticas').select('id, nome').eq('user_id', session.userId);
+        const alvoOt = ((otRes.data ?? []) as Row[]).find(
+          o => o.id === args.otica || String(o.nome ?? '').toLowerCase() === args.otica!.trim().toLowerCase(),
+        );
+        if (!alvoOt) return json({total: 0, pagina: args.pagina, itens: []});
+        const linksOt = await session.client.from('content_oticas').select('content_id').eq('otica_id', String(alvoOt.id));
+        const idsOt = ((linksOt.data ?? []) as Row[]).map(r => String(r.content_id));
+        somenteIds = somenteIds ? somenteIds.filter(id => idsOt.includes(id)) : idsOt;
+        if (somenteIds.length === 0) return json({total: 0, pagina: args.pagina, itens: []});
       }
       const order = {
         recentes: ['updated_at', false],
@@ -479,14 +492,25 @@ export function registerConteudos(server: McpServer) {
     },
     tool(async (args, session) => {
       const [loaded] = await fetchContents(session, [args.id]);
-      const [comTema, lookups, temporadas, relacionados] = await Promise.all([
+      const [comTema, lookups, temporadas, relacionados, oticasLinkRes, obrasRelRes, anotLinksRes] = await Promise.all([
         anexarTemas(session, [loaded]),
         loadLookups(session),
         carregarTemporadas(session),
         carregarRelacionados(session, args.id),
+        session.client.from('content_oticas').select('otica_id').eq('content_id', args.id),
+        session.client.from('content_obras').select('biblioteca_item_id, relevancia').eq('content_id', args.id),
+        session.client.from('anotacao_conteudos').select('anotacao_id').eq('content_id', args.id),
       ]);
       const detail = {
         ...contentDetail(comTema.rows[0], lookups, args.roteiro_formato, temporadas.itens),
+        fluxo_producao: loaded.fluxo_producao ?? null,
+        oticas_origem: loaded.oticas_origem ?? 'herdada',
+        otica_ids: ((oticasLinkRes.data ?? []) as Row[]).map(r => String(r.otica_id)),
+        obras_relevancia: ((obrasRelRes.data ?? []) as Row[]).map(r => ({
+          biblioteca_item_id: String(r.biblioteca_item_id),
+          relevancia: String(r.relevancia ?? 'principal'),
+        })),
+        anotacoes_vinculadas: ((anotLinksRes.data ?? []) as Row[]).map(r => String(r.anotacao_id)),
         relacionados,
       };
       return json(comTema.ausente ? {...detail, colunas_ausentes_no_banco: ['temas']} : detail);
@@ -523,6 +547,18 @@ export function registerConteudos(server: McpServer) {
     versao_vigente: z.boolean().optional().describe('false marca como versão anterior substituída (sai do estoque livre)'),
     edicao_concluida_em: z.string().nullable().optional().describe('Data/ISO em que a edição foi finalizada (null limpa)'),
     pronto_para_publicar: z.boolean().optional().describe('Atalho: true marca edicao_concluida_em agora; false limpa'),
+    fluxo_producao: z.enum(['completo', 'simplificado']).nullable().optional().describe('Override do fluxo de produção (null herda da série)'),
+    oticas: z.array(z.string().min(1)).optional().describe('Ids ou nomes das óticas editoriais'),
+    oticas_origem: z.enum(['herdada', 'escolhida', 'nenhuma']).optional().describe('Origem das óticas no conteúdo'),
+    temas_relevancia: z.array(z.object({
+      tema: z.string().min(1),
+      relevancia: z.enum(['principal', 'secundario', 'mencao']).default('principal'),
+    })).optional().describe('Define relevância de cada tema no conteúdo'),
+    obras_relevancia: z.array(z.object({
+      biblioteca_item_id: z.string().min(1),
+      relevancia: z.enum(['principal', 'secundario', 'mencao']).default('principal'),
+    })).optional().describe('Define relevância de cada obra da biblioteca no conteúdo'),
+    anotacao_id: z.string().min(1).optional().describe('Id da anotação da biblioteca de origem (grava em anotacao_conteudos)'),
   };
 
   async function createContent(
@@ -560,6 +596,12 @@ export function registerConteudos(server: McpServer) {
       versao_vigente?: boolean;
       edicao_concluida_em?: string | null;
       pronto_para_publicar?: boolean;
+      fluxo_producao?: 'completo' | 'simplificado' | null;
+      oticas?: string[];
+      oticas_origem?: 'herdada' | 'escolhida' | 'nenhuma';
+      temas_relevancia?: Array<{tema: string; relevancia: 'principal' | 'secundario' | 'mencao'}>;
+      obras_relevancia?: Array<{biblioteca_item_id: string; relevancia: 'principal' | 'secundario' | 'mencao'}>;
+      anotacao_id?: string;
     },
   ) {
     await ensureReviewStageEnabled(session, input.status);
@@ -608,6 +650,8 @@ export function registerConteudos(server: McpServer) {
       id,
       user_id: session.userId,
       title: input.titulo.trim(),
+      ...(input.fluxo_producao !== undefined ? {fluxo_producao: input.fluxo_producao} : {}),
+      ...(input.oticas_origem !== undefined ? {oticas_origem: input.oticas_origem} : {}),
       status: input.status,
       series_id: serieId,
       slot_type: serie?.slot_padrao ?? null,
@@ -658,6 +702,28 @@ export function registerConteudos(server: McpServer) {
     }
 
     const [row] = await fetchContents(session, [id]);
+    if (input.oticas?.length) {
+      const otRes = await session.client.from('oticas').select('id, nome').eq('user_id', session.userId);
+      const listaOt = (otRes.data ?? []) as Row[];
+      const otIds = input.oticas
+        .map(v => listaOt.find(o => o.id === v || String(o.nome ?? '').toLowerCase() === v.trim().toLowerCase())?.id)
+        .filter((x): x is string => Boolean(x));
+      if (otIds.length > 0) {
+        await session.client.from('content_oticas').upsert(otIds.map(otica_id => ({content_id: id, otica_id})), {onConflict: 'content_id,otica_id'});
+      }
+    }
+    if (input.obras_relevancia?.length) {
+      await session.client.from('content_obras').upsert(
+        input.obras_relevancia.map(o => ({content_id: id, biblioteca_item_id: o.biblioteca_item_id, relevancia: o.relevancia})),
+        {onConflict: 'content_id,biblioteca_item_id'},
+      );
+    }
+    if (input.anotacao_id) {
+      await session.client.from('anotacao_conteudos').upsert(
+        {anotacao_id: input.anotacao_id, content_id: id, user_id: session.userId},
+        {onConflict: 'anotacao_id,content_id'},
+      );
+    }
     const comTema = await anexarTemas(session, [row]);
     const temporadasCriadas = temporadaId ? (await carregarTemporadas(session)).itens : [];
     return comGravadoSem({...contentSummary(comTema.rows[0], lookups), ...episodioView(comTema.rows[0], temporadasCriadas)}, omitidas);
@@ -746,9 +812,17 @@ export function registerConteudos(server: McpServer) {
         versao_vigente: z.boolean().optional().describe('false marca versão substituída'),
         edicao_concluida_em: z.string().nullable().optional().describe('Data/ISO em que a edição foi concluída (null limpa)'),
         pronto_para_publicar: z.boolean().optional().describe('true marca edicao_concluida_em agora (se vazio); false limpa'),
-        restaurar_padrao_serie: z.union([z.boolean(), z.array(z.enum(['pilar', 'funcao']))]).optional().describe(
-          'true (ou ["pilar","funcao"]) volta pilar e/ou função para herança da série ("herdada"), se a classificação não estiver congelada.',
+        restaurar_padrao_serie: z.union([z.boolean(), z.array(z.enum(['pilar', 'funcao', 'oticas']))]).optional().describe(
+          'true (ou ["pilar","funcao","oticas"]) volta pilar/função/óticas para herança da série ("herdada"), se não congelada.',
         ),
+        fluxo_producao: z.enum(['completo', 'simplificado']).nullable().optional().describe('Override do fluxo de produção (null herda da série)'),
+        oticas: z.array(z.string().min(1)).optional().describe('Substitui as óticas do conteúdo. Lista vazia limpa.'),
+        oticas_origem: z.enum(['herdada', 'escolhida', 'nenhuma']).optional(),
+        obras_relevancia: z.array(z.object({
+          biblioteca_item_id: z.string().min(1),
+          relevancia: z.enum(['principal', 'secundario', 'mencao']).default('principal'),
+        })).optional(),
+        anotacao_id: z.string().min(1).optional().describe('Vincula anotação da biblioteca em anotacao_conteudos'),
       },
     },
     tool(async (args, session) => {
@@ -881,7 +955,39 @@ export function registerConteudos(server: McpServer) {
         temasAusente = gravados.ausente;
       }
 
-      if (Object.keys(patch).length === 0 && temasPedidos === undefined) throw new Error('Nenhum campo para atualizar.');
+      if (args.fluxo_producao !== undefined) patch.fluxo_producao = args.fluxo_producao;
+      if (args.oticas_origem !== undefined) patch.oticas_origem = args.oticas_origem;
+      if (args.oticas !== undefined) {
+        const otRes = await session.client.from('oticas').select('id, nome').eq('user_id', session.userId);
+        const listaOt = (otRes.data ?? []) as Row[];
+        const otIds = args.oticas
+          .map(v => listaOt.find(o => o.id === v || String(o.nome ?? '').toLowerCase() === v.trim().toLowerCase())?.id)
+          .filter((x): x is string => Boolean(x));
+        await session.client.from('content_oticas').delete().eq('content_id', args.id);
+        if (otIds.length > 0) {
+          await session.client.from('content_oticas').upsert(otIds.map(otica_id => ({content_id: args.id, otica_id})), {onConflict: 'content_id,otica_id'});
+        }
+        if (args.oticas_origem === undefined) patch.oticas_origem = otIds.length > 0 ? 'escolhida' : 'nenhuma';
+      }
+      if (args.obras_relevancia !== undefined) {
+        await session.client.from('content_obras').delete().eq('content_id', args.id);
+        if (args.obras_relevancia.length > 0) {
+          await session.client.from('content_obras').upsert(
+            args.obras_relevancia.map(o => ({content_id: args.id, biblioteca_item_id: o.biblioteca_item_id, relevancia: o.relevancia})),
+            {onConflict: 'content_id,biblioteca_item_id'},
+          );
+        }
+      }
+      if (args.anotacao_id) {
+        await session.client.from('anotacao_conteudos').upsert(
+          {anotacao_id: args.anotacao_id, content_id: args.id, user_id: session.userId},
+          {onConflict: 'anotacao_id,content_id'},
+        );
+      }
+
+      if (Object.keys(patch).length === 0 && temasPedidos === undefined && args.oticas === undefined && args.obras_relevancia === undefined && !args.anotacao_id) {
+        throw new Error('Nenhum campo para atualizar.');
+      }
       const omitidas = Object.keys(patch).length > 0 ? await updateContent(session, args.id, patch) : [];
       if (temasAusente) omitidas.push('temas');
       const [row] = await fetchContents(session, [args.id]);

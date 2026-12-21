@@ -177,6 +177,9 @@ export async function saveSerie(serie: Omit<Serie, 'pilarIds' | 'plataformas' | 
   if ('usaCorDaSerie' in serie) row.usa_cor_da_serie = serie.usaCorDaSerie === true;
   if ('focoRedes' in serie) row.foco_redes = normalizarRedesPostIt(serie.focoRedes ?? []);
   if ('modoSequencia' in serie) row.modo_sequencia = readModoSequencia(serie.modoSequencia);
+  if ('fluxoProducaoPadrao' in serie) {
+    row.fluxo_producao_padrao = serie.fluxoProducaoPadrao === 'simplificado' ? 'simplificado' : 'completo';
+  }
   if (serie.estadoEditorial) {
     // status (situação) e estado_editorial (modo de participação) podem evoluir separados.
     row.estado_editorial = serie.estadoEditorial;
@@ -806,4 +809,36 @@ export async function saveContentTemas(contentId: string, temaIds: readonly stri
     if (isMissingTemasTable(error)) return;
     throw new Error(`content_temas: ${error.message}`);
   }
+}
+
+export type DestinoFilhosConversao = 'bloquear' | 'mover_para_pai' | 'promover_series';
+
+export interface ResultadoConversaoTipoSerie {
+  serie_id: string;
+  tipo_anterior: string | null;
+  tipo_novo: string;
+  parent_anterior: string | null;
+  parent_novo: string | null;
+  filhos_afetados: number;
+  temporadas_preservadas: number;
+  conteudos_preservados: number;
+  log_id: string;
+}
+
+export async function converterTipoSerie(params: {
+  serieId: string;
+  novoTipo: 'familia' | 'serie' | 'quadro';
+  novoParentId?: string | null;
+  destinoFilhos?: DestinoFilhosConversao;
+}): Promise<ResultadoConversaoTipoSerie | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('converter_tipo_serie', {
+    p_serie_id: params.serieId,
+    p_novo_tipo: params.novoTipo,
+    p_novo_parent_id: params.novoParentId ?? null,
+    p_destino_filhos: params.destinoFilhos ?? 'bloquear',
+    p_origem: 'app',
+  });
+  if (error) throw new Error(`converter_tipo_serie: ${error.message}`);
+  return data as ResultadoConversaoTipoSerie;
 }

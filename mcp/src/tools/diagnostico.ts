@@ -39,6 +39,25 @@ import {
   type TemporadaParaCapacidade,
 } from '../../../src/features/editorial/lib/regraDeOuro.ts';
 import type {PausaEditorial} from '../../../src/features/editorial/lib/pausas.ts';
+import {distribuicaoPorOtica, type OticaEditorial} from '../../../src/features/editorial/lib/oticas.ts';
+import {
+  analisarConcentracaoTematica,
+  avaliarContinuidadeTematica,
+  type ObraBibliotecaRef,
+  type RegraContinuidadeTematica,
+  type RelacaoTema,
+  type TemaNoGrafo,
+} from '../../../src/features/editorial/lib/diversidadeTematica.ts';
+import {
+  detectarConflitosFocos,
+  focosVigentesNaJanela,
+  type FocoEditorial,
+} from '../../../src/features/editorial/lib/focosEditoriais.ts';
+import {
+  projetarVagasCompromissos,
+  type CompromissoEditorial,
+  type RegrasDiasSemana,
+} from '../../../src/features/editorial/lib/compromissosFixos.ts';
 import type {PublicacaoStatus} from '../../../src/lib/databaseTypes.ts';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
@@ -54,6 +73,11 @@ const BLOCOS = [
   'frequencias_compartilhadas',
   'continuidade',
   'incompletas',
+  'concentracao',
+  'oticas',
+  'focos',
+  'compromissos',
+  'continuidade_tematica',
 ] as const;
 
 const DISPONIBILIDADES = ['normal', 'reduzida', 'ampliada', 'pausa-gravacao'] as const;
@@ -85,20 +109,26 @@ async function lerOpcional(
   }
 }
 
-export async function carregarContextoEditorial(session: Session) {
+export async function carregarContextoEditorial(session: Session, dataReferencia?: string) {
   const {client, userId} = session;
-  const [lookups, temporadasRes, contentsRes, contaRes, pausas, postits, agenda] = await Promise.all([
+  const refData = dataReferencia ?? todaySaoPaulo();
+  const [lookups, temporadasRes, contentsRes, contaRes, vigencias, pausas, postits, agenda, excecoes, oticasRows, serieOticasRows, contentOticasRows, focosRows, compRows, temasRows, relTemasRows, contentTemasRows, contentObrasRows, obrasBibRows, contTematicaRows] = await Promise.all([
     loadLookups(session),
     carregarTemporadas(session),
     readCompat(
       'conteúdos diagnóstico',
-      `writing_mode, temporada_id, ${CONTENT_LIST_COLUMNS}`,
+      `writing_mode, temporada_id, fluxo_producao, oticas_origem, ${CONTENT_LIST_COLUMNS}`,
       cols => client.from('contents').select(cols).eq('user_id', userId).is('deleted_at', null).is('archived_at', null).limit(3000),
     ),
     readCompat(
       'editorial_conta diagnóstico',
-      'rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias',
+      'rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, concentracao',
       cols => client.from('editorial_conta').select(cols).eq('user_id', userId).maybeSingle(),
+    ),
+    lerOpcional(
+      'vigencias',
+      'vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, proporcao_funcoes',
+      cols => client.from('editorial_vigencia').select(cols).eq('user_id', userId).order('vigente_desde', {ascending: true}),
     ),
     lerOpcional(
       'pausas',
@@ -107,7 +137,7 @@ export async function carregarContextoEditorial(session: Session) {
     ),
     lerOpcional(
       'postits',
-      'id, date, texto, content_id, serie_id, pilar_id, objetivo, fixado',
+      'id, date, texto, content_id, serie_id, pilar_id, objetivo, fixado, origem',
       cols => client.from('planejamento_postits').select(cols).eq('user_id', userId),
     ),
     lerOpcional(
@@ -115,10 +145,68 @@ export async function carregarContextoEditorial(session: Session) {
       'id, date, title, tipo, completed_at',
       cols => client.from('agenda_items').select(cols).eq('user_id', userId).is('deleted_at', null),
     ),
+    lerOpcional(
+      'concentracao_excecao',
+      'id, tipo, alvo_id, platform_id, inicio, fim, nota',
+      cols => client.from('concentracao_excecao').select(cols).eq('user_id', userId),
+    ),
+    lerOpcional('oticas', 'id, nome, descricao, cor, ativo, ordem', cols => client.from('oticas').select(cols).eq('user_id', userId)),
+    lerOpcional('serie_oticas', 'serie_id, otica_id', cols => client.from('serie_oticas').select(cols)),
+    lerOpcional('content_oticas', 'content_id, otica_id', cols => client.from('content_oticas').select(cols)),
+    lerOpcional('focos_editoriais', '*', cols => client.from('focos_editoriais').select(cols).eq('user_id', userId)),
+    lerOpcional('compromissos_editoriais', '*', cols => client.from('compromissos_editoriais').select(cols).eq('user_id', userId)),
+    lerOpcional('temas', 'id, nome, categoria, biblioteca_item_id, sinonimos', cols => client.from('temas').select(cols).eq('user_id', userId)),
+    lerOpcional('tema_relacoes', 'id, tema_origem_id, tema_destino_id, tipo_relacao', cols => client.from('tema_relacoes').select(cols).eq('user_id', userId)),
+    lerOpcional('content_temas', 'content_id, tema_id, relevancia', cols => client.from('content_temas').select(cols)),
+    lerOpcional('content_obras', 'content_id, biblioteca_item_id, relevancia', cols => client.from('content_obras').select(cols)),
+    lerOpcional('biblioteca_items', 'id, titulo, autor_diretor, nome_da_serie, serie_colecao', cols => client.from('biblioteca_items').select(cols).eq('user_id', userId).is('deleted_at', null).limit(3000)),
+    lerOpcional('continuidade_tematica', '*', cols => client.from('continuidade_tematica').select(cols).eq('user_id', userId)),
   ]);
+
+  const serieOticasMap = new Map<string, string[]>();
+  for (const r of serieOticasRows) {
+    const sid = String(r.serie_id ?? '');
+    const oid = String(r.otica_id ?? '');
+    if (!sid || !oid) continue;
+    const arr = serieOticasMap.get(sid) ?? [];
+    arr.push(oid);
+    serieOticasMap.set(sid, arr);
+  }
+  const contentOticasMap = new Map<string, string[]>();
+  for (const r of contentOticasRows) {
+    const cid = String(r.content_id ?? '');
+    const oid = String(r.otica_id ?? '');
+    if (!cid || !oid) continue;
+    const arr = contentOticasMap.get(cid) ?? [];
+    arr.push(oid);
+    contentOticasMap.set(cid, arr);
+  }
+  const contentTemasMap = new Map<string, Array<{temaId: string; relevancia: 'principal' | 'secundario' | 'mencao'}>>();
+  for (const r of contentTemasRows) {
+    const cid = String(r.content_id ?? '');
+    const tid = String(r.tema_id ?? '');
+    if (!cid || !tid) continue;
+    const arr = contentTemasMap.get(cid) ?? [];
+    const rel = r.relevancia === 'secundario' || r.relevancia === 'mencao' ? r.relevancia : 'principal';
+    arr.push({temaId: tid, relevancia: rel});
+    contentTemasMap.set(cid, arr);
+  }
+  const contentObrasMap = new Map<string, Array<{bibliotecaItemId: string; relevancia: 'principal' | 'secundario' | 'mencao'}>>();
+  for (const r of contentObrasRows) {
+    const cid = String(r.content_id ?? '');
+    const bid = String(r.biblioteca_item_id ?? '');
+    if (!cid || !bid) continue;
+    const arr = contentObrasMap.get(cid) ?? [];
+    const rel = r.relevancia === 'secundario' || r.relevancia === 'mencao' ? r.relevancia : 'principal';
+    arr.push({bibliotecaItemId: bid, relevancia: rel});
+    contentObrasMap.set(cid, arr);
+  }
 
   const contentsRaw = (contentsRes.data ?? []) as Row[];
   const conta = (contaRes.data ?? null) as Row | null;
+  const vigenciaAtiva = vigencias
+    .filter(v => typeof v.vigente_desde === 'string' && v.vigente_desde.slice(0, 10) <= refData)
+    .at(-1) ?? null;
 
   const pausasMapeadas: PausaEditorial[] = pausas.map(p => ({
     id: String(p.id),
@@ -153,6 +241,9 @@ export async function carregarContextoEditorial(session: Session) {
     formatoVisualPadrao: Array.isArray(s.formato_visual_padrao) ? s.formato_visual_padrao : [],
     energiaPadrao: (typeof s.energia_padrao === 'string' ? s.energia_padrao : null) as DiagnosticoSerie['energiaPadrao'],
     legendaBase: typeof s.legenda_base === 'string' ? s.legenda_base : null,
+    fluxoProducaoPadrao: (s.fluxo_producao_padrao === 'simplificado' ? 'simplificado' : 'completo') as 'completo' | 'simplificado',
+    oticaIds: serieOticasMap.get(String(s.id)) ?? [],
+    oticasHeranca: (s.oticas_heranca === 'personalizada' || s.oticas_heranca === 'nenhuma' ? s.oticas_heranca : 'herdar') as 'herdar' | 'personalizada' | 'nenhuma',
   }));
 
   const contentsMapeados = contentsRaw.map(row => ({
@@ -183,6 +274,14 @@ export async function carregarContextoEditorial(session: Session) {
     dependeDaOrigem: row.depende_da_origem === true,
     statusEnteredAt: typeof row.status_entered_at === 'string' ? row.status_entered_at : null,
     updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
+    fluxoProducao: (row.fluxo_producao === 'simplificado' || row.fluxo_producao === 'completo' ? row.fluxo_producao : null) as 'completo' | 'simplificado' | null,
+    oticaIds: contentOticasMap.get(String(row.id)) ?? [],
+    oticasOrigem: (row.oticas_origem === 'escolhida' || row.oticas_origem === 'nenhuma' ? row.oticas_origem : 'herdada') as 'herdada' | 'escolhida' | 'nenhuma',
+    temas: contentTemasMap.get(String(row.id)) ?? [],
+    temaIds: (contentTemasMap.get(String(row.id)) ?? []).map(t => t.temaId),
+    obras: contentObrasMap.get(String(row.id)) ?? [],
+    livroIds: Array.isArray(row.livro_ids) ? (row.livro_ids as string[]) : [],
+    bibliotecaItemId: typeof row.biblioteca_item_id === 'string' ? row.biblioteca_item_id : null,
     plataformas: Array.isArray(row.content_plataformas)
       ? (row.content_plataformas as Row[]).map(p => ({
         id: String(p.id ?? ''),
@@ -213,17 +312,31 @@ export async function carregarContextoEditorial(session: Session) {
     pilarId: typeof p.pilar_id === 'string' ? p.pilar_id : null,
     objetivo: (typeof p.objetivo === 'string' ? p.objetivo : null) as DiagnosticoContent['funcao'],
     fixado: p.fixado === true,
+    origem: (p.origem === 'sugestao' || p.origem === 'compromisso' ? p.origem : 'manual') as 'manual' | 'sugestao' | 'compromisso',
   }));
+
+  const numOr = (a: unknown, b: unknown): number | null =>
+    typeof a === 'number' ? a : (typeof b === 'number' ? b : null);
 
   const settingsMapeadas = {
     redeReferenciaId: typeof conta?.rede_referencia_id === 'string' ? conta.rede_referencia_id : null,
-    limiteSemanal: typeof conta?.limite_semanal === 'number' ? conta.limite_semanal : null,
+    limiteSemanal: numOr(vigenciaAtiva?.limite_semanal, conta?.limite_semanal),
+    minimoSemanal: numOr(vigenciaAtiva?.minimo_semanal, conta?.minimo_semanal),
+    maximoSemanal: numOr(vigenciaAtiva?.maximo_semanal, conta?.maximo_semanal),
     reservaForaSeriesSemanal: typeof conta?.reserva_fora_series_semanal === 'number' ? conta.reserva_fora_series_semanal : null,
-    proporcaoFuncoes: (conta?.proporcao_funcoes && typeof conta.proporcao_funcoes === 'object' ? conta.proporcao_funcoes : null) as Record<string, number> | null,
+    reservaOportunidadesSemanal: typeof conta?.reserva_oportunidades_semanal === 'number' ? conta.reserva_oportunidades_semanal : null,
+    regrasDiasSemana: (conta?.regras_dias_semana && typeof conta.regras_dias_semana === 'object' ? conta.regras_dias_semana : {}) as RegrasDiasSemana,
+    proporcaoFuncoes: (
+      vigenciaAtiva?.proporcao_funcoes && typeof vigenciaAtiva.proporcao_funcoes === 'object'
+        ? vigenciaAtiva.proporcao_funcoes
+        : (conta?.proporcao_funcoes && typeof conta.proporcao_funcoes === 'object' ? conta.proporcao_funcoes : null)
+    ) as Record<string, number> | null,
     diasGravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao as number[] : [],
     limiteGravacoesDia: typeof conta?.limite_gravacoes_dia === 'number' ? conta.limite_gravacoes_dia : null,
-    gravacaoMetaSemanal: typeof conta?.gravacao_meta_semanal === 'number' ? conta.gravacao_meta_semanal : null,
-    gravacaoMaximoSemanal: typeof conta?.gravacao_maximo_semanal === 'number' ? conta.gravacao_maximo_semanal : null,
+    gravacaoMinimoSemanal: numOr(vigenciaAtiva?.gravacao_minimo_semanal, conta?.gravacao_minimo_semanal),
+    gravacaoMetaSemanal: numOr(vigenciaAtiva?.gravacao_meta_semanal, conta?.gravacao_meta_semanal),
+    gravacaoMaximoSemanal: numOr(vigenciaAtiva?.gravacao_maximo_semanal, conta?.gravacao_maximo_semanal),
+    concentracao: (conta?.concentracao && typeof conta.concentracao === 'object' ? conta.concentracao : null) as Row | null,
     pausas: pausasMapeadas,
   };
 
@@ -237,14 +350,99 @@ export async function carregarContextoEditorial(session: Session) {
     frequenciaUnidade: t.frequenciaUnidade ?? null,
   }));
 
+  const oticasMapeadas: OticaEditorial[] = oticasRows.map(o => ({
+    id: String(o.id),
+    nome: String(o.nome ?? ''),
+    descricao: typeof o.descricao === 'string' ? o.descricao : null,
+    cor: typeof o.cor === 'string' ? o.cor : null,
+    ativo: o.ativo !== false,
+    ordem: typeof o.ordem === 'number' ? o.ordem : 0,
+  }));
+  const focosMapeados: FocoEditorial[] = focosRows.map(r => ({
+    id: String(r.id),
+    nome: String(r.nome ?? ''),
+    alvoTipo: r.alvo_tipo as FocoEditorial['alvoTipo'],
+    alvoId: typeof r.alvo_id === 'string' ? r.alvo_id : null,
+    alvoNome: typeof r.alvo_nome === 'string' ? r.alvo_nome : null,
+    inicio: String(r.inicio).slice(0, 10),
+    fim: String(r.fim).slice(0, 10),
+    status: (r.status ?? 'ativo') as FocoEditorial['status'],
+    platformIds: Array.isArray(r.platform_ids) ? r.platform_ids : [],
+    formatos: Array.isArray(r.formatos) ? r.formatos : [],
+    frequenciaMinimo: typeof r.frequencia_minimo === 'number' ? r.frequencia_minimo : null,
+    frequenciaDesejada: typeof r.frequencia_desejada === 'number' ? r.frequencia_desejada : null,
+    frequenciaMaximo: typeof r.frequencia_maximo === 'number' ? r.frequencia_maximo : null,
+    frequenciaUnidade: (typeof r.frequencia_unidade === 'string' ? r.frequencia_unidade : null) as FocoEditorial['frequenciaUnidade'],
+    ocupaVagaSeriePai: r.ocupa_vaga_serie_pai !== false,
+    acaoExcedente: (typeof r.acao_excedente === 'string' ? r.acao_excedente : 'sinalizar') as FocoEditorial['acaoExcedente'],
+    prioridade: (typeof r.prioridade === 'string' ? r.prioridade : 'media') as FocoEditorial['prioridade'],
+    flexibilizarConcentracao: (r.flexibilizar_concentracao && typeof r.flexibilizar_concentracao === 'object' ? r.flexibilizar_concentracao : null) as FocoEditorial['flexibilizarConcentracao'],
+  }));
+  const compromissosMapeados: CompromissoEditorial[] = compRows.map(c => ({
+    id: String(c.id),
+    nome: String(c.nome ?? ''),
+    serieId: typeof c.serie_id === 'string' ? c.serie_id : null,
+    pilarId: typeof c.pilar_id === 'string' ? c.pilar_id : null,
+    platformId: typeof c.platform_id === 'string' ? c.platform_id : null,
+    formato: typeof c.formato === 'string' ? c.formato : null,
+    diasSemana: Array.isArray(c.dias_semana) ? (c.dias_semana as number[]) : null,
+    frequenciaMinimo: typeof c.frequencia_minimo === 'number' ? c.frequencia_minimo : null,
+    frequenciaVezes: typeof c.frequencia_vezes === 'number' ? c.frequencia_vezes : null,
+    frequenciaMaximo: typeof c.frequencia_maximo === 'number' ? c.frequencia_maximo : null,
+    frequenciaUnidade: (c.frequencia_unidade ?? 'semana') as CompromissoEditorial['frequenciaUnidade'],
+    dataReferencia: typeof c.data_referencia === 'string' ? c.data_referencia.slice(0, 10) : null,
+    obrigatoriedade: (c.obrigatoriedade ?? 'obrigatorio') as CompromissoEditorial['obrigatoriedade'],
+    ativo: c.ativo !== false,
+  }));
+  const temasGrafo: TemaNoGrafo[] = temasRows.map(t => ({
+    id: String(t.id),
+    nome: String(t.nome ?? ''),
+    categoria: (typeof t.categoria === 'string' ? t.categoria : null) as TemaNoGrafo['categoria'],
+    bibliotecaItemId: typeof t.biblioteca_item_id === 'string' ? t.biblioteca_item_id : null,
+    sinonimos: Array.isArray(t.sinonimos) ? (t.sinonimos as string[]) : [],
+  }));
+  const relacoesTemas: RelacaoTema[] = relTemasRows.map(r => ({
+    id: String(r.id),
+    temaOrigemId: String(r.tema_origem_id),
+    temaDestinoId: String(r.tema_destino_id),
+    tipoRelacao: (r.tipo_relacao ?? 'pertence_a') as RelacaoTema['tipoRelacao'],
+  }));
+  const obrasBiblioteca: ObraBibliotecaRef[] = obrasBibRows.map(o => ({
+    id: String(o.id),
+    titulo: String(o.titulo ?? ''),
+    autorDiretor: typeof o.autor_diretor === 'string' ? o.autor_diretor : null,
+    nomeDaSerie: typeof o.nome_da_serie === 'string' ? o.nome_da_serie : null,
+    serieColecao: typeof o.serie_colecao === 'string' ? o.serie_colecao : null,
+  }));
+  const regrasContinuidadeTematica: RegraContinuidadeTematica[] = contTematicaRows.map(r => ({
+    id: String(r.id),
+    escopoTipo: r.escopo_tipo as RegraContinuidadeTematica['escopoTipo'],
+    alvoId: String(r.alvo_id),
+    platformId: typeof r.platform_id === 'string' ? r.platform_id : null,
+    formato: typeof r.formato === 'string' ? r.formato : null,
+    intervaloMinDias: typeof r.intervalo_min_dias === 'number' ? r.intervalo_min_dias : null,
+    intervaloDesejadoDias: typeof r.intervalo_desejado_dias === 'number' ? r.intervalo_desejado_dias : null,
+    intervaloMaxDias: typeof r.intervalo_max_dias === 'number' ? r.intervalo_max_dias : null,
+    ativo: r.ativo !== false,
+  }));
+
   return {
     lookups,
     contents: contentsMapeados,
     series: seriesMapeadas,
     pilares: pilaresMapeados,
+    oticas: oticasMapeadas,
+    focos: focosMapeados,
+    compromissosFixos: compromissosMapeados,
+    temasGrafo,
+    relacoesTemas,
+    obrasBiblioteca,
+    regrasContinuidadeTematica,
     temporadas: temporadasParaCapacidade,
     postIts: postItsMapeados,
     pausas: pausasMapeadas,
+    excecoesConcentracao: excecoes,
+    vigenciaAtiva,
     agenda,
     settings: settingsMapeadas,
   };
@@ -274,8 +472,8 @@ export function registerDiagnostico(server: McpServer) {
       const fim = args.ate ?? addDaysIso(inicio, 6);
       const intervalo = {inicio, fim};
 
-      const ctx = await carregarContextoEditorial(session);
-      const result: Row = {hoje, intervalo};
+      const ctx = await carregarContextoEditorial(session, inicio);
+      const result: Row = {hoje, intervalo, vigencia_aplicada: ctx.vigenciaAtiva?.vigente_desde ?? null};
 
       const precisaAcervo = want.has('saude') || want.has('pendencias') || want.has('duplicidades') || want.has('incompletas');
       const acervo = precisaAcervo
@@ -307,12 +505,128 @@ export function registerDiagnostico(server: McpServer) {
       }
 
       if (want.has('estoque')) {
-        result.estoque = analisarEstoque({
+        const estoqueBase = analisarEstoque({
           contents: ctx.contents,
           series: ctx.series,
           pilares: ctx.pilares,
           postIts: ctx.postIts,
           settings: ctx.settings,
+        });
+        const comprometidosIds = new Set(
+          ctx.postIts.filter(p => p.date && p.contentId).map(p => p.contentId as string),
+        );
+        const naoPostados = ctx.contents.filter(c => c.status !== 'Postado' && !c.postedAt);
+        const producaoComprometida = naoPostados.filter(c =>
+          Boolean(c.publishDate || c.dataGravacaoPrevista || comprometidosIds.has(c.id)),
+        ).length;
+        const acervoCriativo = naoPostados.length - producaoComprometida;
+        result.estoque = {
+          ...estoqueBase,
+          separacao_editorial: {
+            acervo_criativo: acervoCriativo,
+            producao_comprometida: producaoComprometida,
+          },
+        };
+      }
+
+      if (want.has('concentracao')) {
+        const excecoesMapeadas = ctx.excecoesConcentracao
+          .filter(e => typeof e.inicio === 'string' && typeof e.fim === 'string')
+          .map(e => ({
+            tipo: String(e.tipo ?? 'assunto'),
+            alvoId: String(e.alvo_id ?? ''),
+            platformId: typeof e.platform_id === 'string' ? e.platform_id : null,
+            inicio: String(e.inicio).slice(0, 10),
+            fim: String(e.fim).slice(0, 10),
+          }));
+        const conteudosJanela = ctx.contents
+          .filter(c => c.publishDate && c.publishDate.slice(0, 10) >= inicio && c.publishDate.slice(0, 10) <= fim)
+          .map(c => ({
+            id: c.id,
+            titulo: c.title,
+            data: c.publishDate!.slice(0, 10),
+            seriesId: c.seriesId,
+            temas: c.temas,
+            temaIds: c.temaIds,
+            obras: c.obras,
+            livroIds: c.livroIds,
+            bibliotecaItemId: c.bibliotecaItemId,
+          }));
+        const alertasConc = analisarConcentracaoTematica({
+          conteudos: conteudosJanela,
+          temas: ctx.temasGrafo,
+          relacoes: ctx.relacoesTemas,
+          obras: ctx.obrasBiblioteca,
+          excecoes: excecoesMapeadas,
+        });
+        result.concentracao = {
+          limites: ctx.settings.concentracao ?? null,
+          alertas: alertasConc,
+          excecoes_ativas: excecoesMapeadas.filter(e => e.inicio <= fim && e.fim >= inicio),
+        };
+      }
+
+      if (want.has('oticas')) {
+        result.oticas = distribuicaoPorOtica({
+          contents: ctx.contents,
+          series: ctx.series,
+          oticas: ctx.oticas,
+        });
+      }
+
+      if (want.has('focos')) {
+        result.focos = {
+          vigentes: focosVigentesNaJanela(ctx.focos, intervalo),
+          conflitos: detectarConflitosFocos({
+            focos: ctx.focos,
+            janela: intervalo,
+            series: ctx.series,
+            capacidadeSemanal: ctx.settings.limiteSemanal,
+            pausas: ctx.pausas,
+          }),
+        };
+      }
+
+      if (want.has('compromissos')) {
+        const itensNaGrade = ctx.contents
+          .filter(c => c.publishDate && c.publishDate.slice(0, 10) >= inicio && c.publishDate.slice(0, 10) <= fim)
+          .map(c => ({
+            id: c.id,
+            contentId: c.id,
+            data: c.publishDate!.slice(0, 10),
+            serieId: c.seriesId,
+            pilarId: c.pilarId,
+            formatos: c.formatoVisual ? [c.formatoVisual] : [],
+          }));
+        result.compromissos = {
+          ativos: ctx.compromissosFixos.filter(c => c.ativo !== false),
+          vagas_abertas: projetarVagasCompromissos({
+            compromissos: ctx.compromissosFixos,
+            itensNaGrade,
+            inicio,
+            fim,
+          }),
+        };
+      }
+
+      if (want.has('continuidade_tematica')) {
+        const ultimaPorAlvo = new Map<string, string>();
+        for (const c of ctx.contents) {
+          const d = (c.postedAt ?? c.publishDate)?.slice(0, 10);
+          if (!d) continue;
+          if (c.seriesId) {
+            const k = `serie:${c.seriesId}`;
+            if (!ultimaPorAlvo.has(k) || d > ultimaPorAlvo.get(k)!) ultimaPorAlvo.set(k, d);
+          }
+          for (const tid of c.temaIds) {
+            const k = `tema:${tid}`;
+            if (!ultimaPorAlvo.has(k) || d > ultimaPorAlvo.get(k)!) ultimaPorAlvo.set(k, d);
+          }
+        }
+        result.continuidade_tematica = avaliarContinuidadeTematica({
+          regras: ctx.regrasContinuidadeTematica,
+          ultimaAparicaoPorAlvo: ultimaPorAlvo,
+          hoje,
         });
       }
 

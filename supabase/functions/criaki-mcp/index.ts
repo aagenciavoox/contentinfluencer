@@ -483,21 +483,34 @@ function syncChannelName(userId) {
 }
 var REST_PATH = "/rest/v1/";
 var WRITE_METHODS = /* @__PURE__ */ new Set(["POST", "PATCH", "PUT", "DELETE"]);
-function writtenTable(url, method) {
-  if (!WRITE_METHODS.has(method.toUpperCase())) return null;
+var RPC_TABLES = {
+  mover_episodios: ["contents", "temporadas"],
+  mesclar_series: ["series", "contents", "temporadas", "planejamento_postits", "editorial_operacoes_log"],
+  mesclar_temas: ["temas", "content_temas", "editorial_operacoes_log"],
+  converter_tipo_serie: ["series", "contents", "temporadas", "editorial_operacoes_log"]
+};
+function writtenTables(url, method) {
+  if (!WRITE_METHODS.has(method.toUpperCase())) return [];
   const start = url.indexOf(REST_PATH);
-  if (start < 0) return null;
-  const table = url.slice(start + REST_PATH.length).split(/[/?#]/)[0];
-  if (!table || table === "rpc") return null;
-  return table;
+  if (start < 0) return [];
+  const rest = url.slice(start + REST_PATH.length).split(/[?#]/)[0] ?? "";
+  const parts = rest.split("/").filter(Boolean);
+  const first = parts[0];
+  if (!first) return [];
+  if (first === "rpc") {
+    const rpcName = parts[1];
+    return rpcName && RPC_TABLES[rpcName] ? [...RPC_TABLES[rpcName]] : [];
+  }
+  return [first];
 }
 var pendentes = /* @__PURE__ */ new Set();
 var fetchQueAnotaGravacoes = async (input, init) => {
   const response = await fetch(input, init);
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-  const table = writtenTable(url, method);
-  if (table && response.ok) pendentes.add(table);
+  if (response.ok) {
+    for (const table of writtenTables(url, method)) pendentes.add(table);
+  }
   return response;
 };
 async function avisarGravacoes(client, userId) {
@@ -2731,6 +2744,155 @@ function formariaCicloParent(serieId, parentId, series) {
   return false;
 }
 
+// ../src/features/editorial/lib/herancaSerie.ts
+function seriePorId(series) {
+  return new Map(series.map((serie) => [serie.id, serie]));
+}
+function propriaEAncestrais(serieId, series) {
+  const porId = seriePorId(series);
+  const propria = porId.get(serieId);
+  const acima = ancestraisDaSerie(serieId, series).map((no) => porId.get(no.id)).filter((serie) => Boolean(serie));
+  return propria ? [propria, ...acima] : acima;
+}
+function pilarHerdadoDaSerie(serieId, series) {
+  const id = serieId?.trim();
+  if (!id) return null;
+  for (const serie of propriaEAncestrais(id, series)) {
+    const pilar = pilarPrincipalDaSerie(serie);
+    if (pilar) return pilar;
+    if (serie.semPilar) return null;
+  }
+  return null;
+}
+function objetivoHerdadoDaSerie(serieId, series) {
+  const id = serieId?.trim();
+  if (!id) return null;
+  for (const serie of propriaEAncestrais(id, series)) {
+    if (serie.funcaoPadrao === "varia") return null;
+    const herdavel = padraoHerdavel(serie.funcaoPadrao);
+    if (herdavel) return herdavel;
+  }
+  return null;
+}
+function pilarDoConteudo(content, series) {
+  const gravado = content.pilarId?.trim() || null;
+  if (content.pilarOrigem === "nenhuma") return null;
+  if (gravado) return gravado;
+  return pilarHerdadoDaSerie(content.seriesId, series);
+}
+function objetivoDoConteudo(content, series) {
+  const gravado = isFuncaoEditorial(content.funcao) ? content.funcao : null;
+  const origem = content.funcaoOrigem ?? null;
+  if (content.classificacaoCongeladaEm) return origem === "nenhuma" ? null : gravado;
+  if (origem === "nenhuma") return null;
+  if (origem === "herdada") return objetivoHerdadoDaSerie(content.seriesId, series);
+  if (gravado) return gravado;
+  return objetivoHerdadoDaSerie(content.seriesId, series);
+}
+function fluxoProducaoDoConteudo(content, series) {
+  if (content.fluxoProducao === "simplificado" || content.fluxoProducao === "completo") {
+    return content.fluxoProducao;
+  }
+  const serieId = content.seriesId?.trim();
+  if (!serieId) return "completo";
+  for (const serie of propriaEAncestrais(serieId, series)) {
+    if (serie.fluxoProducaoPadrao === "simplificado") return "simplificado";
+    if (serie.fluxoProducaoPadrao === "completo") return "completo";
+  }
+  return "completo";
+}
+function padraoHerdavel(value) {
+  return isFuncaoEditorial(value) ? value : null;
+}
+
+// ../src/features/editorial/lib/publicacaoSituacao.ts
+function normalizePublicacaoStatus(value) {
+  if (value === "publicada" || value === "nao_publicada" || value === "removida" || value === "programada" || value === "prevista") {
+    return value;
+  }
+  if (value === "agendada") return "prevista";
+  return "prevista";
+}
+function publicacaoAtiva(publicacao) {
+  const status = normalizePublicacaoStatus(publicacao.status);
+  return status === "prevista" || status === "programada" || status === "publicada";
+}
+
+// ../src/features/editorial/lib/referenciaPublicacao.ts
+function dia(value) {
+  if (!value) return null;
+  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return match2?.[1] ?? null;
+}
+function horaDe(value) {
+  if (!value) return null;
+  const match2 = /(\d{2}):(\d{2})/.exec(value.trim());
+  return match2 ? `${match2[1]}:${match2[2]}` : null;
+}
+function ehStories(formato) {
+  const normalized = normalizarFormato(formato);
+  return normalized === "stories" || normalized === "story";
+}
+function formatoDaPublicacao(publicacao) {
+  return publicacao.formato ?? publicacao.formatoVisual ?? null;
+}
+function ehRepost(publicacao) {
+  return publicacao.publicationKind === "repost";
+}
+function podeSerReferencia(publicacao, conteudo) {
+  if (ehRepost(publicacao)) return false;
+  const formato = formatoDaPublicacao(publicacao);
+  if (formato && ehStories(formato)) return false;
+  if (!formato && ehStories(conteudo.formatoVisual)) return false;
+  return true;
+}
+function conteudoJaPublicado(conteudo, publicacoes) {
+  if (normalizeContentStatus(conteudo.status ?? "") === CONTENT_STATUS.POSTADO) return true;
+  return publicacoes.some((publicacao) => publicacao.status === "publicada");
+}
+function redeBase(conteudo, settings, publicacoes) {
+  const congelada = conteudo.redeReferenciaCongeladaId?.trim() || null;
+  if (conteudoJaPublicado(conteudo, publicacoes) && congelada) return congelada;
+  return settings.redeReferenciaId?.trim() || null;
+}
+function naRede(platformId, redeId, platforms) {
+  if (!redeId) return false;
+  const rede = resolverRedeReferencia(redeId, platforms);
+  return rede != null && mesmoDestino(platformId, rede);
+}
+function maisCedo(publicacoes) {
+  return [...publicacoes].sort((esquerda, direita) => {
+    const dataEsquerda = dia(esquerda.publishDate) ?? "9999-99-99";
+    const dataDireita = dia(direita.publishDate) ?? "9999-99-99";
+    if (dataEsquerda !== dataDireita) return dataEsquerda < dataDireita ? -1 : 1;
+    const horaEsquerda = horaDe(esquerda.publishTime) ?? "99:99";
+    const horaDireita = horaDe(direita.publishTime) ?? "99:99";
+    if (horaEsquerda !== horaDireita) return horaEsquerda < horaDireita ? -1 : 1;
+    if (esquerda.id === direita.id) return 0;
+    return esquerda.id < direita.id ? -1 : 1;
+  })[0];
+}
+function referenciaPublicacao(conteudo, settings, platforms = []) {
+  const publicacoes = conteudo.plataformas ?? [];
+  const redeBaseId = redeBase(conteudo, settings, publicacoes);
+  const candidatas = publicacoes.filter((publicacao) => podeSerReferencia(publicacao, conteudo));
+  const naBase = candidatas.filter((publicacao) => naRede(publicacao.platformId, redeBaseId, platforms));
+  const soEmOutrasRedes = Boolean(redeBaseId) && naBase.length === 0 && candidatas.length > 0;
+  const escolhida = naBase.length > 0 ? maisCedo(naBase) : redeBaseId ? null : candidatas.length > 0 ? maisCedo(candidatas) : null;
+  const statusPostado = normalizeContentStatus(conteudo.status ?? "") === CONTENT_STATUS.POSTADO;
+  const publicada = soEmOutrasRedes ? false : statusPostado || escolhida?.status === "publicada";
+  const dataDaPublicacao = escolhida ? dia(escolhida.publishDate) : null;
+  return {
+    publicacao: escolhida,
+    // Só em outras redes: não usa data de fora da base nem a do roteiro para preencher a grade.
+    data: soEmOutrasRedes ? null : dataDaPublicacao ?? dia(conteudo.publishDate),
+    hora: soEmOutrasRedes ? null : dataDaPublicacao ? horaDe(escolhida?.publishTime) : horaDe(conteudo.publishTime),
+    redeBaseId,
+    publicada,
+    soEmOutrasRedes
+  };
+}
+
 // ../src/features/editorial/lib/estadoEditorial.ts
 var MODOS_PARTICIPACAO = ["recorrente", "alternada", "sob-demanda"];
 var SITUACOES_SERIE = ["ativa", "pausada", "arquivada"];
@@ -3409,144 +3571,6 @@ function diagnosticarConflitosFrequencia(series, capacidadeSemanal, temporadas =
     }
   }
   return conflitos;
-}
-
-// ../src/features/editorial/lib/herancaSerie.ts
-function seriePorId(series) {
-  return new Map(series.map((serie) => [serie.id, serie]));
-}
-function propriaEAncestrais(serieId, series) {
-  const porId = seriePorId(series);
-  const propria = porId.get(serieId);
-  const acima = ancestraisDaSerie(serieId, series).map((no) => porId.get(no.id)).filter((serie) => Boolean(serie));
-  const lista = propria ? [propria, ...acima] : acima;
-  return lista.filter((serie) => tipoNaArvore(serie.id, series) !== "familia");
-}
-function pilarHerdadoDaSerie(serieId, series) {
-  const id = serieId?.trim();
-  if (!id) return null;
-  for (const serie of propriaEAncestrais(id, series)) {
-    const pilar = pilarPrincipalDaSerie(serie);
-    if (pilar) return pilar;
-    if (serie.semPilar) return null;
-  }
-  return null;
-}
-function objetivoHerdadoDaSerie(serieId, series) {
-  const id = serieId?.trim();
-  if (!id) return null;
-  for (const serie of propriaEAncestrais(id, series)) {
-    if (serie.funcaoPadrao === "varia") return null;
-    const herdavel = padraoHerdavel(serie.funcaoPadrao);
-    if (herdavel) return herdavel;
-  }
-  return null;
-}
-function pilarDoConteudo(content, series) {
-  const gravado = content.pilarId?.trim() || null;
-  if (content.pilarOrigem === "nenhuma") return null;
-  if (gravado) return gravado;
-  return pilarHerdadoDaSerie(content.seriesId, series);
-}
-function objetivoDoConteudo(content, series) {
-  const gravado = isFuncaoEditorial(content.funcao) ? content.funcao : null;
-  const origem = content.funcaoOrigem ?? null;
-  if (content.classificacaoCongeladaEm) return origem === "nenhuma" ? null : gravado;
-  if (origem === "nenhuma") return null;
-  if (origem === "herdada") return objetivoHerdadoDaSerie(content.seriesId, series);
-  if (gravado) return gravado;
-  return objetivoHerdadoDaSerie(content.seriesId, series);
-}
-function padraoHerdavel(value) {
-  return isFuncaoEditorial(value) ? value : null;
-}
-
-// ../src/features/editorial/lib/publicacaoSituacao.ts
-function normalizePublicacaoStatus(value) {
-  if (value === "publicada" || value === "nao_publicada" || value === "removida" || value === "programada" || value === "prevista") {
-    return value;
-  }
-  if (value === "agendada") return "prevista";
-  return "prevista";
-}
-function publicacaoAtiva(publicacao) {
-  const status = normalizePublicacaoStatus(publicacao.status);
-  return status === "prevista" || status === "programada" || status === "publicada";
-}
-
-// ../src/features/editorial/lib/referenciaPublicacao.ts
-function dia(value) {
-  if (!value) return null;
-  const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
-  return match2?.[1] ?? null;
-}
-function horaDe(value) {
-  if (!value) return null;
-  const match2 = /(\d{2}):(\d{2})/.exec(value.trim());
-  return match2 ? `${match2[1]}:${match2[2]}` : null;
-}
-function ehStories(formato) {
-  const normalized = normalizarFormato(formato);
-  return normalized === "stories" || normalized === "story";
-}
-function formatoDaPublicacao(publicacao) {
-  return publicacao.formato ?? publicacao.formatoVisual ?? null;
-}
-function ehRepost(publicacao) {
-  return publicacao.publicationKind === "repost";
-}
-function podeSerReferencia(publicacao, conteudo) {
-  if (ehRepost(publicacao)) return false;
-  const formato = formatoDaPublicacao(publicacao);
-  if (formato && ehStories(formato)) return false;
-  if (!formato && ehStories(conteudo.formatoVisual)) return false;
-  return true;
-}
-function conteudoJaPublicado(conteudo, publicacoes) {
-  if (normalizeContentStatus(conteudo.status ?? "") === CONTENT_STATUS.POSTADO) return true;
-  return publicacoes.some((publicacao) => publicacao.status === "publicada");
-}
-function redeBase(conteudo, settings, publicacoes) {
-  const congelada = conteudo.redeReferenciaCongeladaId?.trim() || null;
-  if (conteudoJaPublicado(conteudo, publicacoes) && congelada) return congelada;
-  return settings.redeReferenciaId?.trim() || null;
-}
-function naRede(platformId, redeId, platforms) {
-  if (!redeId) return false;
-  const rede = resolverRedeReferencia(redeId, platforms);
-  return rede != null && mesmoDestino(platformId, rede);
-}
-function maisCedo(publicacoes) {
-  return [...publicacoes].sort((esquerda, direita) => {
-    const dataEsquerda = dia(esquerda.publishDate) ?? "9999-99-99";
-    const dataDireita = dia(direita.publishDate) ?? "9999-99-99";
-    if (dataEsquerda !== dataDireita) return dataEsquerda < dataDireita ? -1 : 1;
-    const horaEsquerda = horaDe(esquerda.publishTime) ?? "99:99";
-    const horaDireita = horaDe(direita.publishTime) ?? "99:99";
-    if (horaEsquerda !== horaDireita) return horaEsquerda < horaDireita ? -1 : 1;
-    if (esquerda.id === direita.id) return 0;
-    return esquerda.id < direita.id ? -1 : 1;
-  })[0];
-}
-function referenciaPublicacao(conteudo, settings, platforms = []) {
-  const publicacoes = conteudo.plataformas ?? [];
-  const redeBaseId = redeBase(conteudo, settings, publicacoes);
-  const candidatas = publicacoes.filter((publicacao) => podeSerReferencia(publicacao, conteudo));
-  const naBase = candidatas.filter((publicacao) => naRede(publicacao.platformId, redeBaseId, platforms));
-  const soEmOutrasRedes = Boolean(redeBaseId) && naBase.length === 0 && candidatas.length > 0;
-  const escolhida = naBase.length > 0 ? maisCedo(naBase) : redeBaseId ? null : candidatas.length > 0 ? maisCedo(candidatas) : null;
-  const statusPostado = normalizeContentStatus(conteudo.status ?? "") === CONTENT_STATUS.POSTADO;
-  const publicada = soEmOutrasRedes ? false : statusPostado || escolhida?.status === "publicada";
-  const dataDaPublicacao = escolhida ? dia(escolhida.publishDate) : null;
-  return {
-    publicacao: escolhida,
-    // Só em outras redes: não usa data de fora da base nem a do roteiro para preencher a grade.
-    data: soEmOutrasRedes ? null : dataDaPublicacao ?? dia(conteudo.publishDate),
-    hora: soEmOutrasRedes ? null : dataDaPublicacao ? horaDe(escolhida?.publishTime) : horaDe(conteudo.publishTime),
-    redeBaseId,
-    publicada,
-    soEmOutrasRedes
-  };
 }
 
 // ../src/features/editorial/lib/estoque.ts
@@ -5642,6 +5666,42 @@ function registerConfigEditorial(server) {
         gravacao_maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
         reserva_prontos: z3.number().int().min(0).max(200).nullable().optional(),
         reserva_fora_series_semanal: z3.number().int().min(0).max(50).nullable().optional(),
+        reserva_oportunidades_semanal: z3.number().int().min(0).max(50).nullable().optional(),
+        regras_dias_semana: z3.record(z3.string(), z3.object({
+          tipo: z3.enum(["obrigatorio", "preferencial", "opcional", "indisponivel"]),
+          minimo: z3.number().int().min(0).max(20).nullable().optional(),
+          desejado: z3.number().int().min(0).max(20).nullable().optional(),
+          maximo: z3.number().int().min(0).max(20).nullable().optional()
+        })).nullable().optional().describe('Mapa de dia da semana ("0"=dom .. "6"=s\xE1b) com tipo e min/desejado/max di\xE1rios'),
+        compromissos: z3.object({
+          criar: z3.array(z3.object({
+            nome: z3.string().min(1),
+            serie_id: z3.string().nullable().optional(),
+            pilar_id: z3.string().nullable().optional(),
+            platform_id: z3.string().nullable().optional(),
+            formato: z3.string().nullable().optional(),
+            dias_semana: z3.array(z3.number().int().min(0).max(6)).nullable().optional(),
+            frequencia_minimo: z3.number().int().min(1).nullable().optional(),
+            frequencia_vezes: z3.number().int().min(1).nullable().optional(),
+            frequencia_maximo: z3.number().int().min(1).nullable().optional(),
+            frequencia_unidade: z3.enum(["semana", "quinzena", "mes", "bimestre", "trimestre", "semestre"]).default("semana"),
+            data_referencia: dateSchema3.nullable().optional(),
+            obrigatoriedade: z3.enum(["obrigatorio", "preferencial", "opcional"]).default("obrigatorio"),
+            observacoes: z3.string().nullable().optional()
+          })).optional(),
+          atualizar: z3.array(z3.object({
+            id: z3.string().min(1),
+            nome: z3.string().min(1).optional(),
+            dias_semana: z3.array(z3.number().int().min(0).max(6)).nullable().optional(),
+            frequencia_vezes: z3.number().int().min(1).nullable().optional(),
+            frequencia_unidade: z3.enum(["semana", "quinzena", "mes", "bimestre", "trimestre", "semestre"]).optional(),
+            data_referencia: dateSchema3.nullable().optional(),
+            obrigatoriedade: z3.enum(["obrigatorio", "preferencial", "opcional"]).optional(),
+            ativo: z3.boolean().optional()
+          })).optional(),
+          remover_ids: z3.array(z3.string().min(1)).optional()
+        }).optional(),
+        simular: z3.boolean().default(false).describe("true = retorna pr\xE9via das altera\xE7\xF5es sem gravar"),
         rede_referencia: z3.string().nullable().optional().describe("Nome ou id da plataforma de refer\xEAncia (null limpa)"),
         dias_gravacao: z3.array(z3.number().int().min(1).max(7)).optional().describe("Dias ISO da semana (1=seg ... 7=dom)"),
         limite_gravacoes_dia: z3.number().int().min(1).max(50).nullable().optional(),
@@ -5695,6 +5755,18 @@ function registerConfigEditorial(server) {
       if (args.gravacao_maximo_semanal !== void 0) patchConta.gravacao_maximo_semanal = args.gravacao_maximo_semanal;
       if (args.reserva_prontos !== void 0) patchConta.reserva_prontos = args.reserva_prontos;
       if (args.reserva_fora_series_semanal !== void 0) patchConta.reserva_fora_series_semanal = args.reserva_fora_series_semanal;
+      if (args.reserva_oportunidades_semanal !== void 0) patchConta.reserva_oportunidades_semanal = args.reserva_oportunidades_semanal;
+      if (args.regras_dias_semana !== void 0) patchConta.regras_dias_semana = args.regras_dias_semana;
+      if (args.simular) {
+        return json({
+          simulado: true,
+          editorial_conta: patchConta,
+          vigencia: args.vigencia ?? null,
+          metas_conta: args.metas_conta ?? null,
+          pausas: args.pausas ?? null,
+          compromissos: args.compromissos ?? null
+        });
+      }
       if (args.rede_referencia !== void 0) {
         patchConta.rede_referencia_id = args.rede_referencia ? resolvePlatform(lookups, args.rede_referencia) : null;
       }
@@ -5705,6 +5777,42 @@ function registerConfigEditorial(server) {
       if (Object.keys(patchConta).length > 0) {
         omitidas.push(...await gravarEditorialConta(session, patchConta));
         resumo.editorial_conta = patchConta;
+      }
+      if (args.compromissos) {
+        const criadosComp = [];
+        const atualizadosComp = [];
+        for (const c of args.compromissos.criar ?? []) {
+          const cid = newId();
+          await writeCompat("criar compromisso editorial", {
+            id: cid,
+            user_id: session.userId,
+            nome: c.nome.trim(),
+            serie_id: c.serie_id ?? null,
+            pilar_id: c.pilar_id ?? null,
+            platform_id: c.platform_id ?? null,
+            formato: c.formato ?? null,
+            dias_semana: c.dias_semana ?? null,
+            frequencia_minimo: c.frequencia_minimo ?? null,
+            frequencia_vezes: c.frequencia_vezes ?? 1,
+            frequencia_maximo: c.frequencia_maximo ?? null,
+            frequencia_unidade: c.frequencia_unidade,
+            data_referencia: c.data_referencia ?? null,
+            obrigatoriedade: c.obrigatoriedade,
+            ativo: true,
+            observacoes: c.observacoes ?? null,
+            updated_at: nowIso()
+          }, (payload) => session.client.from("compromissos_editoriais").insert(payload));
+          criadosComp.push(cid);
+        }
+        for (const c of args.compromissos.atualizar ?? []) {
+          const { id: cid, ...rest } = c;
+          await writeCompat("atualizar compromisso editorial", { ...rest, updated_at: nowIso() }, (payload) => session.client.from("compromissos_editoriais").update(payload).eq("id", cid).eq("user_id", session.userId));
+          atualizadosComp.push(cid);
+        }
+        if (args.compromissos.remover_ids?.length) {
+          check("remover compromissos", await session.client.from("compromissos_editoriais").delete().in("id", args.compromissos.remover_ids).eq("user_id", session.userId));
+        }
+        resumo.compromissos = { criados: criadosComp, atualizados: atualizadosComp, removidos: args.compromissos.remover_ids ?? [] };
       }
       if (args.vigencia) {
         const v = args.vigencia;
@@ -5840,10 +5948,14 @@ function registerConfigEditorial(server) {
             nota: z3.string().optional()
           })).optional(),
           remover_ids: z3.array(z3.string().min(1)).optional()
-        }).optional()
+        }).optional(),
+        simular: z3.boolean().default(false).describe("true = pr\xE9via sem gravar no banco")
       }
     },
     tool(async (args, session) => {
+      if (args.simular) {
+        return json({ simulado: true, regras_ouro: args.regras_ouro ?? null, avisos: args.avisos ?? null, concentracao: args.concentracao ?? null, excecoes_concentracao: args.excecoes_concentracao ?? null });
+      }
       const lookups = await loadLookups(session);
       const omitidas = [];
       const resumo = {};
@@ -5950,15 +6062,53 @@ function registerConfigEditorial(server) {
     "gerenciar_temas",
     {
       title: "Gerenciar temas editoriais",
-      description: "Lista temas com contagem de uso e sugest\xF5es de semelhantes, renomeia, mescla dois temas (via RPC mesclar_temas com simular=true por padr\xE3o) ou exclui (bloqueia se estiver em uso sem confirmar_em_uso=true).",
+      description: "Lista temas com contagem de uso e sugest\xF5es de semelhantes, renomeia, mescla (RPC mesclar_temas com simular=true por padr\xE3o), exclui, configura categoria/sin\xF4nimos/v\xEDnculo com biblioteca, gerencia rela\xE7\xF5es hier\xE1rquicas entre temas (pertence_a, criado_por, adaptacao_de, relacionado_a) e configura continuidade tem\xE1tica opcional (intervalos m\xEDnimo/desejado/m\xE1ximo).",
       inputSchema: {
-        acao: z3.enum(["listar", "renomear", "mesclar", "excluir"]),
+        acao: z3.enum([
+          "listar",
+          "renomear",
+          "mesclar",
+          "excluir",
+          "configurar",
+          "vincular_relacao",
+          "remover_relacao",
+          "listar_relacoes",
+          "definir_continuidade",
+          "listar_continuidade"
+        ]),
         sem_uso: z3.boolean().optional().describe("Para acao=listar: true retorna s\xF3 temas sem conte\xFAdos"),
         busca: z3.string().optional().describe("Para acao=listar: filtra por nome ou busca semelhantes"),
-        tema: z3.string().optional().describe("Nome ou id do tema (para renomear ou excluir)"),
+        tema: z3.string().optional().describe("Nome ou id do tema"),
         novo_nome: z3.string().min(1).optional().describe("Para acao=renomear"),
-        origem: z3.string().optional().describe("Nome ou id do tema de origem (para mesclar)"),
-        destino: z3.string().optional().describe("Nome ou id do tema de destino (para mesclar)"),
+        categoria: z3.enum([
+          "autor",
+          "livro",
+          "saga",
+          "universo",
+          "personagem",
+          "genero",
+          "subgenero",
+          "comportamento",
+          "jogo",
+          "filme",
+          "serie_audiovisual",
+          "anime",
+          "evento",
+          "outro"
+        ]).nullable().optional().describe("Para acao=configurar"),
+        sinonimos: z3.array(z3.string().min(1)).optional().describe("Para acao=configurar"),
+        biblioteca_item_id: z3.string().nullable().optional().describe("Para acao=configurar: vincula o tema a uma obra da biblioteca"),
+        origem: z3.string().optional().describe("Nome ou id do tema de origem (mesclar/rela\xE7\xE3o)"),
+        destino: z3.string().optional().describe("Nome ou id do tema de destino (mesclar/rela\xE7\xE3o)"),
+        tipo_relacao: z3.enum(["pertence_a", "criado_por", "adaptacao_de", "relacionado_a"]).default("pertence_a").describe("Para vincular_relacao / remover_relacao"),
+        escopo_tipo: z3.enum(["tema", "serie", "familia", "quadro"]).default("tema").describe("Para definir_continuidade"),
+        alvo_id: z3.string().optional().describe("Id do alvo (para definir_continuidade)"),
+        intervalo_min_dias: z3.number().int().min(0).nullable().optional(),
+        intervalo_desejado_dias: z3.number().int().min(1).nullable().optional(),
+        intervalo_max_dias: z3.number().int().min(1).nullable().optional(),
+        platform_id: z3.string().nullable().optional(),
+        formato: z3.string().nullable().optional(),
+        ativo: z3.boolean().default(true).describe("Para definir_continuidade"),
         simular: z3.boolean().default(true).describe("Para acao=mesclar: true s\xF3 simula e mostra quantos conte\xFAdos ser\xE3o movidos"),
         confirmar_em_uso: z3.boolean().default(false).describe("Para acao=excluir: true permite excluir mesmo se estiver em uso")
       }
@@ -6006,6 +6156,71 @@ function registerConfigEditorial(server) {
             semelhantes_a_busca: semelhantes.map((m) => ({ id: m.tema.id, nome: m.tema.nome, motivo: m.motivo }))
           } : {}
         });
+      }
+      if (args.acao === "configurar") {
+        if (!args.tema) throw new Error("Informe tema para configurar.");
+        const alvo2 = acharTema(catalogo.itens, args.tema);
+        if (!alvo2) throw new Error(`Tema n\xE3o encontrado: ${args.tema}`);
+        const patch = { updated_at: nowIso() };
+        if (args.categoria !== void 0) patch.categoria = args.categoria;
+        if (args.sinonimos !== void 0) patch.sinonimos = args.sinonimos.map((s) => s.trim()).filter(Boolean);
+        if (args.biblioteca_item_id !== void 0) patch.biblioteca_item_id = args.biblioteca_item_id;
+        await writeCompat("configurar tema", patch, (payload) => session.client.from("temas").update(payload).eq("id", alvo2.id).eq("user_id", session.userId));
+        return json({ configurado: true, id: alvo2.id, nome: alvo2.nome, patch });
+      }
+      if (args.acao === "listar_relacoes") {
+        const res = check("tema_relacoes", await session.client.from("tema_relacoes").select("id, tema_origem_id, tema_destino_id, tipo_relacao, created_at").eq("user_id", session.userId));
+        return json({ relacoes: res ?? [] });
+      }
+      if (args.acao === "vincular_relacao") {
+        if (!args.origem || !args.destino) throw new Error("Informe origem e destino para vincular rela\xE7\xE3o.");
+        const origem = acharTema(catalogo.itens, args.origem);
+        const destino = acharTema(catalogo.itens, args.destino);
+        if (!origem) throw new Error(`Tema de origem n\xE3o encontrado: ${args.origem}`);
+        if (!destino) throw new Error(`Tema de destino n\xE3o encontrado: ${args.destino}`);
+        if (origem.id === destino.id) throw new Error("Origem e destino devem ser temas distintos.");
+        check("vincular rela\xE7\xE3o tem\xE1tica", await session.client.from("tema_relacoes").upsert({
+          user_id: session.userId,
+          tema_origem_id: origem.id,
+          tema_destino_id: destino.id,
+          tipo_relacao: args.tipo_relacao
+        }, { onConflict: "user_id,tema_origem_id,tema_destino_id,tipo_relacao" }));
+        return json({
+          vinculado: true,
+          origem: { id: origem.id, nome: origem.nome },
+          destino: { id: destino.id, nome: destino.nome },
+          tipo_relacao: args.tipo_relacao
+        });
+      }
+      if (args.acao === "remover_relacao") {
+        if (!args.origem || !args.destino) throw new Error("Informe origem e destino para remover rela\xE7\xE3o.");
+        const origem = acharTema(catalogo.itens, args.origem);
+        const destino = acharTema(catalogo.itens, args.destino);
+        if (!origem || !destino) throw new Error("Tema de origem ou destino n\xE3o encontrado.");
+        check("remover rela\xE7\xE3o tem\xE1tica", await session.client.from("tema_relacoes").delete().eq("user_id", session.userId).eq("tema_origem_id", origem.id).eq("tema_destino_id", destino.id).eq("tipo_relacao", args.tipo_relacao));
+        return json({ removido: true, origem: origem.id, destino: destino.id, tipo_relacao: args.tipo_relacao });
+      }
+      if (args.acao === "listar_continuidade") {
+        const res = check("continuidade_tematica", await session.client.from("continuidade_tematica").select("*").eq("user_id", session.userId));
+        return json({ regras: res ?? [] });
+      }
+      if (args.acao === "definir_continuidade") {
+        const alvoId = args.alvo_id ?? (args.tema ? acharTema(catalogo.itens, args.tema)?.id : void 0);
+        if (!alvoId) throw new Error("Informe alvo_id ou tema para definir continuidade.");
+        const row = {
+          user_id: session.userId,
+          escopo_tipo: args.escopo_tipo,
+          alvo_id: alvoId,
+          platform_id: args.platform_id ?? null,
+          formato: args.formato ?? null,
+          intervalo_min_dias: args.intervalo_min_dias ?? null,
+          intervalo_desejado_dias: args.intervalo_desejado_dias ?? null,
+          intervalo_max_dias: args.intervalo_max_dias ?? null,
+          ativo: args.ativo,
+          updated_at: nowIso()
+        };
+        check("definir continuidade tem\xE1tica", await session.client.from("continuidade_tematica").insert(row));
+        return json({ salvo: true, regra: row });
       }
       if (args.acao === "renomear") {
         if (!args.tema || !args.novo_nome?.trim()) throw new Error("Informe tema e novo_nome.");
@@ -6573,7 +6788,7 @@ function erroDoVinculo(tipo, parentId, serieId, series) {
   return null;
 }
 function podeTerTemporadas(tipo) {
-  return tipo === "serie";
+  return tipo === "serie" || tipo === "quadro";
 }
 function nomeDeQuadroRepetido(nome, serieId, series, ignorarId) {
   const limpo = nome.trim().toLocaleLowerCase("pt-BR");
@@ -7109,6 +7324,15 @@ var serieFields = {
   ),
   foco_redes: z4.array(z4.string()).nullable().optional().describe(
     "Redes do quadro. Os epis\xF3dios novos nascem nelas quando a temporada n\xE3o escolhe as suas. null ou [] tira o foco. Vale instagram, instagram-video, instagram-carrossel, tiktok, tiktok-video, tiktok-carrossel, youtube, youtube-shorts, blog, outra."
+  ),
+  fluxo_producao_padrao: z4.enum(["completo", "simplificado"]).optional().describe(
+    "Fluxo padr\xE3o dos epis\xF3dios: completo (exige roteiro) ou simplificado (t\xEDtulo/t\xF3picos/anota\xE7\xF5es)."
+  ),
+  oticas: z4.array(z4.string().min(1)).optional().describe(
+    "Ids ou nomes das \xF3ticas editoriais padr\xE3o desta fam\xEDlia/s\xE9rie/quadro. Lista vazia limpa."
+  ),
+  oticas_heranca: z4.enum(["herdar", "personalizada", "nenhuma"]).optional().describe(
+    "Comportamento de heran\xE7a de \xF3ticas: herdar (padr\xE3o), personalizada (substitui o pai) ou nenhuma."
   )
 };
 function serieColumns(args) {
@@ -7124,7 +7348,9 @@ function serieColumns(args) {
     estrutura_roteiro: "estrutura_roteiro",
     notas: "notes",
     cor: "cor",
-    capa_url: "capa_url"
+    capa_url: "capa_url",
+    fluxo_producao_padrao: "fluxo_producao_padrao",
+    oticas_heranca: "oticas_heranca"
   };
   const row = {};
   for (const [key, column] of Object.entries(map)) {
@@ -7451,6 +7677,15 @@ function registerEditorial(server) {
         await replaceSeriePilares(session, lookups, id, args.pilares);
       }
       if (args.hashtags?.length) await mergeSerieHashtags(session, lookups, id, [], args.hashtags);
+      if (args.oticas !== void 0) {
+        const otRes = await session.client.from("oticas").select("id, nome").eq("user_id", session.userId);
+        const listaOt = otRes.data ?? [];
+        const otIds = args.oticas.map((v) => listaOt.find((o) => o.id === v || String(o.nome ?? "").toLowerCase() === v.trim().toLowerCase())?.id).filter((x) => Boolean(x));
+        await session.client.from("serie_oticas").delete().eq("serie_id", id);
+        if (otIds.length > 0) {
+          await session.client.from("serie_oticas").upsert(otIds.map((otica_id) => ({ serie_id: id, otica_id })), { onConflict: "serie_id,otica_id" });
+        }
+      }
       invalidateLookups();
       return json({
         ...serieView(await fetchSerie(session, id), await loadLookups(session)),
@@ -7492,6 +7727,15 @@ function registerEditorial(server) {
         await replaceSeriePilares(session, lookups, id, args.pilares);
       }
       if (args.hashtags?.length) await mergeSerieHashtags(session, lookups, id, atual.serie_plataformas ?? [], args.hashtags);
+      if (args.oticas !== void 0) {
+        const otRes = await session.client.from("oticas").select("id, nome").eq("user_id", session.userId);
+        const listaOt = otRes.data ?? [];
+        const otIds = args.oticas.map((v) => listaOt.find((o) => o.id === v || String(o.nome ?? "").toLowerCase() === v.trim().toLowerCase())?.id).filter((x) => Boolean(x));
+        await session.client.from("serie_oticas").delete().eq("serie_id", id);
+        if (otIds.length > 0) {
+          await session.client.from("serie_oticas").upsert(otIds.map((otica_id) => ({ serie_id: id, otica_id })), { onConflict: "serie_id,otica_id" });
+        }
+      }
       invalidateLookups();
       const atualizada = await fetchSerie(session, id);
       const conflitosPausa = args.situacao === "pausada" ? await verificarConflitosDePausa(session, id, (args.retomar_em !== void 0 ? args.retomar_em : atualizada.retomar_em) ?? null) : [];
@@ -8467,7 +8711,10 @@ function diagnosticarAcervo(input) {
         });
       }
     }
-    const diasParado = diasParadoNaEtapa(content, hoje);
+    const temCompromissoEfetivo = Boolean(
+      pub.dataPrevista || pub.programado || typeof content.dataGravacaoPrevista === "string" && content.dataGravacaoPrevista.trim().length > 0 || typeof content.recordingDate === "string" && content.recordingDate.trim().length > 0
+    );
+    const diasParado = temCompromissoEfetivo ? diasParadoNaEtapa(content, hoje) : null;
     if (diasParado != null && diasParado > DIAS_CONTEUDO_PARADO) {
       push({
         id: `${content.id}:conteudo-parado`,
@@ -8477,7 +8724,7 @@ function diagnosticarAcervo(input) {
         severidade: "sugestao",
         etapa: status,
         titulo: tituloRef,
-        mensagem: `Parado em ${status} h\xE1 ${diasParado} dias.`,
+        mensagem: `Compromisso parado em ${status} h\xE1 ${diasParado} dias.`,
         detalhes: { diasParado }
       });
     }
@@ -8865,6 +9112,8 @@ function registerConteudos(server) {
         pilar: z6.string().optional().describe("Nome ou id do pilar"),
         serie: z6.string().optional().describe("Nome ou id da s\xE9rie"),
         tema: z6.string().optional().describe("Nome ou id do tema, ex.: Halloween"),
+        otica: z6.string().optional().describe("Nome ou id da \xF3tica editorial"),
+        fluxo_producao: z6.enum(["completo", "simplificado"]).optional().describe("Filtra por fluxo de produ\xE7\xE3o"),
         temporada: z6.string().optional().describe("Id ou nome da temporada (pelo nome, informe tamb\xE9m a s\xE9rie)"),
         energia: energiaSchema.optional().describe("Filtra por energia necess\xE1ria (baixa, m\xE9dia, alta)"),
         formato: z6.string().optional().describe("Filtra por formato visual (ex.: Reels, Carrossel)"),
@@ -8891,6 +9140,17 @@ function registerConteudos(server) {
           return json({ total: 0, pagina: args.pagina, itens: [] });
         }
         somenteIds = doTema.ids;
+      }
+      if (args.otica) {
+        const otRes = await session.client.from("oticas").select("id, nome").eq("user_id", session.userId);
+        const alvoOt = (otRes.data ?? []).find(
+          (o) => o.id === args.otica || String(o.nome ?? "").toLowerCase() === args.otica.trim().toLowerCase()
+        );
+        if (!alvoOt) return json({ total: 0, pagina: args.pagina, itens: [] });
+        const linksOt = await session.client.from("content_oticas").select("content_id").eq("otica_id", String(alvoOt.id));
+        const idsOt = (linksOt.data ?? []).map((r) => String(r.content_id));
+        somenteIds = somenteIds ? somenteIds.filter((id) => idsOt.includes(id)) : idsOt;
+        if (somenteIds.length === 0) return json({ total: 0, pagina: args.pagina, itens: [] });
       }
       const order = {
         recentes: ["updated_at", false],
@@ -8996,14 +9256,25 @@ function registerConteudos(server) {
     },
     tool(async (args, session) => {
       const [loaded] = await fetchContents(session, [args.id]);
-      const [comTema, lookups, temporadas, relacionados] = await Promise.all([
+      const [comTema, lookups, temporadas, relacionados, oticasLinkRes, obrasRelRes, anotLinksRes] = await Promise.all([
         anexarTemas(session, [loaded]),
         loadLookups(session),
         carregarTemporadas(session),
-        carregarRelacionados(session, args.id)
+        carregarRelacionados(session, args.id),
+        session.client.from("content_oticas").select("otica_id").eq("content_id", args.id),
+        session.client.from("content_obras").select("biblioteca_item_id, relevancia").eq("content_id", args.id),
+        session.client.from("anotacao_conteudos").select("anotacao_id").eq("content_id", args.id)
       ]);
       const detail = {
         ...contentDetail(comTema.rows[0], lookups, args.roteiro_formato, temporadas.itens),
+        fluxo_producao: loaded.fluxo_producao ?? null,
+        oticas_origem: loaded.oticas_origem ?? "herdada",
+        otica_ids: (oticasLinkRes.data ?? []).map((r) => String(r.otica_id)),
+        obras_relevancia: (obrasRelRes.data ?? []).map((r) => ({
+          biblioteca_item_id: String(r.biblioteca_item_id),
+          relevancia: String(r.relevancia ?? "principal")
+        })),
+        anotacoes_vinculadas: (anotLinksRes.data ?? []).map((r) => String(r.anotacao_id)),
         relacionados
       };
       return json(comTema.ausente ? { ...detail, colunas_ausentes_no_banco: ["temas"] } : detail);
@@ -9038,7 +9309,19 @@ function registerConteudos(server) {
     depende_da_origem: z6.boolean().optional().describe("true = s\xF3 pode ser publicado ap\xF3s a publica\xE7\xE3o do conte\xFAdo de origem"),
     versao_vigente: z6.boolean().optional().describe("false marca como vers\xE3o anterior substitu\xEDda (sai do estoque livre)"),
     edicao_concluida_em: z6.string().nullable().optional().describe("Data/ISO em que a edi\xE7\xE3o foi finalizada (null limpa)"),
-    pronto_para_publicar: z6.boolean().optional().describe("Atalho: true marca edicao_concluida_em agora; false limpa")
+    pronto_para_publicar: z6.boolean().optional().describe("Atalho: true marca edicao_concluida_em agora; false limpa"),
+    fluxo_producao: z6.enum(["completo", "simplificado"]).nullable().optional().describe("Override do fluxo de produ\xE7\xE3o (null herda da s\xE9rie)"),
+    oticas: z6.array(z6.string().min(1)).optional().describe("Ids ou nomes das \xF3ticas editoriais"),
+    oticas_origem: z6.enum(["herdada", "escolhida", "nenhuma"]).optional().describe("Origem das \xF3ticas no conte\xFAdo"),
+    temas_relevancia: z6.array(z6.object({
+      tema: z6.string().min(1),
+      relevancia: z6.enum(["principal", "secundario", "mencao"]).default("principal")
+    })).optional().describe("Define relev\xE2ncia de cada tema no conte\xFAdo"),
+    obras_relevancia: z6.array(z6.object({
+      biblioteca_item_id: z6.string().min(1),
+      relevancia: z6.enum(["principal", "secundario", "mencao"]).default("principal")
+    })).optional().describe("Define relev\xE2ncia de cada obra da biblioteca no conte\xFAdo"),
+    anotacao_id: z6.string().min(1).optional().describe("Id da anota\xE7\xE3o da biblioteca de origem (grava em anotacao_conteudos)")
   };
   async function createContent(session, input) {
     await ensureReviewStageEnabled(session, input.status);
@@ -9084,6 +9367,8 @@ function registerConteudos(server) {
       id,
       user_id: session.userId,
       title: input.titulo.trim(),
+      ...input.fluxo_producao !== void 0 ? { fluxo_producao: input.fluxo_producao } : {},
+      ...input.oticas_origem !== void 0 ? { oticas_origem: input.oticas_origem } : {},
       status: input.status,
       series_id: serieId,
       slot_type: serie?.slot_padrao ?? null,
@@ -9128,6 +9413,26 @@ function registerConteudos(server) {
       if (gravados.ausente) omitidas.push("temas");
     }
     const [row] = await fetchContents(session, [id]);
+    if (input.oticas?.length) {
+      const otRes = await session.client.from("oticas").select("id, nome").eq("user_id", session.userId);
+      const listaOt = otRes.data ?? [];
+      const otIds = input.oticas.map((v) => listaOt.find((o) => o.id === v || String(o.nome ?? "").toLowerCase() === v.trim().toLowerCase())?.id).filter((x) => Boolean(x));
+      if (otIds.length > 0) {
+        await session.client.from("content_oticas").upsert(otIds.map((otica_id) => ({ content_id: id, otica_id })), { onConflict: "content_id,otica_id" });
+      }
+    }
+    if (input.obras_relevancia?.length) {
+      await session.client.from("content_obras").upsert(
+        input.obras_relevancia.map((o) => ({ content_id: id, biblioteca_item_id: o.biblioteca_item_id, relevancia: o.relevancia })),
+        { onConflict: "content_id,biblioteca_item_id" }
+      );
+    }
+    if (input.anotacao_id) {
+      await session.client.from("anotacao_conteudos").upsert(
+        { anotacao_id: input.anotacao_id, content_id: id, user_id: session.userId },
+        { onConflict: "anotacao_id,content_id" }
+      );
+    }
     const comTema = await anexarTemas(session, [row]);
     const temporadasCriadas = temporadaId ? (await carregarTemporadas(session)).itens : [];
     return comGravadoSem({ ...contentSummary(comTema.rows[0], lookups), ...episodioView(comTema.rows[0], temporadasCriadas) }, omitidas);
@@ -9203,9 +9508,17 @@ function registerConteudos(server) {
         versao_vigente: z6.boolean().optional().describe("false marca vers\xE3o substitu\xEDda"),
         edicao_concluida_em: z6.string().nullable().optional().describe("Data/ISO em que a edi\xE7\xE3o foi conclu\xEDda (null limpa)"),
         pronto_para_publicar: z6.boolean().optional().describe("true marca edicao_concluida_em agora (se vazio); false limpa"),
-        restaurar_padrao_serie: z6.union([z6.boolean(), z6.array(z6.enum(["pilar", "funcao"]))]).optional().describe(
-          'true (ou ["pilar","funcao"]) volta pilar e/ou fun\xE7\xE3o para heran\xE7a da s\xE9rie ("herdada"), se a classifica\xE7\xE3o n\xE3o estiver congelada.'
-        )
+        restaurar_padrao_serie: z6.union([z6.boolean(), z6.array(z6.enum(["pilar", "funcao", "oticas"]))]).optional().describe(
+          'true (ou ["pilar","funcao","oticas"]) volta pilar/fun\xE7\xE3o/\xF3ticas para heran\xE7a da s\xE9rie ("herdada"), se n\xE3o congelada.'
+        ),
+        fluxo_producao: z6.enum(["completo", "simplificado"]).nullable().optional().describe("Override do fluxo de produ\xE7\xE3o (null herda da s\xE9rie)"),
+        oticas: z6.array(z6.string().min(1)).optional().describe("Substitui as \xF3ticas do conte\xFAdo. Lista vazia limpa."),
+        oticas_origem: z6.enum(["herdada", "escolhida", "nenhuma"]).optional(),
+        obras_relevancia: z6.array(z6.object({
+          biblioteca_item_id: z6.string().min(1),
+          relevancia: z6.enum(["principal", "secundario", "mencao"]).default("principal")
+        })).optional(),
+        anotacao_id: z6.string().min(1).optional().describe("Vincula anota\xE7\xE3o da biblioteca em anotacao_conteudos")
       }
     },
     tool(async (args, session) => {
@@ -9330,7 +9643,36 @@ function registerConteudos(server) {
         const gravados = await gravarTemasDoConteudo(session, args.id, temasPedidos);
         temasAusente = gravados.ausente;
       }
-      if (Object.keys(patch).length === 0 && temasPedidos === void 0) throw new Error("Nenhum campo para atualizar.");
+      if (args.fluxo_producao !== void 0) patch.fluxo_producao = args.fluxo_producao;
+      if (args.oticas_origem !== void 0) patch.oticas_origem = args.oticas_origem;
+      if (args.oticas !== void 0) {
+        const otRes = await session.client.from("oticas").select("id, nome").eq("user_id", session.userId);
+        const listaOt = otRes.data ?? [];
+        const otIds = args.oticas.map((v) => listaOt.find((o) => o.id === v || String(o.nome ?? "").toLowerCase() === v.trim().toLowerCase())?.id).filter((x) => Boolean(x));
+        await session.client.from("content_oticas").delete().eq("content_id", args.id);
+        if (otIds.length > 0) {
+          await session.client.from("content_oticas").upsert(otIds.map((otica_id) => ({ content_id: args.id, otica_id })), { onConflict: "content_id,otica_id" });
+        }
+        if (args.oticas_origem === void 0) patch.oticas_origem = otIds.length > 0 ? "escolhida" : "nenhuma";
+      }
+      if (args.obras_relevancia !== void 0) {
+        await session.client.from("content_obras").delete().eq("content_id", args.id);
+        if (args.obras_relevancia.length > 0) {
+          await session.client.from("content_obras").upsert(
+            args.obras_relevancia.map((o) => ({ content_id: args.id, biblioteca_item_id: o.biblioteca_item_id, relevancia: o.relevancia })),
+            { onConflict: "content_id,biblioteca_item_id" }
+          );
+        }
+      }
+      if (args.anotacao_id) {
+        await session.client.from("anotacao_conteudos").upsert(
+          { anotacao_id: args.anotacao_id, content_id: args.id, user_id: session.userId },
+          { onConflict: "anotacao_id,content_id" }
+        );
+      }
+      if (Object.keys(patch).length === 0 && temasPedidos === void 0 && args.oticas === void 0 && args.obras_relevancia === void 0 && !args.anotacao_id) {
+        throw new Error("Nenhum campo para atualizar.");
+      }
       const omitidas = Object.keys(patch).length > 0 ? await updateContent(session, args.id, patch) : [];
       if (temasAusente) omitidas.push("temas");
       const [row] = await fetchContents(session, [args.id]);
@@ -9964,6 +10306,617 @@ function apurarFamiliaColetiva(familia, series, contents, postIts, intervalo, pa
   };
 }
 
+// ../src/features/editorial/lib/oticas.ts
+function unicas(ids) {
+  if (!ids || ids.length === 0) return [];
+  return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+}
+function resolverOticas(content, series) {
+  const proprias = unicas(content.oticaIds);
+  if (content.classificacaoCongeladaEm) {
+    return {
+      oticaIds: content.oticasOrigem === "nenhuma" ? [] : proprias,
+      origemSerieId: null,
+      estado: "congelada"
+    };
+  }
+  if (content.oticasOrigem === "nenhuma") {
+    return { oticaIds: [], origemSerieId: null, estado: "nenhuma" };
+  }
+  if (content.oticasOrigem === "escolhida") {
+    return { oticaIds: proprias, origemSerieId: null, estado: "escolhida" };
+  }
+  if (proprias.length > 0 && !content.oticasOrigem) {
+    return { oticaIds: proprias, origemSerieId: null, estado: "escolhida" };
+  }
+  const serieId = content.seriesId?.trim();
+  if (!serieId) {
+    return {
+      oticaIds: proprias,
+      origemSerieId: null,
+      estado: proprias.length > 0 ? "escolhida" : "vazia"
+    };
+  }
+  const porId = new Map(series.map((s) => [s.id, s]));
+  const propria = porId.get(serieId);
+  const cadeia = [
+    ...propria ? [propria] : [],
+    ...ancestraisDaSerie(serieId, series).map((no) => porId.get(no.id)).filter((s) => Boolean(s))
+  ];
+  for (const no of cadeia) {
+    if (no.oticasHeranca === "nenhuma") {
+      return { oticaIds: [], origemSerieId: no.id, estado: "nenhuma" };
+    }
+    const idsNo = unicas(no.oticaIds);
+    if (idsNo.length > 0 || no.oticasHeranca === "personalizada") {
+      return {
+        oticaIds: idsNo,
+        origemSerieId: no.id,
+        estado: idsNo.length > 0 ? "herdada" : "vazia"
+      };
+    }
+  }
+  return { oticaIds: [], origemSerieId: null, estado: "vazia" };
+}
+function oticasDoConteudo(content, series) {
+  return resolverOticas(content, series).oticaIds;
+}
+function distribuicaoPorOtica(input) {
+  const oticaPorId = new Map(input.oticas.map((o) => [o.id, o]));
+  const contagem = /* @__PURE__ */ new Map();
+  let comOtica = 0;
+  let semOtica = 0;
+  for (const content of input.contents) {
+    const ids = oticasDoConteudo(content, input.series);
+    if (ids.length === 0) {
+      semOtica += 1;
+      continue;
+    }
+    comOtica += 1;
+    for (const id of ids) {
+      contagem.set(id, (contagem.get(id) ?? 0) + 1);
+    }
+  }
+  const total = input.contents.length;
+  const itens = [...contagem.entries()].map(([oticaId, quantidade]) => {
+    const otica = oticaPorId.get(oticaId);
+    return {
+      oticaId,
+      nome: otica?.nome ?? oticaId,
+      cor: otica?.cor ?? null,
+      quantidade,
+      percentual: total > 0 ? Math.round(quantidade / total * 100) : 0
+    };
+  }).sort((a, b) => b.quantidade - a.quantidade || a.nome.localeCompare(b.nome, "pt-BR"));
+  return {
+    totalConteudos: total,
+    comOtica,
+    semOtica,
+    itens
+  };
+}
+
+// ../src/features/editorial/lib/diversidadeTematica.ts
+var PESOS_RELEVANCIA_PADRAO = {
+  principal: 1,
+  secundario: 0.5,
+  mencao: 0
+};
+var RELACOES_PROPAGAVEIS = /* @__PURE__ */ new Set(["pertence_a", "criado_por", "adaptacao_de"]);
+function normKey(value) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function diffDays(aIso, bIso) {
+  const a = (/* @__PURE__ */ new Date(`${aIso.slice(0, 10)}T12:00:00Z`)).getTime();
+  const b = (/* @__PURE__ */ new Date(`${bIso.slice(0, 10)}T12:00:00Z`)).getTime();
+  return Math.round((b - a) / 864e5);
+}
+function resolverAssuntosDoConteudo(input) {
+  const pesos = {
+    ...PESOS_RELEVANCIA_PADRAO,
+    ...input.pesos ?? {}
+  };
+  const temaPorId = new Map(input.temas.map((t) => [t.id, t]));
+  const temaPorBibId = /* @__PURE__ */ new Map();
+  const temaPorNomeNorm = /* @__PURE__ */ new Map();
+  for (const t of input.temas) {
+    if (t.bibliotecaItemId) temaPorBibId.set(t.bibliotecaItemId, t);
+    temaPorNomeNorm.set(normKey(t.nome), t);
+    for (const sin of t.sinonimos ?? []) {
+      if (sin.trim()) temaPorNomeNorm.set(normKey(sin), t);
+    }
+  }
+  const obraPorId = new Map((input.obras ?? []).map((o) => [o.id, o]));
+  const relacoesPorOrigem = /* @__PURE__ */ new Map();
+  for (const rel of input.relacoes) {
+    if (!RELACOES_PROPAGAVEIS.has(rel.tipoRelacao)) continue;
+    const list = relacoesPorOrigem.get(rel.temaOrigemId) ?? [];
+    list.push(rel);
+    relacoesPorOrigem.set(rel.temaOrigemId, list);
+  }
+  const resolvidos = /* @__PURE__ */ new Map();
+  const registrar = (entry) => {
+    const atual = resolvidos.get(entry.chave);
+    if (!atual || entry.peso > atual.peso) {
+      resolvidos.set(entry.chave, entry);
+    }
+  };
+  const propagarTema = (temaId, relevancia, peso, caminhoAtual, visitados) => {
+    if (visitados.has(temaId)) return;
+    const tema = temaPorId.get(temaId);
+    if (!tema) return;
+    visitados.add(temaId);
+    const caminho = [...caminhoAtual, tema.nome];
+    registrar({
+      chave: `tema:${tema.id}`,
+      nome: tema.nome,
+      categoria: tema.categoria ?? "outro",
+      peso,
+      relevancia,
+      caminho
+    });
+    for (const rel of relacoesPorOrigem.get(tema.id) ?? []) {
+      propagarTema(rel.temaDestinoId, relevancia, peso, caminho, new Set(visitados));
+    }
+  };
+  const vinculosTemas = input.conteudo.temas?.length ? [...input.conteudo.temas] : (input.conteudo.temaIds ?? []).map((temaId) => ({ temaId, relevancia: "principal" }));
+  for (const v of vinculosTemas) {
+    const rel = v.relevancia ?? "principal";
+    const peso = pesos[rel] ?? 1;
+    propagarTema(v.temaId, rel, peso, [], /* @__PURE__ */ new Set());
+  }
+  const vinculosObras = input.conteudo.obras?.length ? [...input.conteudo.obras] : [
+    ...input.conteudo.livroIds ?? [],
+    ...input.conteudo.bibliotecaItemId ? [input.conteudo.bibliotecaItemId] : []
+  ].filter((id, i, arr) => Boolean(id) && arr.indexOf(id) === i).map((bibliotecaItemId) => ({ bibliotecaItemId, relevancia: "principal" }));
+  for (const v of vinculosObras) {
+    const rel = v.relevancia ?? "principal";
+    const peso = pesos[rel] ?? 1;
+    const obra = obraPorId.get(v.bibliotecaItemId);
+    const tituloObra = obra?.titulo ?? v.bibliotecaItemId;
+    registrar({
+      chave: `obra:${v.bibliotecaItemId}`,
+      nome: tituloObra,
+      categoria: "obra",
+      peso,
+      relevancia: rel,
+      caminho: [tituloObra]
+    });
+    const temaDaObra = temaPorBibId.get(v.bibliotecaItemId);
+    if (temaDaObra) {
+      propagarTema(temaDaObra.id, rel, peso, [], /* @__PURE__ */ new Set());
+    }
+    if (obra?.autorDiretor?.trim()) {
+      const autores = obra.autorDiretor.split(/[,;&/]/).map((s) => s.trim()).filter(Boolean);
+      for (const autor of autores) {
+        const temaAutor = temaPorNomeNorm.get(normKey(autor));
+        if (temaAutor) {
+          propagarTema(temaAutor.id, rel, peso, [tituloObra], /* @__PURE__ */ new Set());
+        } else {
+          registrar({
+            chave: `autor:${normKey(autor)}`,
+            nome: autor,
+            categoria: "autor",
+            peso,
+            relevancia: rel,
+            caminho: [tituloObra, autor]
+          });
+        }
+      }
+    }
+    const sagaNome = obra?.nomeDaSerie?.trim() || obra?.serieColecao?.trim();
+    if (sagaNome) {
+      const temaSaga = temaPorNomeNorm.get(normKey(sagaNome));
+      if (temaSaga) {
+        propagarTema(temaSaga.id, rel, peso, [tituloObra], /* @__PURE__ */ new Set());
+      } else {
+        registrar({
+          chave: `saga:${normKey(sagaNome)}`,
+          nome: sagaNome,
+          categoria: "saga",
+          peso,
+          relevancia: rel,
+          caminho: [tituloObra, sagaNome]
+        });
+      }
+    }
+  }
+  return [...resolvidos.values()];
+}
+function analisarConcentracaoTematica(input) {
+  const janelaDias = input.config?.janelaDias ?? 7;
+  const limitePeso = input.config?.limitePesoJanela ?? 2;
+  const excecoes = input.excecoes ?? [];
+  const porAssunto = /* @__PURE__ */ new Map();
+  for (const conteudo of input.conteudos) {
+    if (!conteudo.data) continue;
+    const assuntos = resolverAssuntosDoConteudo({
+      conteudo,
+      temas: input.temas,
+      relacoes: input.relacoes,
+      obras: input.obras,
+      pesos: input.config?.pesosRelevancia
+    });
+    for (const assunto of assuntos) {
+      if (assunto.peso <= 0) continue;
+      const lista = porAssunto.get(assunto.chave) ?? [];
+      lista.push({
+        contentId: conteudo.id,
+        titulo: conteudo.titulo?.trim() || conteudo.id,
+        data: conteudo.data.slice(0, 10),
+        seriesId: conteudo.seriesId ?? null,
+        platformIds: conteudo.platformIds ?? [],
+        assunto
+      });
+      porAssunto.set(assunto.chave, lista);
+    }
+  }
+  const alertas = [];
+  for (const [chave, ocorrencias] of porAssunto.entries()) {
+    const ordenadas = [...ocorrencias].sort((a, b) => a.data.localeCompare(b.data));
+    let melhorJanela = null;
+    for (let i = 0; i < ordenadas.length; i += 1) {
+      const inicio = ordenadas[i].data;
+      const grupo = [];
+      let pesoTotal = 0;
+      const vistosNoGrupo = /* @__PURE__ */ new Set();
+      for (let j = i; j < ordenadas.length; j += 1) {
+        const oc = ordenadas[j];
+        if (diffDays(inicio, oc.data) >= janelaDias) break;
+        if (vistosNoGrupo.has(oc.contentId)) continue;
+        vistosNoGrupo.add(oc.contentId);
+        grupo.push(oc);
+        pesoTotal += oc.assunto.peso;
+      }
+      if (pesoTotal >= limitePeso && grupo.length >= 2) {
+        const fim = grupo[grupo.length - 1].data;
+        if (!melhorJanela || pesoTotal > melhorJanela.peso) {
+          melhorJanela = { peso: pesoTotal, itens: grupo, inicio, fim };
+        }
+      }
+    }
+    if (!melhorJanela) continue;
+    const alvoPuro = chave.includes(":") ? chave.slice(chave.indexOf(":") + 1) : chave;
+    const cobertoPorExcecao = excecoes.some(
+      (ex) => (ex.alvoId === alvoPuro || ex.alvoId === chave) && ex.inicio.slice(0, 10) <= melhorJanela.inicio && ex.fim.slice(0, 10) >= melhorJanela.fim
+    );
+    if (cobertoPorExcecao) continue;
+    const primeiro = melhorJanela.itens[0].assunto;
+    const seriesSet = new Set(melhorJanela.itens.map((it) => it.seriesId).filter(Boolean));
+    const resumoCaminhos = melhorJanela.itens.map((it) => `"${it.titulo}" (${it.data}${it.assunto.caminho.length > 1 ? ` via ${it.assunto.caminho.join(" \u2192 ")}` : ""})`).join(", ");
+    alertas.push({
+      chaveAssunto: chave,
+      nomeAssunto: primeiro.nome,
+      categoria: primeiro.categoria,
+      pesoAcumulado: Number(melhorJanela.peso.toFixed(2)),
+      limitePeso,
+      janelaInicio: melhorJanela.inicio,
+      janelaFim: melhorJanela.fim,
+      conteudos: melhorJanela.itens.map((it) => ({
+        contentId: it.contentId,
+        titulo: it.titulo,
+        data: it.data,
+        seriesId: it.seriesId,
+        peso: it.assunto.peso,
+        relevancia: it.assunto.relevancia,
+        caminho: it.assunto.caminho
+      })),
+      seriesDistintas: seriesSet.size,
+      mensagem: `Concentra\xE7\xE3o de "${primeiro.nome}" (peso ${Number(melhorJanela.peso.toFixed(2))} em ${janelaDias} dias, ${melhorJanela.inicio} a ${melhorJanela.fim}): ${resumoCaminhos}.`
+    });
+  }
+  return alertas.sort((a, b) => b.pesoAcumulado - a.pesoAcumulado || a.nomeAssunto.localeCompare(b.nomeAssunto, "pt-BR"));
+}
+function avaliarContinuidadeTematica(input) {
+  const resultado = [];
+  for (const regra of input.regras) {
+    if (regra.ativo === false) continue;
+    const chave = `${regra.escopoTipo}:${regra.alvoId}`;
+    const ultima = input.ultimaAparicaoPorAlvo.get(chave) ?? null;
+    const nome = regra.alvoNome ?? regra.alvoId;
+    if (!ultima) {
+      resultado.push({
+        regraId: regra.id,
+        escopoTipo: regra.escopoTipo,
+        alvoId: regra.alvoId,
+        alvoNome: nome,
+        ultimaAparicao: null,
+        diasDesdeUltima: null,
+        situacao: "sem-historico",
+        bonusPrioridade: 10,
+        mensagem: `${nome}: ainda sem apari\xE7\xE3o registrada (oportunidade dispon\xEDvel).`
+      });
+      continue;
+    }
+    const dias = Math.max(0, diffDays(ultima, input.hoje));
+    if (regra.intervaloMinDias != null && dias < regra.intervaloMinDias) {
+      resultado.push({
+        regraId: regra.id,
+        escopoTipo: regra.escopoTipo,
+        alvoId: regra.alvoId,
+        alvoNome: nome,
+        ultimaAparicao: ultima,
+        diasDesdeUltima: dias,
+        situacao: "recente",
+        bonusPrioridade: -10,
+        mensagem: `${nome}: apareceu h\xE1 ${dias} dia(s) (intervalo m\xEDnimo de ${regra.intervaloMinDias}d).`
+      });
+    } else if (regra.intervaloMaxDias != null && dias >= regra.intervaloMaxDias) {
+      resultado.push({
+        regraId: regra.id,
+        escopoTipo: regra.escopoTipo,
+        alvoId: regra.alvoId,
+        alvoNome: nome,
+        ultimaAparicao: ultima,
+        diasDesdeUltima: dias,
+        situacao: "oportunidade-retomada",
+        bonusPrioridade: 25,
+        mensagem: `${nome}: h\xE1 ${dias} dias sem aparecer (refer\xEAncia m\xE1xima ${regra.intervaloMaxDias}d) \u2014 oportunidade de retomada.`
+      });
+    } else if (regra.intervaloDesejadoDias != null && dias >= regra.intervaloDesejadoDias) {
+      resultado.push({
+        regraId: regra.id,
+        escopoTipo: regra.escopoTipo,
+        alvoId: regra.alvoId,
+        alvoNome: nome,
+        ultimaAparicao: ultima,
+        diasDesdeUltima: dias,
+        situacao: "priorizar",
+        bonusPrioridade: 15,
+        mensagem: `${nome}: h\xE1 ${dias} dias sem aparecer (desejado ${regra.intervaloDesejadoDias}d) \u2014 ganha prioridade nas sugest\xF5es.`
+      });
+    } else {
+      resultado.push({
+        regraId: regra.id,
+        escopoTipo: regra.escopoTipo,
+        alvoId: regra.alvoId,
+        alvoNome: nome,
+        ultimaAparicao: ultima,
+        diasDesdeUltima: dias,
+        situacao: "no-ritmo",
+        bonusPrioridade: 0,
+        mensagem: `${nome}: \xFAltima apari\xE7\xE3o h\xE1 ${dias} dia(s), dentro do ritmo desejado.`
+      });
+    }
+  }
+  return resultado;
+}
+
+// ../src/features/editorial/lib/focosEditoriais.ts
+function focoVigenteNaJanela(foco, janela) {
+  if (foco.status !== "ativo") return false;
+  return foco.inicio.slice(0, 10) <= janela.fim.slice(0, 10) && foco.fim.slice(0, 10) >= janela.inicio.slice(0, 10);
+}
+function focosVigentesNaJanela(focos, janela) {
+  return focos.filter((f) => focoVigenteNaJanela(f, janela));
+}
+function bonusPrioridadeDoFoco(prioridade) {
+  if (prioridade === "alta") return 35;
+  if (prioridade === "baixa") return 12;
+  return 22;
+}
+function frequenciaSemanalDoFoco(foco) {
+  const base = foco.frequenciaDesejada ?? foco.frequenciaMinimo ?? 0;
+  if (!base || base <= 0) return 0;
+  if (foco.frequenciaUnidade === "quinzena") return base / 2;
+  if (foco.frequenciaUnidade === "mes") return base / 4;
+  return base;
+}
+function detectarConflitosFocos(input) {
+  const ativos = focosVigentesNaJanela(input.focos, input.janela);
+  const conflitos = [];
+  const seriePorId2 = new Map(input.series.map((s) => [s.id, s]));
+  const porAlvo = /* @__PURE__ */ new Map();
+  for (const foco of ativos) {
+    const key = `${foco.alvoTipo}:${foco.alvoId ?? foco.alvoNome ?? foco.id}`;
+    const list = porAlvo.get(key) ?? [];
+    list.push(foco);
+    porAlvo.set(key, list);
+  }
+  for (const [, lista] of porAlvo.entries()) {
+    if (lista.length > 1) {
+      conflitos.push({
+        codigo: "focos-duplicados-no-mesmo-alvo",
+        focoIds: lista.map((f) => f.id),
+        severidade: "alerta",
+        mensagem: `H\xE1 ${lista.length} focos simult\xE2neos sobre o mesmo alvo (${lista.map((f) => f.nome).join(" e ")}).`
+      });
+    }
+  }
+  for (const foco of ativos) {
+    if (foco.alvoTipo !== "quadro" || !foco.alvoId) continue;
+    const quadro = seriePorId2.get(foco.alvoId);
+    const pai = quadro?.parentId ? seriePorId2.get(quadro.parentId) : null;
+    if (!pai) continue;
+    const freqFoco = frequenciaSemanalDoFoco(foco);
+    if (freqFoco <= 0) continue;
+    const freqPai = pai.frequenciaUnidade === "semana" ? pai.frequenciaVezes ?? 0 : pai.frequenciaUnidade === "quinzena" ? (pai.frequenciaVezes ?? 0) / 2 : 0;
+    if (freqPai > 0 && freqFoco > freqPai && foco.ocupaVagaSeriePai !== false) {
+      if (foco.acaoExcedente === "sinalizar" || !foco.acaoExcedente) {
+        conflitos.push({
+          codigo: "foco-excede-serie-pai",
+          focoIds: [foco.id],
+          severidade: "conflito",
+          mensagem: `O foco "${foco.nome}" pede ${freqFoco}/sem no quadro, acima da frequ\xEAncia da s\xE9rie "${pai.name}" (${freqPai}/sem).`,
+          opcoesResolucao: [
+            "usar_vagas_existentes",
+            "expandir_serie_temporariamente",
+            "ajustar_foco"
+          ]
+        });
+      }
+    }
+  }
+  for (const foco of ativos) {
+    for (const pausa of input.pausas ?? []) {
+      const sobrepoe = pausa.inicio <= foco.fim && pausa.fim >= foco.inicio;
+      if (!sobrepoe) continue;
+      const afeta = pausa.escopo === "publicacao" || pausa.escopo === "serie" && pausa.serieId && pausa.serieId === foco.alvoId;
+      if (afeta) {
+        conflitos.push({
+          codigo: "foco-em-pausa-editorial",
+          focoIds: [foco.id],
+          severidade: "alerta",
+          mensagem: `O foco "${foco.nome}" coincide com uma pausa editorial (${pausa.inicio} a ${pausa.fim}).`
+        });
+      }
+    }
+  }
+  if (input.capacidadeSemanal != null && input.capacidadeSemanal > 0) {
+    const somaMinimos = ativos.reduce((acc, f) => {
+      if (!f.frequenciaMinimo) return acc;
+      const sem = f.frequenciaUnidade === "quinzena" ? f.frequenciaMinimo / 2 : f.frequenciaUnidade === "mes" ? f.frequenciaMinimo / 4 : f.frequenciaMinimo;
+      return acc + sem;
+    }, 0);
+    if (somaMinimos > input.capacidadeSemanal) {
+      conflitos.push({
+        codigo: "focos-simultaneos-excedem-capacidade",
+        focoIds: ativos.map((f) => f.id),
+        severidade: "conflito",
+        mensagem: `Focos simult\xE2neos exigem ${Number(somaMinimos.toFixed(1))}/sem, acima da capacidade semanal (${input.capacidadeSemanal}/sem).`
+      });
+    }
+  }
+  return conflitos;
+}
+
+// ../src/features/editorial/lib/compromissosFixos.ts
+function normFormato(value) {
+  if (!value) return null;
+  const v = value.trim().toLowerCase();
+  if (v === "youtube longo" || v === "video longo" || v === "v\xEDdeo longo" || v === "video-longo") return "video-longo";
+  if (v === "shorts" || v === "youtube shorts" || v === "short") return "short";
+  if (v === "reels") return "reels";
+  if (v === "carrossel") return "carrossel";
+  if (v === "stories") return "stories";
+  return v;
+}
+function parseIsoUtc(iso2) {
+  return /* @__PURE__ */ new Date(`${iso2.slice(0, 10)}T12:00:00Z`);
+}
+function toIsoUtc(date) {
+  return date.toISOString().slice(0, 10);
+}
+function diffDaysUtc(aIso, bIso) {
+  return Math.round((parseIsoUtc(bIso).getTime() - parseIsoUtc(aIso).getTime()) / 864e5);
+}
+function listarDiasNoIntervalo(inicio, fim) {
+  const dias = [];
+  const cur = parseIsoUtc(inicio);
+  const end = parseIsoUtc(fim);
+  while (cur.getTime() <= end.getTime()) {
+    dias.push(toIsoUtc(cur));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return dias;
+}
+function diaNaSemanaAtivaQuinzena(dataIso, dataReferencia) {
+  const diff = diffDaysUtc(dataReferencia, dataIso);
+  const semanaIndex = Math.floor(diff / 7);
+  return (semanaIndex % 2 + 2) % 2 === 0;
+}
+function itemSatisfazCompromisso(item, comp) {
+  if (comp.serieId) {
+    const bateSerie = item.serieId === comp.serieId || item.seriePaiId === comp.serieId;
+    if (!bateSerie) return false;
+  }
+  if (comp.pilarId && item.pilarId !== comp.pilarId) {
+    return false;
+  }
+  const formatoAlvo = normFormato(comp.formato);
+  if (comp.platformId && formatoAlvo) {
+    if (item.destinos && item.destinos.length > 0) {
+      return item.destinos.some((d) => d.platformId === comp.platformId && normFormato(d.formato) === formatoAlvo);
+    }
+    const temPlat = (item.platformIds ?? []).includes(comp.platformId);
+    const temFmt = (item.formatos ?? []).map(normFormato).includes(formatoAlvo);
+    return temPlat && temFmt;
+  }
+  if (comp.platformId) {
+    if (item.destinos && item.destinos.length > 0) {
+      return item.destinos.some((d) => d.platformId === comp.platformId);
+    }
+    return (item.platformIds ?? []).includes(comp.platformId);
+  }
+  if (formatoAlvo) {
+    const formatosItem = [
+      ...item.formatos ?? [],
+      ...(item.destinos ?? []).map((d) => d.formato ?? "")
+    ].map(normFormato);
+    return formatosItem.includes(formatoAlvo);
+  }
+  return true;
+}
+function projetarVagasCompromissos(input) {
+  const dias = listarDiasNoIntervalo(input.inicio, input.fim);
+  const vagas = [];
+  for (const comp of input.compromissos) {
+    if (comp.ativo === false) continue;
+    const obrigatoriedade = comp.obrigatoriedade ?? "obrigatorio";
+    const diasFixos = (comp.diasSemana ?? []).filter((d) => d >= 0 && d <= 6);
+    if (diasFixos.length > 0) {
+      for (const dia4 of dias) {
+        const dow = parseIsoUtc(dia4).getUTCDay();
+        if (!diasFixos.includes(dow)) continue;
+        if (comp.frequenciaUnidade === "quinzena" && comp.dataReferencia) {
+          if (!diaNaSemanaAtivaQuinzena(dia4, comp.dataReferencia)) continue;
+        }
+        const jaAtendido = input.itensNaGrade.some(
+          (item) => item.data.slice(0, 10) === dia4 && itemSatisfazCompromisso(item, comp)
+        );
+        if (!jaAtendido) {
+          vagas.push({
+            id: `vaga:${comp.id}:${dia4}`,
+            compromissoId: comp.id,
+            nome: comp.nome,
+            data: dia4,
+            janelaInicio: dia4,
+            janelaFim: dia4,
+            serieId: comp.serieId ?? null,
+            pilarId: comp.pilarId ?? null,
+            platformId: comp.platformId ?? null,
+            formato: comp.formato ?? null,
+            obrigatoriedade,
+            virtual: true
+          });
+        }
+      }
+      continue;
+    }
+    const metaJanela = comp.frequenciaVezes ?? comp.frequenciaMinimo ?? 1;
+    if (comp.frequenciaUnidade === "quinzena" && comp.dataReferencia) {
+      const temDiaAtivo = dias.some((d) => diaNaSemanaAtivaQuinzena(d, comp.dataReferencia));
+      if (!temDiaAtivo) continue;
+    }
+    const atendidos = /* @__PURE__ */ new Set();
+    for (const item of input.itensNaGrade) {
+      const d = item.data.slice(0, 10);
+      if (d < input.inicio || d > input.fim) continue;
+      if (itemSatisfazCompromisso(item, comp)) {
+        atendidos.add(item.contentId ?? item.id);
+      }
+    }
+    const faltam = Math.max(0, metaJanela - atendidos.size);
+    for (let i = 0; i < faltam; i += 1) {
+      vagas.push({
+        id: `vaga:${comp.id}:${input.inicio}:${i + 1}`,
+        compromissoId: comp.id,
+        nome: comp.nome,
+        data: null,
+        janelaInicio: input.inicio,
+        janelaFim: input.fim,
+        serieId: comp.serieId ?? null,
+        pilarId: comp.pilarId ?? null,
+        platformId: comp.platformId ?? null,
+        formato: comp.formato ?? null,
+        obrigatoriedade,
+        virtual: true
+      });
+    }
+  }
+  return vagas;
+}
+
 // src/tools/diagnostico.ts
 var dateSchema6 = z7.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
 var BLOCOS = [
@@ -9976,7 +10929,12 @@ var BLOCOS = [
   "distribuicao",
   "frequencias_compartilhadas",
   "continuidade",
-  "incompletas"
+  "incompletas",
+  "concentracao",
+  "oticas",
+  "focos",
+  "compromissos",
+  "continuidade_tematica"
 ];
 var DISPONIBILIDADES = ["normal", "reduzida", "ampliada", "pausa-gravacao"];
 function addDaysIso(date, days) {
@@ -9999,20 +10957,26 @@ async function lerOpcional(label, columns, run) {
     return [];
   }
 }
-async function carregarContextoEditorial(session) {
+async function carregarContextoEditorial(session, dataReferencia) {
   const { client, userId } = session;
-  const [lookups, temporadasRes, contentsRes, contaRes, pausas, postits, agenda] = await Promise.all([
+  const refData = dataReferencia ?? todaySaoPaulo();
+  const [lookups, temporadasRes, contentsRes, contaRes, vigencias, pausas, postits, agenda, excecoes, oticasRows, serieOticasRows, contentOticasRows, focosRows, compRows, temasRows, relTemasRows, contentTemasRows, contentObrasRows, obrasBibRows, contTematicaRows] = await Promise.all([
     loadLookups(session),
     carregarTemporadas(session),
     readCompat(
       "conte\xFAdos diagn\xF3stico",
-      `writing_mode, temporada_id, ${CONTENT_LIST_COLUMNS}`,
+      `writing_mode, temporada_id, fluxo_producao, oticas_origem, ${CONTENT_LIST_COLUMNS}`,
       (cols) => client.from("contents").select(cols).eq("user_id", userId).is("deleted_at", null).is("archived_at", null).limit(3e3)
     ),
     readCompat(
       "editorial_conta diagn\xF3stico",
-      "rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias",
+      "rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, concentracao",
       (cols) => client.from("editorial_conta").select(cols).eq("user_id", userId).maybeSingle()
+    ),
+    lerOpcional(
+      "vigencias",
+      "vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, proporcao_funcoes",
+      (cols) => client.from("editorial_vigencia").select(cols).eq("user_id", userId).order("vigente_desde", { ascending: true })
     ),
     lerOpcional(
       "pausas",
@@ -10021,17 +10985,72 @@ async function carregarContextoEditorial(session) {
     ),
     lerOpcional(
       "postits",
-      "id, date, texto, content_id, serie_id, pilar_id, objetivo, fixado",
+      "id, date, texto, content_id, serie_id, pilar_id, objetivo, fixado, origem",
       (cols) => client.from("planejamento_postits").select(cols).eq("user_id", userId)
     ),
     lerOpcional(
       "agenda",
       "id, date, title, tipo, completed_at",
       (cols) => client.from("agenda_items").select(cols).eq("user_id", userId).is("deleted_at", null)
-    )
+    ),
+    lerOpcional(
+      "concentracao_excecao",
+      "id, tipo, alvo_id, platform_id, inicio, fim, nota",
+      (cols) => client.from("concentracao_excecao").select(cols).eq("user_id", userId)
+    ),
+    lerOpcional("oticas", "id, nome, descricao, cor, ativo, ordem", (cols) => client.from("oticas").select(cols).eq("user_id", userId)),
+    lerOpcional("serie_oticas", "serie_id, otica_id", (cols) => client.from("serie_oticas").select(cols)),
+    lerOpcional("content_oticas", "content_id, otica_id", (cols) => client.from("content_oticas").select(cols)),
+    lerOpcional("focos_editoriais", "*", (cols) => client.from("focos_editoriais").select(cols).eq("user_id", userId)),
+    lerOpcional("compromissos_editoriais", "*", (cols) => client.from("compromissos_editoriais").select(cols).eq("user_id", userId)),
+    lerOpcional("temas", "id, nome, categoria, biblioteca_item_id, sinonimos", (cols) => client.from("temas").select(cols).eq("user_id", userId)),
+    lerOpcional("tema_relacoes", "id, tema_origem_id, tema_destino_id, tipo_relacao", (cols) => client.from("tema_relacoes").select(cols).eq("user_id", userId)),
+    lerOpcional("content_temas", "content_id, tema_id, relevancia", (cols) => client.from("content_temas").select(cols)),
+    lerOpcional("content_obras", "content_id, biblioteca_item_id, relevancia", (cols) => client.from("content_obras").select(cols)),
+    lerOpcional("biblioteca_items", "id, titulo, autor_diretor, nome_da_serie, serie_colecao", (cols) => client.from("biblioteca_items").select(cols).eq("user_id", userId).is("deleted_at", null).limit(3e3)),
+    lerOpcional("continuidade_tematica", "*", (cols) => client.from("continuidade_tematica").select(cols).eq("user_id", userId))
   ]);
+  const serieOticasMap = /* @__PURE__ */ new Map();
+  for (const r of serieOticasRows) {
+    const sid = String(r.serie_id ?? "");
+    const oid = String(r.otica_id ?? "");
+    if (!sid || !oid) continue;
+    const arr = serieOticasMap.get(sid) ?? [];
+    arr.push(oid);
+    serieOticasMap.set(sid, arr);
+  }
+  const contentOticasMap = /* @__PURE__ */ new Map();
+  for (const r of contentOticasRows) {
+    const cid = String(r.content_id ?? "");
+    const oid = String(r.otica_id ?? "");
+    if (!cid || !oid) continue;
+    const arr = contentOticasMap.get(cid) ?? [];
+    arr.push(oid);
+    contentOticasMap.set(cid, arr);
+  }
+  const contentTemasMap = /* @__PURE__ */ new Map();
+  for (const r of contentTemasRows) {
+    const cid = String(r.content_id ?? "");
+    const tid = String(r.tema_id ?? "");
+    if (!cid || !tid) continue;
+    const arr = contentTemasMap.get(cid) ?? [];
+    const rel = r.relevancia === "secundario" || r.relevancia === "mencao" ? r.relevancia : "principal";
+    arr.push({ temaId: tid, relevancia: rel });
+    contentTemasMap.set(cid, arr);
+  }
+  const contentObrasMap = /* @__PURE__ */ new Map();
+  for (const r of contentObrasRows) {
+    const cid = String(r.content_id ?? "");
+    const bid = String(r.biblioteca_item_id ?? "");
+    if (!cid || !bid) continue;
+    const arr = contentObrasMap.get(cid) ?? [];
+    const rel = r.relevancia === "secundario" || r.relevancia === "mencao" ? r.relevancia : "principal";
+    arr.push({ bibliotecaItemId: bid, relevancia: rel });
+    contentObrasMap.set(cid, arr);
+  }
   const contentsRaw = contentsRes.data ?? [];
   const conta = contaRes.data ?? null;
+  const vigenciaAtiva = vigencias.filter((v) => typeof v.vigente_desde === "string" && v.vigente_desde.slice(0, 10) <= refData).at(-1) ?? null;
   const pausasMapeadas = pausas.map((p) => ({
     id: String(p.id),
     inicio: String(p.inicio).slice(0, 10),
@@ -10063,7 +11082,10 @@ async function carregarContextoEditorial(session) {
     frequenciaAPartirDe: typeof s.frequencia_a_partir_de === "string" ? s.frequencia_a_partir_de.slice(0, 10) : null,
     formatoVisualPadrao: Array.isArray(s.formato_visual_padrao) ? s.formato_visual_padrao : [],
     energiaPadrao: typeof s.energia_padrao === "string" ? s.energia_padrao : null,
-    legendaBase: typeof s.legenda_base === "string" ? s.legenda_base : null
+    legendaBase: typeof s.legenda_base === "string" ? s.legenda_base : null,
+    fluxoProducaoPadrao: s.fluxo_producao_padrao === "simplificado" ? "simplificado" : "completo",
+    oticaIds: serieOticasMap.get(String(s.id)) ?? [],
+    oticasHeranca: s.oticas_heranca === "personalizada" || s.oticas_heranca === "nenhuma" ? s.oticas_heranca : "herdar"
   }));
   const contentsMapeados = contentsRaw.map((row) => ({
     id: String(row.id),
@@ -10093,6 +11115,14 @@ async function carregarContextoEditorial(session) {
     dependeDaOrigem: row.depende_da_origem === true,
     statusEnteredAt: typeof row.status_entered_at === "string" ? row.status_entered_at : null,
     updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
+    fluxoProducao: row.fluxo_producao === "simplificado" || row.fluxo_producao === "completo" ? row.fluxo_producao : null,
+    oticaIds: contentOticasMap.get(String(row.id)) ?? [],
+    oticasOrigem: row.oticas_origem === "escolhida" || row.oticas_origem === "nenhuma" ? row.oticas_origem : "herdada",
+    temas: contentTemasMap.get(String(row.id)) ?? [],
+    temaIds: (contentTemasMap.get(String(row.id)) ?? []).map((t) => t.temaId),
+    obras: contentObrasMap.get(String(row.id)) ?? [],
+    livroIds: Array.isArray(row.livro_ids) ? row.livro_ids : [],
+    bibliotecaItemId: typeof row.biblioteca_item_id === "string" ? row.biblioteca_item_id : null,
     plataformas: Array.isArray(row.content_plataformas) ? row.content_plataformas.map((p) => ({
       id: String(p.id ?? ""),
       contentId: String(row.id),
@@ -10118,17 +11148,25 @@ async function carregarContextoEditorial(session) {
     serieId: typeof p.serie_id === "string" ? p.serie_id : null,
     pilarId: typeof p.pilar_id === "string" ? p.pilar_id : null,
     objetivo: typeof p.objetivo === "string" ? p.objetivo : null,
-    fixado: p.fixado === true
+    fixado: p.fixado === true,
+    origem: p.origem === "sugestao" || p.origem === "compromisso" ? p.origem : "manual"
   }));
+  const numOr = (a, b) => typeof a === "number" ? a : typeof b === "number" ? b : null;
   const settingsMapeadas = {
     redeReferenciaId: typeof conta?.rede_referencia_id === "string" ? conta.rede_referencia_id : null,
-    limiteSemanal: typeof conta?.limite_semanal === "number" ? conta.limite_semanal : null,
+    limiteSemanal: numOr(vigenciaAtiva?.limite_semanal, conta?.limite_semanal),
+    minimoSemanal: numOr(vigenciaAtiva?.minimo_semanal, conta?.minimo_semanal),
+    maximoSemanal: numOr(vigenciaAtiva?.maximo_semanal, conta?.maximo_semanal),
     reservaForaSeriesSemanal: typeof conta?.reserva_fora_series_semanal === "number" ? conta.reserva_fora_series_semanal : null,
-    proporcaoFuncoes: conta?.proporcao_funcoes && typeof conta.proporcao_funcoes === "object" ? conta.proporcao_funcoes : null,
+    reservaOportunidadesSemanal: typeof conta?.reserva_oportunidades_semanal === "number" ? conta.reserva_oportunidades_semanal : null,
+    regrasDiasSemana: conta?.regras_dias_semana && typeof conta.regras_dias_semana === "object" ? conta.regras_dias_semana : {},
+    proporcaoFuncoes: vigenciaAtiva?.proporcao_funcoes && typeof vigenciaAtiva.proporcao_funcoes === "object" ? vigenciaAtiva.proporcao_funcoes : conta?.proporcao_funcoes && typeof conta.proporcao_funcoes === "object" ? conta.proporcao_funcoes : null,
     diasGravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
     limiteGravacoesDia: typeof conta?.limite_gravacoes_dia === "number" ? conta.limite_gravacoes_dia : null,
-    gravacaoMetaSemanal: typeof conta?.gravacao_meta_semanal === "number" ? conta.gravacao_meta_semanal : null,
-    gravacaoMaximoSemanal: typeof conta?.gravacao_maximo_semanal === "number" ? conta.gravacao_maximo_semanal : null,
+    gravacaoMinimoSemanal: numOr(vigenciaAtiva?.gravacao_minimo_semanal, conta?.gravacao_minimo_semanal),
+    gravacaoMetaSemanal: numOr(vigenciaAtiva?.gravacao_meta_semanal, conta?.gravacao_meta_semanal),
+    gravacaoMaximoSemanal: numOr(vigenciaAtiva?.gravacao_maximo_semanal, conta?.gravacao_maximo_semanal),
+    concentracao: conta?.concentracao && typeof conta.concentracao === "object" ? conta.concentracao : null,
     pausas: pausasMapeadas
   };
   const temporadasParaCapacidade = temporadasRes.itens.map((t) => ({
@@ -10140,14 +11178,98 @@ async function carregarContextoEditorial(session) {
     frequenciaMaximo: t.frequenciaMaximo ?? null,
     frequenciaUnidade: t.frequenciaUnidade ?? null
   }));
+  const oticasMapeadas = oticasRows.map((o) => ({
+    id: String(o.id),
+    nome: String(o.nome ?? ""),
+    descricao: typeof o.descricao === "string" ? o.descricao : null,
+    cor: typeof o.cor === "string" ? o.cor : null,
+    ativo: o.ativo !== false,
+    ordem: typeof o.ordem === "number" ? o.ordem : 0
+  }));
+  const focosMapeados = focosRows.map((r) => ({
+    id: String(r.id),
+    nome: String(r.nome ?? ""),
+    alvoTipo: r.alvo_tipo,
+    alvoId: typeof r.alvo_id === "string" ? r.alvo_id : null,
+    alvoNome: typeof r.alvo_nome === "string" ? r.alvo_nome : null,
+    inicio: String(r.inicio).slice(0, 10),
+    fim: String(r.fim).slice(0, 10),
+    status: r.status ?? "ativo",
+    platformIds: Array.isArray(r.platform_ids) ? r.platform_ids : [],
+    formatos: Array.isArray(r.formatos) ? r.formatos : [],
+    frequenciaMinimo: typeof r.frequencia_minimo === "number" ? r.frequencia_minimo : null,
+    frequenciaDesejada: typeof r.frequencia_desejada === "number" ? r.frequencia_desejada : null,
+    frequenciaMaximo: typeof r.frequencia_maximo === "number" ? r.frequencia_maximo : null,
+    frequenciaUnidade: typeof r.frequencia_unidade === "string" ? r.frequencia_unidade : null,
+    ocupaVagaSeriePai: r.ocupa_vaga_serie_pai !== false,
+    acaoExcedente: typeof r.acao_excedente === "string" ? r.acao_excedente : "sinalizar",
+    prioridade: typeof r.prioridade === "string" ? r.prioridade : "media",
+    flexibilizarConcentracao: r.flexibilizar_concentracao && typeof r.flexibilizar_concentracao === "object" ? r.flexibilizar_concentracao : null
+  }));
+  const compromissosMapeados = compRows.map((c) => ({
+    id: String(c.id),
+    nome: String(c.nome ?? ""),
+    serieId: typeof c.serie_id === "string" ? c.serie_id : null,
+    pilarId: typeof c.pilar_id === "string" ? c.pilar_id : null,
+    platformId: typeof c.platform_id === "string" ? c.platform_id : null,
+    formato: typeof c.formato === "string" ? c.formato : null,
+    diasSemana: Array.isArray(c.dias_semana) ? c.dias_semana : null,
+    frequenciaMinimo: typeof c.frequencia_minimo === "number" ? c.frequencia_minimo : null,
+    frequenciaVezes: typeof c.frequencia_vezes === "number" ? c.frequencia_vezes : null,
+    frequenciaMaximo: typeof c.frequencia_maximo === "number" ? c.frequencia_maximo : null,
+    frequenciaUnidade: c.frequencia_unidade ?? "semana",
+    dataReferencia: typeof c.data_referencia === "string" ? c.data_referencia.slice(0, 10) : null,
+    obrigatoriedade: c.obrigatoriedade ?? "obrigatorio",
+    ativo: c.ativo !== false
+  }));
+  const temasGrafo = temasRows.map((t) => ({
+    id: String(t.id),
+    nome: String(t.nome ?? ""),
+    categoria: typeof t.categoria === "string" ? t.categoria : null,
+    bibliotecaItemId: typeof t.biblioteca_item_id === "string" ? t.biblioteca_item_id : null,
+    sinonimos: Array.isArray(t.sinonimos) ? t.sinonimos : []
+  }));
+  const relacoesTemas = relTemasRows.map((r) => ({
+    id: String(r.id),
+    temaOrigemId: String(r.tema_origem_id),
+    temaDestinoId: String(r.tema_destino_id),
+    tipoRelacao: r.tipo_relacao ?? "pertence_a"
+  }));
+  const obrasBiblioteca = obrasBibRows.map((o) => ({
+    id: String(o.id),
+    titulo: String(o.titulo ?? ""),
+    autorDiretor: typeof o.autor_diretor === "string" ? o.autor_diretor : null,
+    nomeDaSerie: typeof o.nome_da_serie === "string" ? o.nome_da_serie : null,
+    serieColecao: typeof o.serie_colecao === "string" ? o.serie_colecao : null
+  }));
+  const regrasContinuidadeTematica = contTematicaRows.map((r) => ({
+    id: String(r.id),
+    escopoTipo: r.escopo_tipo,
+    alvoId: String(r.alvo_id),
+    platformId: typeof r.platform_id === "string" ? r.platform_id : null,
+    formato: typeof r.formato === "string" ? r.formato : null,
+    intervaloMinDias: typeof r.intervalo_min_dias === "number" ? r.intervalo_min_dias : null,
+    intervaloDesejadoDias: typeof r.intervalo_desejado_dias === "number" ? r.intervalo_desejado_dias : null,
+    intervaloMaxDias: typeof r.intervalo_max_dias === "number" ? r.intervalo_max_dias : null,
+    ativo: r.ativo !== false
+  }));
   return {
     lookups,
     contents: contentsMapeados,
     series: seriesMapeadas,
     pilares: pilaresMapeados,
+    oticas: oticasMapeadas,
+    focos: focosMapeados,
+    compromissosFixos: compromissosMapeados,
+    temasGrafo,
+    relacoesTemas,
+    obrasBiblioteca,
+    regrasContinuidadeTematica,
     temporadas: temporadasParaCapacidade,
     postIts: postItsMapeados,
     pausas: pausasMapeadas,
+    excecoesConcentracao: excecoes,
+    vigenciaAtiva,
     agenda,
     settings: settingsMapeadas
   };
@@ -10172,8 +11294,8 @@ function registerDiagnostico(server) {
       const inicio = args.de ?? segundaDaSemana(hoje);
       const fim = args.ate ?? addDaysIso(inicio, 6);
       const intervalo = { inicio, fim };
-      const ctx = await carregarContextoEditorial(session);
-      const result = { hoje, intervalo };
+      const ctx = await carregarContextoEditorial(session, inicio);
+      const result = { hoje, intervalo, vigencia_aplicada: ctx.vigenciaAtiva?.vigente_desde ?? null };
       const precisaAcervo = want.has("saude") || want.has("pendencias") || want.has("duplicidades") || want.has("incompletas");
       const acervo = precisaAcervo ? diagnosticarAcervo({
         contents: ctx.contents,
@@ -10200,12 +11322,117 @@ function registerDiagnostico(server) {
         result.incompletas = acervo.itens.filter((i) => i.entidade === "serie");
       }
       if (want.has("estoque")) {
-        result.estoque = analisarEstoque({
+        const estoqueBase = analisarEstoque({
           contents: ctx.contents,
           series: ctx.series,
           pilares: ctx.pilares,
           postIts: ctx.postIts,
           settings: ctx.settings
+        });
+        const comprometidosIds = new Set(
+          ctx.postIts.filter((p) => p.date && p.contentId).map((p) => p.contentId)
+        );
+        const naoPostados = ctx.contents.filter((c) => c.status !== "Postado" && !c.postedAt);
+        const producaoComprometida = naoPostados.filter(
+          (c) => Boolean(c.publishDate || c.dataGravacaoPrevista || comprometidosIds.has(c.id))
+        ).length;
+        const acervoCriativo = naoPostados.length - producaoComprometida;
+        result.estoque = {
+          ...estoqueBase,
+          separacao_editorial: {
+            acervo_criativo: acervoCriativo,
+            producao_comprometida: producaoComprometida
+          }
+        };
+      }
+      if (want.has("concentracao")) {
+        const excecoesMapeadas = ctx.excecoesConcentracao.filter((e) => typeof e.inicio === "string" && typeof e.fim === "string").map((e) => ({
+          tipo: String(e.tipo ?? "assunto"),
+          alvoId: String(e.alvo_id ?? ""),
+          platformId: typeof e.platform_id === "string" ? e.platform_id : null,
+          inicio: String(e.inicio).slice(0, 10),
+          fim: String(e.fim).slice(0, 10)
+        }));
+        const conteudosJanela = ctx.contents.filter((c) => c.publishDate && c.publishDate.slice(0, 10) >= inicio && c.publishDate.slice(0, 10) <= fim).map((c) => ({
+          id: c.id,
+          titulo: c.title,
+          data: c.publishDate.slice(0, 10),
+          seriesId: c.seriesId,
+          temas: c.temas,
+          temaIds: c.temaIds,
+          obras: c.obras,
+          livroIds: c.livroIds,
+          bibliotecaItemId: c.bibliotecaItemId
+        }));
+        const alertasConc = analisarConcentracaoTematica({
+          conteudos: conteudosJanela,
+          temas: ctx.temasGrafo,
+          relacoes: ctx.relacoesTemas,
+          obras: ctx.obrasBiblioteca,
+          excecoes: excecoesMapeadas
+        });
+        result.concentracao = {
+          limites: ctx.settings.concentracao ?? null,
+          alertas: alertasConc,
+          excecoes_ativas: excecoesMapeadas.filter((e) => e.inicio <= fim && e.fim >= inicio)
+        };
+      }
+      if (want.has("oticas")) {
+        result.oticas = distribuicaoPorOtica({
+          contents: ctx.contents,
+          series: ctx.series,
+          oticas: ctx.oticas
+        });
+      }
+      if (want.has("focos")) {
+        result.focos = {
+          vigentes: focosVigentesNaJanela(ctx.focos, intervalo),
+          conflitos: detectarConflitosFocos({
+            focos: ctx.focos,
+            janela: intervalo,
+            series: ctx.series,
+            capacidadeSemanal: ctx.settings.limiteSemanal,
+            pausas: ctx.pausas
+          })
+        };
+      }
+      if (want.has("compromissos")) {
+        const itensNaGrade = ctx.contents.filter((c) => c.publishDate && c.publishDate.slice(0, 10) >= inicio && c.publishDate.slice(0, 10) <= fim).map((c) => ({
+          id: c.id,
+          contentId: c.id,
+          data: c.publishDate.slice(0, 10),
+          serieId: c.seriesId,
+          pilarId: c.pilarId,
+          formatos: c.formatoVisual ? [c.formatoVisual] : []
+        }));
+        result.compromissos = {
+          ativos: ctx.compromissosFixos.filter((c) => c.ativo !== false),
+          vagas_abertas: projetarVagasCompromissos({
+            compromissos: ctx.compromissosFixos,
+            itensNaGrade,
+            inicio,
+            fim
+          })
+        };
+      }
+      if (want.has("continuidade_tematica")) {
+        const ultimaPorAlvo = /* @__PURE__ */ new Map();
+        for (const c of ctx.contents) {
+          const d = (c.postedAt ?? c.publishDate)?.slice(0, 10);
+          if (!d) continue;
+          if (c.seriesId) {
+            const k = `serie:${c.seriesId}`;
+            if (!ultimaPorAlvo.has(k) || d > ultimaPorAlvo.get(k)) ultimaPorAlvo.set(k, d);
+          }
+          for (const tid of c.temaIds) {
+            const k = `tema:${tid}`;
+            if (!ultimaPorAlvo.has(k) || d > ultimaPorAlvo.get(k)) ultimaPorAlvo.set(k, d);
+          }
+        }
+        result.continuidade_tematica = avaliarContinuidadeTematica({
+          regras: ctx.regrasContinuidadeTematica,
+          ultimaAparicaoPorAlvo: ultimaPorAlvo,
+          hoje
         });
       }
       if (want.has("capacidade")) {
@@ -10422,7 +11649,8 @@ function registerEstrutura(server) {
       title: "Ver estrutura editorial",
       description: "Mostra o DNA da voz, os pilares, as s\xE9ries (com estrutura de roteiro, fun\xE7\xE3o padr\xE3o, formato, motivos e pilar principal; tipo fam\xEDlia/s\xE9rie/quadro, pai, \xE1rvore de quadros, temporadas, frequ\xEAncia detalhada, continuidade e legenda), os temas, as op\xE7\xF5es fechadas (formatos, janelas, energia), as fun\xE7\xF5es editoriais (antigo funil) com a distribui\xE7\xE3o desejada, as plataformas, as regras de ouro e os ajustes (rede de refer\xEAncia, destinos padr\xE3o, distribui\xE7\xE3o, estoque e faixas). Faixa geral: esfor\xE7o por roteiro. Conta e formato: por publica\xE7\xE3o. Grava\xE7\xE3o (reels, short, v\xEDdeo longo, v\xEDdeo do TikTok) e produ\xE7\xE3o (carrossel, imagem) saem do formato. Stories ficam fora. Meta de grava\xE7\xE3o vazia esconde a faixa. M\xE1ximo vazio avisa acima da meta. Nada bloqueia. Leia antes de escrever roteiros para manter a voz e o formato do perfil.",
       inputSchema: {
-        secoes: z8.array(z8.enum(["voz", "pilares", "series", "temas", "opcoes", "funcoes", "plataformas", "regras", "ajustes"])).optional().describe("Vazio = tudo"),
+        secoes: z8.array(z8.enum(["voz", "pilares", "series", "temas", "oticas", "focos", "compromissos", "opcoes", "funcoes", "plataformas", "regras", "ajustes"])).optional().describe("Vazio = tudo"),
+        data_referencia: z8.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD").optional().describe("Data para resolver vig\xEAncias, pausas e focos efetivos (padr\xE3o: hoje)"),
         incluir_inativos: z8.boolean().default(false).describe("Mostra tamb\xE9m pilares desligados e s\xE9ries arquivadas"),
         incluir_pausadas: z8.boolean().default(true).describe("Inclui s\xE9ries pausadas (padr\xE3o: true)"),
         incluir_arquivadas: z8.boolean().optional().describe("Inclui s\xE9ries arquivadas (padr\xE3o: segue incluir_inativos)")
@@ -10430,10 +11658,11 @@ function registerEstrutura(server) {
       annotations: { readOnlyHint: true }
     },
     tool(async (args, session) => {
-      const want = new Set(args.secoes?.length ? args.secoes : ["voz", "pilares", "series", "temas", "opcoes", "funcoes", "plataformas", "regras", "ajustes"]);
+      const want = new Set(args.secoes?.length ? args.secoes : ["voz", "pilares", "series", "temas", "oticas", "focos", "compromissos", "opcoes", "funcoes", "plataformas", "regras", "ajustes"]);
       const lookups = await loadLookups(session);
       const { client, userId } = session;
-      const result = {};
+      const dataRef = args.data_referencia ?? today2();
+      const result = { data_referencia: dataRef };
       if (want.has("voz")) {
         const voz = check("DNA da voz", await client.from("dna_voz").select("*").eq("user_id", userId).maybeSingle());
         result.dna_da_voz = voz ? { promessa_central: voz.promessa_central, publico: voz.publico, tom: voz.tom, nao_faco: voz.nao_faco ?? [], alertas: voz.alertas ?? [] } : null;
@@ -10619,9 +11848,38 @@ function registerEstrutura(server) {
             limite_semanal: numeroDaFaixa(row, "limite_semanal"),
             nota: row.nota ?? null
           })),
-          faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, hoje),
+          faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, dataRef),
           ...omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}
         };
+      }
+      if (want.has("oticas")) {
+        const oticasRes = await lerComColunasOpcionais(
+          "oticas",
+          "id, nome, descricao, cor, ativo, arquivada_em, ordem",
+          (cols) => client.from("oticas").select(cols).eq("user_id", userId).order("ordem").order("nome")
+        );
+        result.oticas = (oticasRes.linhas ?? []).filter((o) => args.incluir_inativos || o.ativo !== false);
+      }
+      if (want.has("focos")) {
+        const focosRes = await lerComColunasOpcionais(
+          "focos_editoriais",
+          "id, nome, alvo_tipo, alvo_id, alvo_nome, inicio, fim, status, prioridade, frequencia_minimo, frequencia_desejada, frequencia_maximo, frequencia_unidade, ocupa_vaga_serie_pai, acao_excedente, observacoes",
+          (cols) => client.from("focos_editoriais").select(cols).eq("user_id", userId).order("inicio", { ascending: false })
+        );
+        const lista = focosRes.linhas ?? [];
+        result.focos = {
+          vigentes_na_data: lista.filter((f) => f.status === "ativo" && String(f.inicio).slice(0, 10) <= dataRef && String(f.fim).slice(0, 10) >= dataRef),
+          futuros: lista.filter((f) => f.status !== "encerrado" && String(f.inicio).slice(0, 10) > dataRef),
+          ...args.incluir_inativos ? { todos: lista } : {}
+        };
+      }
+      if (want.has("compromissos")) {
+        const compRes = await lerComColunasOpcionais(
+          "compromissos_editoriais",
+          "id, nome, serie_id, pilar_id, platform_id, formato, dias_semana, frequencia_minimo, frequencia_vezes, frequencia_maximo, frequencia_unidade, data_referencia, obrigatoriedade, ativo, observacoes",
+          (cols) => client.from("compromissos_editoriais").select(cols).eq("user_id", userId)
+        );
+        result.compromissos = (compRes.linhas ?? []).filter((c) => args.incluir_inativos || c.ativo !== false);
       }
       return json(result);
     })
@@ -10667,9 +11925,16 @@ function registerEstrutura(server) {
         const { funcao } = funcaoEfetiva(row, lookups);
         porFuncao[funcao ?? "sem_funcao"] += 1;
       }
+      const naoPostados = rows.filter(naoPostado);
+      const producaoComprometida = naoPostados.filter((row) => Boolean(row.publish_date || row.recording_date));
+      const acervoCriativo = naoPostados.filter((row) => !row.publish_date && !row.recording_date);
       return json({
         hoje,
         por_etapa: porEtapa,
+        separacao_editorial: {
+          acervo_criativo: acervoCriativo.length,
+          producao_comprometida: producaoComprometida.length
+        },
         postados_por_funcao_28_dias: porFuncao,
         proximos_7_dias: rows.filter((row) => row.publish_date && row.publish_date >= hoje && row.publish_date <= fimSemana).sort((a, b) => String(a.publish_date).localeCompare(String(b.publish_date))).map(brief),
         gravacoes_proximos_7_dias: rows.filter((row) => row.recording_date && row.recording_date >= hoje && row.recording_date <= fimSemana).map((row) => ({ id: row.id, titulo: row.title, data: row.recording_date })),
@@ -11078,6 +12343,13 @@ function sugerirGradeSemana(input) {
   const series = input.series ?? [];
   const postIts = input.postIts ?? [];
   const compromissosComerciais = input.compromissosComerciais ?? [];
+  const compromissosFixos = input.compromissosFixos ?? [];
+  const focosVigentes = focosVigentesNaJanela(input.focos ?? [], semana);
+  const regrasDiasSemana = input.regrasDiasSemana ?? {};
+  const temasGrafo = input.temasGrafo ?? [];
+  const relacoesTemas = input.relacoesTemas ?? [];
+  const obrasBiblioteca = input.obrasBiblioteca ?? [];
+  const excecoesConcentracao = input.excecoesConcentracao ?? [];
   const settings = input.settings ?? {};
   const pausas = input.pausas ?? settings.pausas ?? [];
   const disponibilidade = input.disponibilidade ?? "normal";
@@ -11091,13 +12363,34 @@ function sugerirGradeSemana(input) {
   const ativoPorId = new Map(ativos.map((c) => [c.id, c]));
   const diasSemana = diasDoIntervalo2(semana.inicio, semana.fim);
   const diasPausadosPub = new Set(diasDePausa(pausas, { tipo: "publicacao" }, semana));
-  const diasDisponiveisPub = diasSemana.filter((d) => !diasPausadosPub.has(d));
+  const diasDisponiveisPub = diasSemana.filter((d) => {
+    if (diasPausadosPub.has(d)) return false;
+    const dow = parseISO(d).getDay();
+    if (regrasDiasSemana[dow]?.tipo === "indisponivel") return false;
+    return true;
+  });
   const conflitos = [];
   if (diasDisponiveisPub.length === 0) {
     conflitos.push({
       codigo: "pausa-editorial",
-      mensagem: "Todos os dias da semana est\xE3o em pausa de publica\xE7\xE3o."
+      mensagem: "Todos os dias da semana est\xE3o em pausa de publica\xE7\xE3o ou indispon\xEDveis."
     });
+  }
+  for (const cf of detectarConflitosFocos({
+    focos: focosVigentes,
+    janela: semana,
+    series: series.map((s) => ({
+      id: s.id,
+      name: s.name,
+      parentId: s.parentId ?? null,
+      tipoAgrupamento: s.tipoAgrupamento ?? null,
+      frequenciaVezes: s.frequenciaVezes ?? null,
+      frequenciaUnidade: s.frequenciaUnidade ?? null
+    })),
+    capacidadeSemanal: limiteSemanalConfig,
+    pausas
+  })) {
+    conflitos.push({ codigo: "foco-editorial", mensagem: cf.mensagem });
   }
   const itensPreservados = [];
   const usadosContentIds = /* @__PURE__ */ new Set();
@@ -11156,14 +12449,17 @@ function sugerirGradeSemana(input) {
       titulo: comp.titulo
     });
   }
+  const preservarManuais = modo !== "reorganizar-tudo";
   for (const postIt of postIts) {
-    if (!postIt.fixado) continue;
+    const ehFixado = postIt.fixado === true;
+    const ehManual = postIt.origem !== "sugestao";
+    if (!ehFixado && !(preservarManuais && ehManual)) continue;
     const d = diaIso4(postIt.date);
     if (!d || d < semana.inicio || d > semana.fim) continue;
     if (postIt.contentId && usadosContentIds.has(postIt.contentId)) continue;
     const contentLigado = postIt.contentId ? ativoPorId.get(postIt.contentId) ?? null : null;
     registrarPreservado({
-      tipo: "post-it-fixado",
+      tipo: ehFixado ? "post-it-fixado" : "post-it-manual",
       data: d,
       id: `post-it:${postIt.id}`,
       contentId: postIt.contentId ?? null,
@@ -11171,7 +12467,7 @@ function sugerirGradeSemana(input) {
       pilarId: contentLigado ? pilarDoConteudo(contentLigado, series) : postIt.pilarId ?? null,
       funcao: contentLigado ? objetivoDoConteudo(contentLigado, series) : postIt.objetivo ?? null,
       formatoVisual: contentLigado ? resolverFormato2(contentLigado, series) : null,
-      titulo: contentLigado?.title?.trim() || postIt.texto?.trim() || "Post-it fixado"
+      titulo: contentLigado?.title?.trim() || postIt.texto?.trim() || (ehFixado ? "Post-it fixado" : "Post-it manual")
     });
   }
   const janela28d = distribuicaoJanelaMovel({
@@ -11236,6 +12532,40 @@ function sugerirGradeSemana(input) {
     const falta = Math.max(0, meta - jaTem);
     if (falta > 0) demandaSeries.set(serie.id, falta);
   }
+  const demandaFamilias = /* @__PURE__ */ new Map();
+  for (const fam of series) {
+    if (tipoNaArvore(fam.id, series) !== "familia") continue;
+    if (!familiaTemFrequenciaColetiva(fam)) continue;
+    const metaFam = metaSemanalDaSerie2(fam);
+    if (metaFam <= 0) continue;
+    let jaNaFamilia = 0;
+    for (const pres of itensPreservados) {
+      if (!pres.serieId) continue;
+      if (caminhoDaSerie(pres.serieId, series).some((no) => no.id === fam.id)) jaNaFamilia += 1;
+    }
+    const faltaFam = Math.max(0, metaFam - jaNaFamilia);
+    if (faltaFam > 0) demandaFamilias.set(fam.id, faltaFam);
+  }
+  const demandaQuadrosFoco = /* @__PURE__ */ new Map();
+  for (const foco of focosVigentes) {
+    const freqFoco = Math.ceil(frequenciaSemanalDoFoco(foco));
+    if (foco.alvoTipo === "quadro" && foco.alvoId && freqFoco > 0) {
+      demandaQuadrosFoco.set(foco.alvoId, (demandaQuadrosFoco.get(foco.alvoId) ?? 0) + freqFoco);
+      const quadro = seriePorId2.get(foco.alvoId);
+      if (quadro?.parentId && foco.acaoExcedente === "expandir_serie_temporariamente") {
+        const atualPai = demandaSeries.get(quadro.parentId) ?? 0;
+        if (freqFoco > atualPai) demandaSeries.set(quadro.parentId, freqFoco);
+      }
+    }
+  }
+  const statusContinuidadeTematica = (input.regrasContinuidadeTematica?.length ?? 0) > 0 ? avaliarContinuidadeTematica({
+    regras: input.regrasContinuidadeTematica,
+    ultimaAparicaoPorAlvo: input.ultimaAparicaoPorAlvo ?? /* @__PURE__ */ new Map(),
+    hoje
+  }) : [];
+  const bonusContinuidadePorAlvo = new Map(
+    statusContinuidadeTematica.map((s) => [`${s.escopoTipo}:${s.alvoId}`, s])
+  );
   const candidatos = [];
   for (const content of ativos) {
     if (usadosContentIds.has(content.id)) continue;
@@ -11246,6 +12576,8 @@ function sugerirGradeSemana(input) {
     if (dataConf && (dataConf < semana.inicio || dataConf > semana.fim)) continue;
     const serie = seriePrincipalDoConteudo(content.seriesId, series);
     if (serie && (!serieOperacional(serie) || seriesPausadas.has(serie.id))) continue;
+    const oticaIds = oticasDoConteudo(content, series);
+    const fluxo = fluxoProducaoDoConteudo(content, series);
     const pronto = estaProntoParaPublicar(content);
     if (pronto) {
       candidatos.push({
@@ -11255,6 +12587,7 @@ function sugerirGradeSemana(input) {
         pilarId: pilarDoConteudo(content, series),
         funcao: objetivoDoConteudo(content, series),
         formatoVisual: resolverFormato2(content, series),
+        oticaIds,
         energia: resolverEnergia3(content, series),
         pontosEnergia: 0,
         precisaProduzir: false
@@ -11262,7 +12595,7 @@ function sugerirGradeSemana(input) {
       continue;
     }
     if (modo === "organizar-estoque") continue;
-    if (status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO || status === CONTENT_STATUS.PRODUCAO || status === CONTENT_STATUS.EDICAO) {
+    if (status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO || status === CONTENT_STATUS.PRODUCAO || status === CONTENT_STATUS.EDICAO || fluxo === "simplificado" && status === CONTENT_STATUS.IDEIA && Boolean(content.title?.trim())) {
       const energia = resolverEnergia3(content, series);
       const precisaProduzir = !(!formatoDispensaGravacao(content) && content.recordedAt);
       candidatos.push({
@@ -11272,23 +12605,78 @@ function sugerirGradeSemana(input) {
         pilarId: pilarDoConteudo(content, series),
         funcao: objetivoDoConteudo(content, series),
         formatoVisual: resolverFormato2(content, series),
+        oticaIds,
         energia,
         pontosEnergia: precisaProduzir ? pontosDeEnergia(energia) ?? 2 : 0,
         precisaProduzir
       });
     }
   }
-  const diasLivres = diasDisponiveisPub.filter((d) => (ocupacaoPorDia.get(d)?.length ?? 0) === 0);
+  const slotsDisponiveis = [];
+  const ordemTipoDia = (d) => {
+    const dow = parseISO(d).getDay();
+    const t = regrasDiasSemana[dow]?.tipo ?? "opcional";
+    if (t === "obrigatorio") return 0;
+    if (t === "preferencial") return 1;
+    return 2;
+  };
+  const diasOrdenados = [...diasDisponiveisPub].sort((a, b) => ordemTipoDia(a) - ordemTipoDia(b) || a.localeCompare(b));
+  const maxPorDiaDefault = limiteSemanalConfig != null && limiteSemanalConfig > diasDisponiveisPub.length ? Math.ceil(limiteSemanalConfig / Math.max(1, diasDisponiveisPub.length)) : 1;
+  const maxRodadas = Math.max(
+    maxPorDiaDefault,
+    ...diasOrdenados.map((d) => {
+      const dow = parseISO(d).getDay();
+      return regrasDiasSemana[dow]?.maximo ?? maxPorDiaDefault;
+    })
+  );
+  for (let rodada = 1; rodada <= Math.min(4, maxRodadas); rodada += 1) {
+    for (const d of diasOrdenados) {
+      const dow = parseISO(d).getDay();
+      const capDia = regrasDiasSemana[dow]?.maximo ?? maxPorDiaDefault;
+      const jaNoDia = ocupacaoPorDia.get(d)?.length ?? 0;
+      if (jaNoDia < rodada && rodada <= capDia) {
+        slotsDisponiveis.push(d);
+      }
+    }
+  }
   const totalDemandaContinuidade = [...demandaSeries.values()].reduce((acc, v) => acc + v, 0);
+  const reservaForaSeries = Math.max(
+    0,
+    settings.reservaForaSeriesSemanal ?? settings.preferencias?.reservaForaSeriesSemanal ?? 0
+  );
+  const reservaOportunidades = Math.max(
+    0,
+    settings.reservaOportunidadesSemanal ?? settings.preferencias?.reservaOportunidadesSemanal ?? 0
+  );
   let vagasMaximas;
   if (limiteSemanalConfig != null) {
     const proporcaoDias = diasDisponiveisPub.length / Math.max(1, diasSemana.length);
     const metaAjustadaPausa = Math.round(limiteSemanalConfig * proporcaoDias);
-    vagasMaximas = Math.max(0, metaAjustadaPausa - itensPreservados.length);
+    const metaComOportunidades = Math.max(0, metaAjustadaPausa - reservaOportunidades);
+    vagasMaximas = Math.max(0, metaComOportunidades - itensPreservados.length);
   } else {
-    vagasMaximas = modo === "organizar-estoque" ? Math.min(diasLivres.length, candidatos.length) : Math.min(diasLivres.length, totalDemandaContinuidade);
+    vagasMaximas = modo === "organizar-estoque" ? Math.min(slotsDisponiveis.length, candidatos.length) : Math.min(slotsDisponiveis.length, totalDemandaContinuidade + reservaForaSeries);
   }
-  vagasMaximas = Math.min(vagasMaximas, diasLivres.length);
+  vagasMaximas = Math.min(vagasMaximas, Math.max(0, slotsDisponiveis.length - reservaOportunidades));
+  const diasLivres = slotsDisponiveis;
+  let avulsosAlocados = itensPreservados.filter((p) => !p.serieId).length;
+  const ultimoDiaOtica = /* @__PURE__ */ new Map();
+  const assuntosUsadosSemana = /* @__PURE__ */ new Map();
+  const flexibilizaAssuntoPorFoco = focosVigentes.some((f) => f.flexibilizarConcentracao?.ignorarAssunto || f.flexibilizarConcentracao?.ignorarObra);
+  if (temasGrafo.length > 0 || obrasBiblioteca.length > 0) {
+    for (const pres of itensPreservados) {
+      const c = pres.contentId ? ativoPorId.get(pres.contentId) : null;
+      if (!c) continue;
+      for (const ass of resolverAssuntosDoConteudo({
+        conteudo: { id: c.id, titulo: c.title, data: pres.data, seriesId: c.seriesId, temas: c.temas ?? void 0, temaIds: c.temaIds ?? void 0, obras: c.obras ?? void 0, livroIds: c.livroIds ?? void 0, bibliotecaItemId: c.bibliotecaItemId },
+        temas: temasGrafo,
+        relacoes: relacoesTemas,
+        obras: obrasBiblioteca
+      })) {
+        if (ass.peso > 0) assuntosUsadosSemana.set(ass.chave, (assuntosUsadosSemana.get(ass.chave) ?? 0) + ass.peso);
+      }
+    }
+  }
   const dependenciaPermiteNoDia = (content, dataSlot) => {
     if (content.dependeDaOrigem !== true || !content.origemConteudoId) {
       return { ok: true };
@@ -11368,6 +12756,87 @@ function sugerirGradeSemana(input) {
       if (fmtKey && ultimoDiaFormato.get(fmtKey) === diaAnterior) {
         pontuacao -= 8;
       }
+      if (cand.oticaIds.length > 0) {
+        const repeteOtica = cand.oticaIds.some((oid) => ultimoDiaOtica.get(oid) === diaAnterior);
+        if (repeteOtica) {
+          pontuacao -= 8;
+        } else {
+          pontuacao += 6;
+          motivos.push("Mant\xE9m diversidade de \xF3tica editorial na semana.");
+        }
+      }
+      const dowSlot = parseISO(dataSlot).getDay();
+      for (const comp of compromissosFixos) {
+        if (comp.ativo === false) continue;
+        if (comp.diasSemana?.length && !comp.diasSemana.includes(dowSlot)) continue;
+        const itemCand = {
+          id: cand.content.id,
+          contentId: cand.content.id,
+          data: dataSlot,
+          serieId: cand.content.seriesId ?? null,
+          seriePaiId: cand.serie?.id ?? null,
+          pilarId: cand.pilarId,
+          formatos: cand.formatoVisual ? [cand.formatoVisual] : [],
+          destinos: (cand.content.plataformas ?? []).map((p) => ({ platformId: p.platformId, formato: p.formatoPublicacao ?? null }))
+        };
+        if (itemSatisfazCompromisso(itemCand, comp)) {
+          pontuacao += 60;
+          motivos.push(`Atende ao compromisso fixo "${comp.nome}".`);
+        }
+      }
+      const cadeiaSerie = cand.content.seriesId ? caminhoDaSerie(cand.content.seriesId, series) : [];
+      for (const foco of focosVigentes) {
+        const bateFoco = foco.alvoTipo === "pilar" && foco.alvoId === cand.pilarId || foco.alvoTipo === "quadro" && foco.alvoId === cand.content.seriesId || foco.alvoTipo === "serie" && (foco.alvoId === cand.serie?.id || foco.alvoId === cand.content.seriesId) || foco.alvoTipo === "familia" && cadeiaSerie.some((no) => no.id === foco.alvoId) || foco.alvoTipo === "tema" && Boolean(foco.alvoId) && (cand.content.temaIds ?? []).includes(foco.alvoId) || foco.alvoTipo === "livro" && Boolean(foco.alvoId) && (cand.content.bibliotecaItemId === foco.alvoId || (cand.content.livroIds ?? []).includes(foco.alvoId));
+        if (bateFoco) {
+          pontuacao += bonusPrioridadeDoFoco(foco.prioridade);
+          motivos.push(`Priorizado pelo foco tempor\xE1rio "${foco.nome}".`);
+        }
+      }
+      for (const no of cadeiaSerie) {
+        if ((demandaFamilias.get(no.id) ?? 0) > 0) {
+          pontuacao += 25;
+          motivos.push(`Contribui para a frequ\xEAncia coletiva da fam\xEDlia ${no.name ?? no.id}.`);
+          break;
+        }
+      }
+      if (!cand.content.seriesId && avulsosAlocados < reservaForaSeries) {
+        pontuacao += 18;
+        motivos.push("Preenche espa\xE7o reservado para conte\xFAdo avulso.");
+      }
+      if (temasGrafo.length > 0 || obrasBiblioteca.length > 0 || bonusContinuidadePorAlvo.size > 0) {
+        const assuntosCand = resolverAssuntosDoConteudo({
+          conteudo: {
+            id: cand.content.id,
+            titulo: cand.content.title,
+            data: dataSlot,
+            seriesId: cand.content.seriesId,
+            temas: cand.content.temas ?? void 0,
+            temaIds: cand.content.temaIds ?? void 0,
+            obras: cand.content.obras ?? void 0,
+            livroIds: cand.content.livroIds ?? void 0,
+            bibliotecaItemId: cand.content.bibliotecaItemId
+          },
+          temas: temasGrafo,
+          relacoes: relacoesTemas,
+          obras: obrasBiblioteca
+        });
+        if (!flexibilizaAssuntoPorFoco) {
+          const repetido = assuntosCand.find((a) => a.peso > 0 && (assuntosUsadosSemana.get(a.chave) ?? 0) + a.peso >= 2);
+          if (repetido) {
+            pontuacao -= 28;
+            motivos.push(`Evita concentra\xE7\xE3o de "${repetido.nome}" na semana.`);
+          }
+        }
+        for (const a of assuntosCand) {
+          if (a.chave.startsWith("tema:")) {
+            const st = bonusContinuidadePorAlvo.get(a.chave);
+            if (st && st.bonusPrioridade !== 0) {
+              pontuacao += st.bonusPrioridade;
+              if (st.bonusPrioridade > 0) motivos.push(st.mensagem);
+            }
+          }
+        }
+      }
       if (!melhor || pontuacao > melhor.pontuacao || pontuacao === melhor.pontuacao && cand.content.id < melhor.candidato.content.id) {
         melhor = { candidato: cand, pontuacao, motivos };
       }
@@ -11380,9 +12849,37 @@ function sugerirGradeSemana(input) {
       if (candidato.formatoVisual) {
         ultimoDiaFormato.set(normalizarFormato(candidato.formatoVisual), dataSlot);
       }
+      for (const oid of candidato.oticaIds) ultimoDiaOtica.set(oid, dataSlot);
+      if (!candidato.content.seriesId) avulsosAlocados += 1;
       if (candidato.serie) {
         const restante = demandaSeries.get(candidato.serie.id) ?? 0;
         if (restante > 0) demandaSeries.set(candidato.serie.id, restante - 1);
+      }
+      if (candidato.content.seriesId) {
+        for (const no of caminhoDaSerie(candidato.content.seriesId, series)) {
+          const restFam = demandaFamilias.get(no.id) ?? 0;
+          if (restFam > 0) demandaFamilias.set(no.id, restFam - 1);
+        }
+      }
+      if (temasGrafo.length > 0 || obrasBiblioteca.length > 0) {
+        for (const ass of resolverAssuntosDoConteudo({
+          conteudo: {
+            id: candidato.content.id,
+            titulo: candidato.content.title,
+            data: dataSlot,
+            seriesId: candidato.content.seriesId,
+            temas: candidato.content.temas ?? void 0,
+            temaIds: candidato.content.temaIds ?? void 0,
+            obras: candidato.content.obras ?? void 0,
+            livroIds: candidato.content.livroIds ?? void 0,
+            bibliotecaItemId: candidato.content.bibliotecaItemId
+          },
+          temas: temasGrafo,
+          relacoes: relacoesTemas,
+          obras: obrasBiblioteca
+        })) {
+          if (ass.peso > 0) assuntosUsadosSemana.set(ass.chave, (assuntosUsadosSemana.get(ass.chave) ?? 0) + ass.peso);
+        }
       }
       if (candidato.origem === "roteiro" && candidato.precisaProduzir) {
         producaoItensRestantes -= 1;
@@ -11404,6 +12901,7 @@ function sugerirGradeSemana(input) {
         funcao: candidato.funcao,
         formatoVisual: candidato.formatoVisual,
         energia: candidato.energia,
+        oticaIds: candidato.oticaIds,
         pontuacao,
         motivos
       });
@@ -11444,20 +12942,6 @@ function sugerirGradeSemana(input) {
       motivos: motivosGap
     };
     lacunas.push(lacuna);
-    itensSugeridos.push({
-      data: dataSlot,
-      origem: "lacuna",
-      contentId: null,
-      titulo: serieGap ? `Nova pauta de ${serieGap.name}` : "Nova pauta sugerida",
-      serieId: lacuna.serieId,
-      serieNome: lacuna.serieNome,
-      pilarId: lacuna.pilarId,
-      funcao: lacuna.funcao,
-      formatoVisual: serieGap?.formatoVisualPadrao?.[0] ?? null,
-      energia: lacuna.energiaSugerida,
-      pontuacao: 10,
-      motivos: lacuna.motivos
-    });
   }
   for (const cand of candidatos) {
     if (usadosContentIds.has(cand.content.id)) continue;
@@ -11489,16 +12973,246 @@ function sugerirGradeSemana(input) {
     compromissosAgenda: input.compromissosAgenda,
     pausas
   });
+  const itensParaCompromisso = [
+    ...itensPreservados.map((p) => ({
+      id: p.id,
+      contentId: p.contentId,
+      data: p.data,
+      serieId: p.serieId,
+      seriePaiId: p.serieId ? seriePrincipalDoConteudo(p.serieId, series)?.id ?? null : null,
+      pilarId: p.pilarId,
+      formatos: p.formatoVisual ? [p.formatoVisual] : [],
+      destinos: (p.contentId ? ativoPorId.get(p.contentId)?.plataformas ?? [] : []).map((pl) => ({
+        platformId: pl.platformId,
+        formato: pl.formatoPublicacao ?? null
+      }))
+    })),
+    ...itensSugeridos.map((s) => ({
+      id: s.contentId ?? `${s.data}:${s.titulo}`,
+      contentId: s.contentId,
+      data: s.data,
+      serieId: s.serieId,
+      seriePaiId: s.serieId ? seriePrincipalDoConteudo(s.serieId, series)?.id ?? null : null,
+      pilarId: s.pilarId,
+      formatos: s.formatoVisual ? [s.formatoVisual] : [],
+      destinos: (s.contentId ? ativoPorId.get(s.contentId)?.plataformas ?? [] : []).map((pl) => ({
+        platformId: pl.platformId,
+        formato: pl.formatoPublicacao ?? null
+      }))
+    }))
+  ];
+  const vagasCompromissos = compromissosFixos.length > 0 ? projetarVagasCompromissos({
+    compromissos: compromissosFixos,
+    itensNaGrade: itensParaCompromisso,
+    inicio: semana.inicio,
+    fim: semana.fim
+  }) : [];
+  const alertasConcentracao = (temasGrafo.length > 0 || obrasBiblioteca.length > 0) && !flexibilizaAssuntoPorFoco ? analisarConcentracaoTematica({
+    conteudos: [
+      ...itensPreservados.filter((p) => p.contentId && ativoPorId.has(p.contentId)).map((p) => {
+        const c = ativoPorId.get(p.contentId);
+        return {
+          id: c.id,
+          titulo: c.title,
+          data: p.data,
+          seriesId: c.seriesId,
+          temas: c.temas ?? void 0,
+          temaIds: c.temaIds ?? void 0,
+          obras: c.obras ?? void 0,
+          livroIds: c.livroIds ?? void 0,
+          bibliotecaItemId: c.bibliotecaItemId
+        };
+      }),
+      ...itensSugeridos.filter((s) => s.contentId && ativoPorId.has(s.contentId)).map((s) => {
+        const c = ativoPorId.get(s.contentId);
+        return {
+          id: c.id,
+          titulo: c.title,
+          data: s.data,
+          seriesId: c.seriesId,
+          temas: c.temas ?? void 0,
+          temaIds: c.temaIds ?? void 0,
+          obras: c.obras ?? void 0,
+          livroIds: c.livroIds ?? void 0,
+          bibliotecaItemId: c.bibliotecaItemId
+        };
+      })
+    ],
+    temas: temasGrafo,
+    relacoes: relacoesTemas,
+    obras: obrasBiblioteca,
+    excecoes: excecoesConcentracao
+  }) : [];
   return {
     modo,
     semana,
     itensPreservados,
     itensSugeridos,
     lacunas,
+    vagasCompromissos,
     alertasAlternancia,
+    alertasConcentracao,
+    oportunidadesContinuidade: statusContinuidadeTematica.filter(
+      (s) => s.situacao === "priorizar" || s.situacao === "oportunidade-retomada"
+    ),
     conflitos,
     resumoCapacidade
   };
+}
+
+// ../src/features/planejamento/lib/sugerirGradeMultiSemana.ts
+function addDaysIso2(iso2, days) {
+  return format(addDays(parseISO(iso2), days), "yyyy-MM-dd");
+}
+function sugerirGradeMultiSemana(input) {
+  const totalSemanas = Math.max(1, Math.min(8, Math.trunc(input.semanas || 1)));
+  const series = input.series ?? [];
+  const compromissosFixos = input.compromissosFixos ?? [];
+  const focos = input.focos ?? [];
+  const conteudosJaAlocados = /* @__PURE__ */ new Set();
+  const postItsAcumulados = [...input.postIts ?? []];
+  const semanasSimuladas = [];
+  for (let i = 0; i < totalSemanas; i += 1) {
+    const inicio = addDaysIso2(input.semanaInicio, i * 7);
+    const fim = addDaysIso2(inicio, 6);
+    const semana = { inicio, fim };
+    const focosVigentes = focosVigentesNaJanela(focos, semana);
+    const conflitosFocos = detectarConflitosFocos({
+      focos,
+      janela: semana,
+      series: series.map((s) => ({
+        id: s.id,
+        name: s.name,
+        parentId: s.parentId ?? null,
+        tipoAgrupamento: s.tipoAgrupamento ?? null,
+        frequenciaVezes: s.frequenciaVezes ?? null,
+        frequenciaUnidade: s.frequenciaUnidade ?? null
+      })),
+      capacidadeSemanal: input.settings?.limiteSemanal ?? null,
+      pausas: input.pausas
+    });
+    const conteudosDisponiveis = input.contents.filter((c) => !conteudosJaAlocados.has(c.id));
+    const resultado = sugerirGradeSemana({
+      modo: input.modo,
+      semana,
+      contents: conteudosDisponiveis,
+      series,
+      postIts: postItsAcumulados,
+      compromissosComerciais: input.compromissosComerciais,
+      compromissosAgenda: input.compromissosAgenda,
+      compromissosFixos,
+      focos: focosVigentes,
+      regrasDiasSemana: input.regrasDiasSemana,
+      temasGrafo: input.temasGrafo,
+      relacoesTemas: input.relacoesTemas,
+      obrasBiblioteca: input.obrasBiblioteca,
+      excecoesConcentracao: input.excecoesConcentracao,
+      regrasContinuidadeTematica: input.regrasContinuidadeTematica,
+      ultimaAparicaoPorAlvo: input.ultimaAparicaoPorAlvo,
+      settings: input.settings,
+      pausas: input.pausas,
+      disponibilidade: input.disponibilidade,
+      hoje: input.hoje ?? inicio
+    });
+    for (const item of resultado.itensSugeridos) {
+      if (item.contentId) conteudosJaAlocados.add(item.contentId);
+      postItsAcumulados.push({
+        id: `sim:${i}:${item.data}:${item.contentId ?? item.titulo}`,
+        date: item.data,
+        texto: item.titulo,
+        contentId: item.contentId,
+        serieId: item.serieId,
+        pilarId: item.pilarId,
+        objetivo: item.funcao,
+        origem: "sugestao"
+      });
+    }
+    const itensParaCompromisso = [
+      ...resultado.itensPreservados.map((p) => ({
+        id: p.id,
+        contentId: p.contentId,
+        data: p.data,
+        serieId: p.serieId,
+        pilarId: p.pilarId,
+        formatos: p.formatoVisual ? [p.formatoVisual] : []
+      })),
+      ...resultado.itensSugeridos.map((s) => ({
+        id: s.contentId ?? `${s.data}:${s.titulo}`,
+        contentId: s.contentId,
+        data: s.data,
+        serieId: s.serieId,
+        pilarId: s.pilarId,
+        formatos: s.formatoVisual ? [s.formatoVisual] : []
+      }))
+    ];
+    const vagasCompromissos = projetarVagasCompromissos({
+      compromissos: compromissosFixos,
+      itensNaGrade: itensParaCompromisso,
+      inicio,
+      fim
+    });
+    semanasSimuladas.push({
+      indice: i + 1,
+      semana,
+      resultado,
+      vagasCompromissos,
+      focosVigentes,
+      conflitosFocos
+    });
+  }
+  const horizonte = {
+    inicio: input.semanaInicio,
+    fim: addDaysIso2(input.semanaInicio, totalSemanas * 7 - 1)
+  };
+  return {
+    semanaInicio: input.semanaInicio,
+    semanas: totalSemanas,
+    horizonte,
+    semanasSimuladas,
+    resumo: {
+      totalSugeridos: semanasSimuladas.reduce((acc, s) => acc + s.resultado.itensSugeridos.length, 0),
+      totalLacunas: semanasSimuladas.reduce((acc, s) => acc + s.resultado.lacunas.length, 0),
+      totalPreservados: semanasSimuladas.reduce((acc, s) => acc + s.resultado.itensPreservados.length, 0),
+      totalVagasCompromissos: semanasSimuladas.reduce((acc, s) => acc + s.vagasCompromissos.length, 0),
+      totalConflitos: semanasSimuladas.reduce(
+        (acc, s) => acc + s.resultado.conflitos.length + s.conflitosFocos.length,
+        0
+      ),
+      conteudosUnicosSugeridos: conteudosJaAlocados.size
+    }
+  };
+}
+function simularCenarios(input) {
+  return input.cenarios.map((cenario) => {
+    let limiteSemanal = cenario.limiteSemanal ?? input.base.settings?.limiteSemanal ?? null;
+    let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? "normal";
+    const focos = cenario.focos ?? input.base.focos ?? [];
+    if (cenario.tipo === "minima" && input.metas?.minima != null) {
+      limiteSemanal = input.metas.minima;
+    } else if (cenario.tipo === "desejada" && input.metas?.desejada != null) {
+      limiteSemanal = input.metas.desejada;
+    } else if (cenario.tipo === "ampliada" && input.metas?.ampliada != null) {
+      limiteSemanal = input.metas.ampliada;
+      disponibilidade = cenario.disponibilidade ?? "ampliada";
+    } else if (cenario.tipo === "disponibilidade-reduzida") {
+      disponibilidade = "reduzida";
+    }
+    const resultado = sugerirGradeMultiSemana({
+      ...input.base,
+      disponibilidade,
+      focos,
+      settings: {
+        ...input.base.settings ?? {},
+        limiteSemanal
+      }
+    });
+    return {
+      id: cenario.id,
+      nome: cenario.nome,
+      tipo: cenario.tipo,
+      resultado
+    };
+  });
 }
 
 // src/tools/operacoes.ts
@@ -11516,6 +13230,8 @@ var CAMPO_PARA_COLUNA = {
   temporadaId: "temporada_id",
   dependeDaOrigem: "depende_da_origem",
   versaoVigente: "versao_vigente",
+  fluxoProducao: "fluxo_producao",
+  oticasOrigem: "oticas_origem",
   status: "status"
 };
 var COLUNAS_LOTE = [
@@ -11538,7 +13254,7 @@ var COLUNAS_LOTE = [
   "deleted_at",
   "updated_at"
 ].join(", ");
-function addDaysIso2(date, days) {
+function addDaysIso3(date, days) {
   const value = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
@@ -11610,6 +13326,8 @@ function registerOperacoes(server) {
           temporada_id: z9.string().nullable().optional(),
           depende_da_origem: z9.boolean().optional(),
           versao_vigente: z9.boolean().optional(),
+          fluxo_producao: z9.enum(["completo", "simplificado"]).nullable().optional(),
+          oticas_origem: z9.enum(["herdada", "escolhida", "nenhuma"]).optional(),
           status: z9.enum(CONTENT_STATUSES).optional()
         }),
         simular: z9.boolean().default(true).describe("true = apenas simula e devolve assinatura; false = aplica"),
@@ -11785,33 +13503,92 @@ function registerOperacoes(server) {
   server.registerTool(
     "propor_planejamento",
     {
-      title: "Propor planejamento semanal",
-      description: "Usa o planejador determin\xEDstico do app (sugerirGradeSemana) para propor a grade da semana respeitando regras duras (publica\xE7\xF5es confirmadas, compromissos, post-its fixados, pausas e depend\xEAncias). Com aplicar=false (padr\xE3o), retorna a pr\xE9via explicada. Com aplicar=true, grava apenas post-its preliminares em planejamento_postits (nunca altera datas oficiais do calend\xE1rio nem post-its fixados).",
+      title: "Propor planejamento semanal ou multi-semana",
+      description: 'Usa o planejador determin\xEDstico do app (sugerirGradeSemana / sugerirGradeMultiSemana) para propor a grade de 1 a 8 semanas ou comparar cen\xE1rios (minima, desejada, ampliada, disponibilidade-reduzida) sem alterar configura\xE7\xF5es permanentes. Com aplicar=false (padr\xE3o), retorna a pr\xE9via explicada sem modificar nenhum dado. Com aplicar=true (apenas para 1 semana), grava apenas post-its preliminares (origem="sugestao").',
       inputSchema: {
-        semana_inicio: dateSchema7.describe("Segunda-feira (ou primeiro dia) da semana (AAAA-MM-DD)"),
-        modo: z9.enum(["organizar-estoque", "planejar-semana", "reorganizar"]).default("planejar-semana"),
+        semana_inicio: dateSchema7.describe("Segunda-feira (ou primeiro dia) da semana inicial (AAAA-MM-DD)"),
+        semanas: z9.number().int().min(1).max(8).default(1).describe("Horizonte em semanas (1 a 8). >1 executa simula\xE7\xE3o multi-semana sem persistir"),
+        cenarios: z9.array(z9.enum(["minima", "desejada", "ampliada", "disponibilidade-reduzida"])).optional().describe("Se informado, compara cen\xE1rios lado a lado sem alterar dados"),
+        modo: z9.enum(["organizar-estoque", "planejar-semana", "reorganizar", "reorganizar-sugestoes", "reorganizar-tudo"]).default("planejar-semana"),
         disponibilidade: z9.enum(["normal", "reduzida", "ampliada", "pausa-gravacao"]).default("normal"),
-        aplicar: z9.boolean().default(false).describe("false = s\xF3 pr\xE9via explicada; true = grava post-its preliminares")
+        aplicar: z9.boolean().default(false).describe("false = s\xF3 pr\xE9via explicada; true = grava post-its preliminares (requer semanas=1 e sem cenarios)")
       }
     },
     tool(async (args, session) => {
       const semana = {
         inicio: args.semana_inicio,
-        fim: addDaysIso2(args.semana_inicio, 6)
+        fim: addDaysIso3(args.semana_inicio, 6)
       };
       const hoje = todaySaoPaulo();
-      const ctx = await carregarContextoEditorial(session);
+      const ctx = await carregarContextoEditorial(session, semana.inicio);
+      const compromissosAgenda = ctx.agenda.map((a) => ({
+        id: String(a.id),
+        date: String(a.date).slice(0, 10),
+        titulo: typeof a.title === "string" ? a.title : null
+      }));
+      const baseMulti = {
+        semanaInicio: args.semana_inicio,
+        semanas: args.semanas,
+        modo: args.modo,
+        contents: ctx.contents,
+        series: ctx.series,
+        postIts: ctx.postIts,
+        compromissosAgenda,
+        compromissosFixos: ctx.compromissosFixos,
+        focos: ctx.focos,
+        regrasDiasSemana: ctx.settings.regrasDiasSemana,
+        temasGrafo: ctx.temasGrafo,
+        relacoesTemas: ctx.relacoesTemas,
+        obrasBiblioteca: ctx.obrasBiblioteca,
+        regrasContinuidadeTematica: ctx.regrasContinuidadeTematica,
+        settings: ctx.settings,
+        pausas: ctx.pausas,
+        disponibilidade: args.disponibilidade,
+        hoje
+      };
+      if (args.cenarios && args.cenarios.length > 0) {
+        const comparacao = simularCenarios({
+          base: baseMulti,
+          cenarios: args.cenarios.map((tipo) => ({
+            id: tipo,
+            nome: tipo,
+            tipo
+          })),
+          metas: {
+            minima: ctx.settings.minimoSemanal,
+            desejada: ctx.settings.limiteSemanal,
+            ampliada: ctx.settings.maximoSemanal
+          }
+        });
+        return json({
+          aplicado: false,
+          simulacao_cenarios: true,
+          semanas: args.semanas,
+          cenarios: comparacao
+        });
+      }
+      if (args.semanas > 1) {
+        const multi = sugerirGradeMultiSemana(baseMulti);
+        return json({
+          aplicado: false,
+          simulacao_multi_semana: true,
+          ...multi
+        });
+      }
       const proposta = sugerirGradeSemana({
         modo: args.modo,
         semana,
         contents: ctx.contents,
         series: ctx.series,
         postIts: ctx.postIts,
-        compromissosAgenda: ctx.agenda.map((a) => ({
-          id: String(a.id),
-          date: String(a.date).slice(0, 10),
-          titulo: typeof a.title === "string" ? a.title : null
-        })),
+        compromissosAgenda,
+        compromissosFixos: ctx.compromissosFixos,
+        focos: ctx.focos,
+        regrasDiasSemana: ctx.settings.regrasDiasSemana,
+        temasGrafo: ctx.temasGrafo,
+        relacoesTemas: ctx.relacoesTemas,
+        obrasBiblioteca: ctx.obrasBiblioteca,
+        regrasContinuidadeTematica: ctx.regrasContinuidadeTematica,
         settings: ctx.settings,
         pausas: ctx.pausas,
         disponibilidade: args.disponibilidade,
@@ -11860,6 +13637,7 @@ function registerOperacoes(server) {
             pilar_id: item.pilarId,
             objetivo: item.funcao,
             fixado: false,
+            origem: "sugestao",
             updated_at: now
           };
           await writeCompat("criar post-it do planejamento", row, (payload) => session.client.from("planejamento_postits").insert(payload));
@@ -11879,6 +13657,7 @@ function registerOperacoes(server) {
           pilar_id: lacuna.pilarId,
           objetivo: lacuna.funcao,
           fixado: false,
+          origem: "sugestao",
           updated_at: now
         };
         await writeCompat("criar post-it de lacuna", row, (payload) => session.client.from("planejamento_postits").insert(payload));
@@ -11938,6 +13717,59 @@ function registerOperacoes(server) {
       if (logRow.revertida_em) {
         throw new Error(`Esta opera\xE7\xE3o j\xE1 foi revertida em ${logRow.revertida_em}.`);
       }
+      if (logRow.tipo === "converter_estrutura_serie" && logRow.snapshot_antes && typeof logRow.snapshot_antes === "object") {
+        const snap = logRow.snapshot_antes;
+        if (!snap.serie?.id) throw new Error("Snapshot de convers\xE3o incompleto.");
+        if (args.simular) {
+          return json({
+            simulado: true,
+            operacao_id: logRow.id,
+            tipo: logRow.tipo,
+            resumo: logRow.resumo,
+            serie_restaurada: snap.serie,
+            filhos_restaurados: snap.filhos ?? []
+          });
+        }
+        const now2 = nowIso();
+        await writeCompat("reverter convers\xE3o s\xE9rie", {
+          tipo_agrupamento: snap.serie.tipo_agrupamento,
+          parent_id: snap.serie.parent_id,
+          updated_at: now2
+        }, (row) => session.client.from("series").update(row).eq("id", snap.serie.id).eq("user_id", session.userId));
+        for (const filho of snap.filhos ?? []) {
+          await writeCompat("reverter filho convers\xE3o", {
+            tipo_agrupamento: filho.tipo_agrupamento,
+            parent_id: filho.parent_id,
+            updated_at: now2
+          }, (row) => session.client.from("series").update(row).eq("id", filho.id).eq("user_id", session.userId));
+        }
+        check("marcar opera\xE7\xE3o revertida", await session.client.from("editorial_operacoes_log").update({ revertida_em: now2 }).eq("id", logRow.id).eq("user_id", session.userId));
+        invalidateLookups();
+        return json({
+          revertida: true,
+          operacao_id: logRow.id,
+          serie_restaurada: snap.serie.id,
+          filhos_restaurados: (snap.filhos ?? []).length
+        });
+      }
+      if (logRow.tipo === "propor_planejamento" && logRow.snapshot_antes && typeof logRow.snapshot_antes === "object") {
+        const snap = logRow.snapshot_antes;
+        const idsCriados = snap.postits_criados ?? [];
+        if (args.simular) {
+          return json({
+            simulado: true,
+            operacao_id: logRow.id,
+            tipo: logRow.tipo,
+            resumo: logRow.resumo,
+            postits_sugeridos_a_remover: idsCriados
+          });
+        }
+        if (idsCriados.length > 0) {
+          check("reverter postits sugeridos", await session.client.from("planejamento_postits").delete().in("id", idsCriados).eq("user_id", session.userId).eq("fixado", false).eq("origem", "sugestao"));
+        }
+        check("marcar opera\xE7\xE3o revertida", await session.client.from("editorial_operacoes_log").update({ revertida_em: nowIso() }).eq("id", logRow.id).eq("user_id", session.userId));
+        return json({ revertida: true, operacao_id: logRow.id, postits_removidos_tentados: idsCriados.length });
+      }
       if (!Array.isArray(logRow.snapshot_antes)) {
         throw new Error(`A opera\xE7\xE3o "${logRow.tipo}" n\xE3o possui snapshot revers\xEDvel por registro.`);
       }
@@ -11982,6 +13814,315 @@ function registerOperacoes(server) {
       });
     })
   );
+  server.registerTool(
+    "converter_estrutura_serie",
+    {
+      title: "Converter s\xE9rie, quadro ou fam\xEDlia",
+      description: "Converte o tipo estrutural de um agrupamento (familia, serie ou quadro) preservando conte\xFAdos, temporadas, v\xEDnculos e hist\xF3rico. simular=true (padr\xE3o) mostra impacto em conte\xFAdos, temporadas e filhos incompat\xEDveis antes de aplicar. Se uma s\xE9rie tiver quadros filhos ao virar quadro, exige destino_filhos expl\xEDcito (mover_para_pai ou promover_series) \u2014 nunca altera filhos silenciosamente. Registra snapshot em editorial_operacoes_log para revers\xE3o via historico_operacoes.",
+      inputSchema: {
+        serie: z9.string().min(1).describe("Nome ou id da s\xE9rie/quadro/fam\xEDlia a converter"),
+        novo_tipo: z9.enum(["familia", "serie", "quadro"]),
+        novo_pai: z9.string().nullable().optional().describe('Nome ou id do novo pai (obrigat\xF3rio quando novo_tipo="quadro")'),
+        destino_filhos: z9.enum(["bloquear", "mover_para_pai", "promover_series"]).default("bloquear").describe("O que fazer com quadros filhos quando uma s\xE9rie vira quadro"),
+        simular: z9.boolean().default(true).describe("true = apenas pr\xE9via de impacto; false = executa convers\xE3o transacional")
+      }
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const serieId = resolveSerie(lookups, args.serie);
+      if (!serieId) throw new Error(`S\xE9rie/agrupamento n\xE3o encontrado: ${args.serie}`);
+      const serieRow = lookups.series.find((s) => s.id === serieId);
+      const novoPaiId = args.novo_pai ? resolveSerie(lookups, args.novo_pai) : null;
+      if (args.novo_pai && !novoPaiId) throw new Error(`Agrupamento pai n\xE3o encontrado: ${args.novo_pai}`);
+      if (args.novo_tipo === "familia" && novoPaiId) {
+        throw new Error("Uma fam\xEDlia n\xE3o pode ficar dentro de outro agrupamento.");
+      }
+      if (args.novo_tipo === "quadro" && !novoPaiId) {
+        throw new Error("Um quadro precisa de uma s\xE9rie pai (informe novo_pai).");
+      }
+      if (novoPaiId === serieId) {
+        throw new Error("Um agrupamento n\xE3o pode ficar dentro de si mesmo.");
+      }
+      const [contentsCountRes, temporadasCountRes] = await Promise.all([
+        session.client.from("contents").select("id", { count: "exact", head: true }).eq("user_id", session.userId).eq("series_id", serieId),
+        session.client.from("temporadas").select("id", { count: "exact", head: true }).eq("user_id", session.userId).eq("serie_id", serieId)
+      ]);
+      const filhos = lookups.series.filter((s) => s.parent_id === serieId);
+      if (args.simular) {
+        const bloqueado = args.novo_tipo === "quadro" && filhos.length > 0 && args.destino_filhos === "bloquear";
+        return json({
+          simulado: true,
+          serie: { id: serieId, nome: serieRow.name, tipo_atual: serieRow.tipo_agrupamento ?? "serie", parent_atual: serieRow.parent_id ?? null },
+          conversao: { novo_tipo: args.novo_tipo, novo_pai: novoPaiId, destino_filhos: args.destino_filhos },
+          preservados: {
+            conteudos: contentsCountRes.count ?? 0,
+            temporadas: temporadasCountRes.count ?? 0
+          },
+          filhos_afetados: filhos.map((f) => ({ id: f.id, nome: f.name, tipo: f.tipo_agrupamento ?? "quadro" })),
+          bloqueado_por_filhos: bloqueado,
+          aviso: bloqueado ? `Esta s\xE9rie possui ${filhos.length} filho(s). Escolha destino_filhos="mover_para_pai" ou "promover_series" antes de aplicar.` : "Nenhuma altera\xE7\xE3o feita. Chame novamente com simular=false para executar."
+        });
+      }
+      const rpcRes = await session.client.rpc("converter_tipo_serie", {
+        p_serie_id: serieId,
+        p_novo_tipo: args.novo_tipo,
+        p_novo_parent_id: novoPaiId,
+        p_destino_filhos: args.destino_filhos,
+        p_origem: "mcp"
+      });
+      if (rpcRes.error) {
+        throw new Error(`converter_tipo_serie: ${rpcRes.error.message}`);
+      }
+      invalidateLookups();
+      return json({
+        convertido: true,
+        resultado: rpcRes.data
+      });
+    })
+  );
+}
+
+// src/tools/oticasFocos.ts
+import { z as z10 } from "zod";
+var dateSchema8 = z10.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+function focoDaLinha(r) {
+  return {
+    id: String(r.id),
+    nome: String(r.nome ?? ""),
+    alvoTipo: r.alvo_tipo,
+    alvoId: typeof r.alvo_id === "string" ? r.alvo_id : null,
+    alvoNome: typeof r.alvo_nome === "string" ? r.alvo_nome : null,
+    inicio: String(r.inicio).slice(0, 10),
+    fim: String(r.fim).slice(0, 10),
+    status: r.status ?? "ativo",
+    encerradoEm: typeof r.encerrado_em === "string" ? r.encerrado_em : null,
+    platformIds: Array.isArray(r.platform_ids) ? r.platform_ids : [],
+    formatos: Array.isArray(r.formatos) ? r.formatos : [],
+    frequenciaMinimo: typeof r.frequencia_minimo === "number" ? r.frequencia_minimo : null,
+    frequenciaDesejada: typeof r.frequencia_desejada === "number" ? r.frequencia_desejada : null,
+    frequenciaMaximo: typeof r.frequencia_maximo === "number" ? r.frequencia_maximo : null,
+    frequenciaUnidade: typeof r.frequencia_unidade === "string" ? r.frequencia_unidade : null,
+    ocupaVagaSeriePai: r.ocupa_vaga_serie_pai !== false,
+    acaoExcedente: typeof r.acao_excedente === "string" ? r.acao_excedente : "sinalizar",
+    prioridade: typeof r.prioridade === "string" ? r.prioridade : "media",
+    flexibilizarConcentracao: r.flexibilizar_concentracao && typeof r.flexibilizar_concentracao === "object" ? r.flexibilizar_concentracao : null,
+    observacoes: typeof r.observacoes === "string" ? r.observacoes : null
+  };
+}
+function registerOticasFocos(server) {
+  server.registerTool(
+    "gerenciar_oticas",
+    {
+      title: "Gerenciar \xF3ticas editoriais",
+      description: "Lista, cria, edita, arquiva ou reativa \xF3ticas editoriais (perspectivas independentes de pilares, fun\xE7\xF5es e temas). Suporta simular=true antes de aplicar altera\xE7\xF5es.",
+      inputSchema: {
+        acao: z10.enum(["listar", "criar", "editar", "arquivar", "reativar"]),
+        incluir_arquivadas: z10.boolean().default(false).describe("Para acao=listar"),
+        id: z10.string().optional().describe("Id da \xF3tica (para editar/arquivar/reativar)"),
+        nome: z10.string().min(1).max(80).optional(),
+        descricao: z10.string().max(400).nullable().optional(),
+        cor: z10.string().max(30).nullable().optional(),
+        ordem: z10.number().int().min(0).optional(),
+        simular: z10.boolean().default(false).describe("true = pr\xE9via sem gravar no banco")
+      }
+    },
+    tool(async (args, session) => {
+      if (args.acao === "listar") {
+        const res = await readCompat(
+          "oticas",
+          "id, nome, descricao, cor, ativo, arquivada_em, ordem, created_at, updated_at",
+          (cols) => {
+            let q = session.client.from("oticas").select(cols).eq("user_id", session.userId).order("ordem").order("nome");
+            if (!args.incluir_arquivadas) q = q.eq("ativo", true);
+            return q;
+          }
+        );
+        return json({ oticas: res.data ?? [] });
+      }
+      const now = nowIso();
+      if (args.acao === "criar") {
+        if (!args.nome?.trim()) throw new Error("Informe o nome da \xF3tica.");
+        const id = newId();
+        const row = {
+          id,
+          user_id: session.userId,
+          nome: args.nome.trim(),
+          descricao: args.descricao?.trim() || null,
+          cor: args.cor?.trim() || null,
+          ativo: true,
+          arquivada_em: null,
+          ordem: args.ordem ?? 0,
+          updated_at: now
+        };
+        if (args.simular) return json({ simulado: true, acao: "criar", otica: row });
+        await writeCompat("criar \xF3tica", row, (payload) => session.client.from("oticas").insert(payload));
+        return json({ criada: true, otica: row });
+      }
+      if (!args.id) throw new Error(`Informe o id da \xF3tica para ${args.acao}.`);
+      if (args.acao === "editar") {
+        const patch2 = { updated_at: now };
+        if (args.nome !== void 0) patch2.nome = args.nome.trim();
+        if (args.descricao !== void 0) patch2.descricao = args.descricao?.trim() || null;
+        if (args.cor !== void 0) patch2.cor = args.cor?.trim() || null;
+        if (args.ordem !== void 0) patch2.ordem = args.ordem;
+        if (args.simular) return json({ simulado: true, acao: "editar", id: args.id, patch: patch2 });
+        check("editar \xF3tica", await session.client.from("oticas").update(patch2).eq("id", args.id).eq("user_id", session.userId));
+        return json({ atualizada: true, id: args.id, patch: patch2 });
+      }
+      if (args.acao === "arquivar") {
+        const patch2 = { ativo: false, arquivada_em: now, updated_at: now };
+        if (args.simular) return json({ simulado: true, acao: "arquivar", id: args.id, patch: patch2 });
+        check("arquivar \xF3tica", await session.client.from("oticas").update(patch2).eq("id", args.id).eq("user_id", session.userId));
+        return json({ arquivada: true, id: args.id });
+      }
+      const patch = { ativo: true, arquivada_em: null, updated_at: now };
+      if (args.simular) return json({ simulado: true, acao: "reativar", id: args.id, patch });
+      check("reativar \xF3tica", await session.client.from("oticas").update(patch).eq("id", args.id).eq("user_id", session.userId));
+      return json({ reativada: true, id: args.id });
+    })
+  );
+  server.registerTool(
+    "gerenciar_focos_editoriais",
+    {
+      title: "Gerenciar focos editoriais tempor\xE1rios",
+      description: "Lista (ativos, futuros e hist\xF3rico), cria, edita, pausa, retoma ou encerra antecipadamente focos editoriais tempor\xE1rios sem alterar configura\xE7\xF5es permanentes. Detecta conflitos entre focos simult\xE2neos e com s\xE9ries pai (nunca expande s\xE9rie pai automaticamente). Suporta simular=true antes de gravar.",
+      inputSchema: {
+        acao: z10.enum(["listar", "criar", "editar", "pausar", "retomar", "encerrar"]),
+        filtro: z10.enum(["todos", "ativos", "futuros", "passados"]).default("todos").describe("Para acao=listar"),
+        id: z10.string().optional().describe("Id do foco (para editar/pausar/retomar/encerrar)"),
+        nome: z10.string().min(1).max(120).optional(),
+        alvo_tipo: z10.enum(["pilar", "familia", "serie", "quadro", "tema", "livro", "autor", "universo", "campanha"]).optional(),
+        alvo_id: z10.string().nullable().optional(),
+        alvo_nome: z10.string().nullable().optional(),
+        inicio: dateSchema8.optional(),
+        fim: dateSchema8.optional(),
+        platform_ids: z10.array(z10.string()).optional(),
+        formatos: z10.array(z10.string()).optional(),
+        frequencia_minimo: z10.number().int().min(1).nullable().optional(),
+        frequencia_desejada: z10.number().int().min(1).nullable().optional(),
+        frequencia_maximo: z10.number().int().min(1).nullable().optional(),
+        frequencia_unidade: z10.enum(["semana", "quinzena", "mes"]).nullable().optional(),
+        ocupa_vaga_serie_pai: z10.boolean().optional(),
+        acao_excedente: z10.enum(["sinalizar", "usar_vagas_existentes", "expandir_serie_temporariamente", "ajustar_foco"]).optional(),
+        prioridade: z10.enum(["baixa", "media", "alta"]).optional(),
+        flexibilizar_concentracao: z10.object({
+          ignorarObra: z10.boolean().optional(),
+          ignorarAssunto: z10.boolean().optional(),
+          ignorarSaturacaoQuadro: z10.boolean().optional()
+        }).nullable().optional(),
+        observacoes: z10.string().max(1e3).nullable().optional(),
+        simular: z10.boolean().default(false).describe("true = pr\xE9via com an\xE1lise de conflitos sem gravar")
+      }
+    },
+    tool(async (args, session) => {
+      const hoje = todaySaoPaulo();
+      const existentesRes = await readCompat(
+        "focos_editoriais",
+        "*",
+        (cols) => session.client.from("focos_editoriais").select(cols).eq("user_id", session.userId).order("inicio", { ascending: false })
+      );
+      const todos = (existentesRes.data ?? []).map(focoDaLinha);
+      if (args.acao === "listar") {
+        const filtrados = todos.filter((f) => {
+          if (args.filtro === "ativos") return f.status === "ativo" && f.inicio <= hoje && f.fim >= hoje;
+          if (args.filtro === "futuros") return f.status !== "encerrado" && f.inicio > hoje;
+          if (args.filtro === "passados") return f.status === "encerrado" || f.fim < hoje;
+          return true;
+        });
+        const lookups = await loadLookups(session);
+        const conflitos = detectarConflitosFocos({
+          focos: todos,
+          janela: { inicio: hoje, fim: hoje },
+          series: lookups.series.map((s) => ({
+            id: String(s.id),
+            name: String(s.name ?? ""),
+            parentId: typeof s.parent_id === "string" ? s.parent_id : null,
+            tipoAgrupamento: typeof s.tipo_agrupamento === "string" ? s.tipo_agrupamento : null,
+            frequenciaVezes: typeof s.frequencia_vezes === "number" ? s.frequencia_vezes : null,
+            frequenciaUnidade: typeof s.frequencia_unidade === "string" ? s.frequencia_unidade : null
+          }))
+        });
+        return json({ hoje, total: filtrados.length, focos: filtrados, conflitos_ativos: conflitos });
+      }
+      const now = nowIso();
+      if (args.acao === "criar") {
+        if (!args.nome?.trim() || !args.alvo_tipo || !args.inicio || !args.fim) {
+          throw new Error("Informe nome, alvo_tipo, inicio e fim para criar um foco editorial.");
+        }
+        if (args.fim < args.inicio) throw new Error("A data de t\xE9rmino (fim) deve ser maior ou igual \xE0 data de in\xEDcio.");
+        const id = newId();
+        const row = {
+          id,
+          user_id: session.userId,
+          nome: args.nome.trim(),
+          alvo_tipo: args.alvo_tipo,
+          alvo_id: args.alvo_id ?? null,
+          alvo_nome: args.alvo_nome ?? null,
+          inicio: args.inicio,
+          fim: args.fim,
+          status: "ativo",
+          encerrado_em: null,
+          platform_ids: args.platform_ids ?? [],
+          formatos: args.formatos ?? [],
+          frequencia_minimo: args.frequencia_minimo ?? null,
+          frequencia_desejada: args.frequencia_desejada ?? null,
+          frequencia_maximo: args.frequencia_maximo ?? null,
+          frequencia_unidade: args.frequencia_unidade ?? null,
+          ocupa_vaga_serie_pai: args.ocupa_vaga_serie_pai ?? true,
+          acao_excedente: args.acao_excedente ?? "sinalizar",
+          prioridade: args.prioridade ?? "media",
+          flexibilizar_concentracao: args.flexibilizar_concentracao ?? null,
+          observacoes: args.observacoes ?? null,
+          updated_at: now
+        };
+        const lookups = await loadLookups(session);
+        const conflitos = detectarConflitosFocos({
+          focos: [...todos, focoDaLinha(row)],
+          janela: { inicio: args.inicio, fim: args.fim },
+          series: lookups.series.map((s) => ({
+            id: String(s.id),
+            name: String(s.name ?? ""),
+            parentId: typeof s.parent_id === "string" ? s.parent_id : null,
+            tipoAgrupamento: typeof s.tipo_agrupamento === "string" ? s.tipo_agrupamento : null,
+            frequenciaVezes: typeof s.frequencia_vezes === "number" ? s.frequencia_vezes : null,
+            frequenciaUnidade: typeof s.frequencia_unidade === "string" ? s.frequencia_unidade : null
+          }))
+        });
+        if (args.simular) return json({ simulado: true, acao: "criar", foco: focoDaLinha(row), conflitos });
+        await writeCompat("criar foco editorial", row, (payload) => session.client.from("focos_editoriais").insert(payload));
+        return json({ criado: true, foco: focoDaLinha(row), conflitos });
+      }
+      if (!args.id) throw new Error(`Informe o id do foco para ${args.acao}.`);
+      if (args.acao === "pausar" || args.acao === "retomar" || args.acao === "encerrar") {
+        const patch2 = {
+          status: args.acao === "pausar" ? "pausado" : args.acao === "retomar" ? "ativo" : "encerrado",
+          ...args.acao === "encerrar" ? { encerrado_em: now } : {},
+          updated_at: now
+        };
+        if (args.simular) return json({ simulado: true, acao: args.acao, id: args.id, patch: patch2 });
+        check(`${args.acao} foco`, await session.client.from("focos_editoriais").update(patch2).eq("id", args.id).eq("user_id", session.userId));
+        return json({ atualizado: true, acao: args.acao, id: args.id, patch: patch2 });
+      }
+      const patch = { updated_at: now };
+      if (args.nome !== void 0) patch.nome = args.nome.trim();
+      if (args.inicio !== void 0) patch.inicio = args.inicio;
+      if (args.fim !== void 0) patch.fim = args.fim;
+      if (args.platform_ids !== void 0) patch.platform_ids = args.platform_ids;
+      if (args.formatos !== void 0) patch.formatos = args.formatos;
+      if (args.frequencia_minimo !== void 0) patch.frequencia_minimo = args.frequencia_minimo;
+      if (args.frequencia_desejada !== void 0) patch.frequencia_desejada = args.frequencia_desejada;
+      if (args.frequencia_maximo !== void 0) patch.frequencia_maximo = args.frequencia_maximo;
+      if (args.frequencia_unidade !== void 0) patch.frequencia_unidade = args.frequencia_unidade;
+      if (args.ocupa_vaga_serie_pai !== void 0) patch.ocupa_vaga_serie_pai = args.ocupa_vaga_serie_pai;
+      if (args.acao_excedente !== void 0) patch.acao_excedente = args.acao_excedente;
+      if (args.prioridade !== void 0) patch.prioridade = args.prioridade;
+      if (args.flexibilizar_concentracao !== void 0) patch.flexibilizar_concentracao = args.flexibilizar_concentracao;
+      if (args.observacoes !== void 0) patch.observacoes = args.observacoes;
+      if (args.simular) return json({ simulado: true, acao: "editar", id: args.id, patch });
+      check("editar foco", await session.client.from("focos_editoriais").update(patch).eq("id", args.id).eq("user_id", session.userId));
+      return json({ atualizado: true, id: args.id, patch });
+    })
+  );
 }
 
 // src/server.ts
@@ -11989,7 +14130,7 @@ function createServer() {
   const server = new McpServer(
     { name: "content-os", version: "0.1.0" },
     {
-      instructions: "Ferramentas do Content OS, o planejador de conte\xFAdo da criadora. O fluxo de um conte\xFAdo \xE9 Ideia \u2192 Roteiro \u2192 Revisado (quando ativado) \u2192 Produ\xE7\xE3o \u2192 Edi\xE7\xE3o \u2192 Publicado. Antes de escrever roteiros, leia ver_estrutura_editorial para seguir o DNA da voz, o perfil editorial, os pilares, as s\xE9ries e as op\xE7\xF5es de formato, janela e energia. A fun\xE7\xE3o editorial \xE9 atrair, converter, aprofundar, comunidade, acao ou reter. Origem herdada l\xEA a fun\xE7\xE3o e o pilar da s\xE9rie at\xE9 a primeira publica\xE7\xE3o, que congela a classifica\xE7\xE3o. S\xF3 Stories fica fora da grade por padr\xE3o (Live e Reter contam), salvo conta_na_grade expl\xEDcito. Um roteiro pode citar v\xE1rios itens da biblioteca em livro_ids, v\xE1rios temas leves (ex.: Halloween), e se relacionar com outro conte\xFAdo via origem_conteudo_id e tipo_derivacao. Janela manha, tarde ou noite define 09:00, 14:00 ou 20:00; a hora expl\xEDcita ganha. A grava\xE7\xE3o tem data e hora. Post-its de planejamento v\xEAm antes da ideia, podem ser fixados (fixado=true) e n\xE3o mudam o status do roteiro. A ficha da biblioteca (editora, indica\xE7\xE3o, tags) fica em ver_item_biblioteca; anota\xE7\xF5es podem ser buscadas em listar_anotacoes e reutilizadas em v\xE1rios conte\xFAdos via gerenciar_anotacao. Eventos guardam aviso_dias, de 0 a 120. S\xE9ries se organizam em fam\xEDlia > s\xE9rie > quadro (fam\xEDlia aceita frequ\xEAncia coletiva; s\xE9rie separa modo_participacao e situacao); temporadas ficam na s\xE9rie e aceitam faixa m\xEDnimo/meta/m\xE1ximo. Para mover epis\xF3dios entre quadros ou temporadas, ou mudar a ordem, use mover_episodios (tudo ou nada). Para diagn\xF3stico completo use diagnostico_editorial; para metas, dire\xE7\xE3o, regras e temas use atualizar_direcao_editorial, atualizar_metas_editoriais, gerenciar_regras_editoriais e gerenciar_temas. Opera\xE7\xF5es em lote (atualizar_conteudos_em_lote, mesclar_series, historico_operacoes) usam simular=true por padr\xE3o e exigem assinatura atualizada para aplicar; propor_planejamento s\xF3 grava post-its preliminares quando aplicar=true. Pilares, s\xE9ries, temas e plataformas aceitam nome ou id. Datas no formato AAAA-MM-DD, horas HH:MM, fuso de S\xE3o Paulo."
+      instructions: "Ferramentas do Content OS, o planejador de conte\xFAdo da criadora. O fluxo de um conte\xFAdo \xE9 Ideia \u2192 Roteiro \u2192 Revisado (quando ativado) \u2192 Produ\xE7\xE3o \u2192 Edi\xE7\xE3o \u2192 Publicado. Antes de escrever roteiros, leia ver_estrutura_editorial para seguir o DNA da voz, o perfil editorial, os pilares, as s\xE9ries e as op\xE7\xF5es de formato, janela e energia. A fun\xE7\xE3o editorial \xE9 atrair, converter, aprofundar, comunidade, acao ou reter. Origem herdada l\xEA a fun\xE7\xE3o e o pilar da s\xE9rie at\xE9 a primeira publica\xE7\xE3o, que congela a classifica\xE7\xE3o. S\xF3 Stories fica fora da grade por padr\xE3o (Live e Reter contam), salvo conta_na_grade expl\xEDcito. Um roteiro pode citar v\xE1rios itens da biblioteca em livro_ids, v\xE1rios temas leves (ex.: Halloween), e se relacionar com outro conte\xFAdo via origem_conteudo_id e tipo_derivacao. Janela manha, tarde ou noite define 09:00, 14:00 ou 20:00; a hora expl\xEDcita ganha. A grava\xE7\xE3o tem data e hora. Post-its de planejamento v\xEAm antes da ideia, podem ser fixados (fixado=true) e n\xE3o mudam o status do roteiro. A ficha da biblioteca (editora, indica\xE7\xE3o, tags) fica em ver_item_biblioteca; anota\xE7\xF5es podem ser buscadas em listar_anotacoes e reutilizadas em v\xE1rios conte\xFAdos via gerenciar_anotacao. Eventos guardam aviso_dias, de 0 a 120. S\xE9ries se organizam em fam\xEDlia > s\xE9rie > quadro (fam\xEDlia aceita frequ\xEAncia coletiva e heran\xE7a padr\xE3o de pilar/fun\xE7\xE3o/\xF3ticas; epis\xF3dios de quadros contribuem para a s\xE9rie pai com deduplica\xE7\xE3o; temporadas funcionam em s\xE9ries e quadros). Para mover epis\xF3dios entre quadros ou temporadas use mover_episodios; para converter s\xE9rie\u2194quadro\u2194fam\xEDlia com pr\xE9via e revers\xE3o use converter_estrutura_serie. Para \xF3ticas editoriais use gerenciar_oticas; para focos tempor\xE1rios use gerenciar_focos_editoriais; para rela\xE7\xF5es e continuidade tem\xE1tica use gerenciar_temas. Para diagn\xF3stico completo use diagnostico_editorial; para metas, dire\xE7\xE3o e regras use atualizar_direcao_editorial, atualizar_metas_editoriais e gerenciar_regras_editoriais. Opera\xE7\xF5es em lote (atualizar_conteudos_em_lote, mesclar_series, converter_estrutura_serie, historico_operacoes) usam simular=true por padr\xE3o; propor_planejamento suporta 1 a 8 semanas e compara\xE7\xE3o de cen\xE1rios sem alterar dados antes de aplicar=true. Pilares, s\xE9ries, temas e plataformas aceitam nome ou id. Datas no formato AAAA-MM-DD, horas HH:MM, fuso de S\xE3o Paulo."
     }
   );
   registerEstrutura(server);
@@ -12001,6 +14142,7 @@ function createServer() {
   registerBiblioteca(server);
   registerDiagnostico(server);
   registerOperacoes(server);
+  registerOticasFocos(server);
   return server;
 }
 

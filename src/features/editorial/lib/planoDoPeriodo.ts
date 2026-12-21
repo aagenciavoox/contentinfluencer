@@ -148,11 +148,8 @@ export function episodiosDaLinha(input: {
 }): EpisodioDoPlano[] {
   if (input.tipo === 'temporada') {
     const temporada = input.temporadas.find(item => item.id === input.id);
-    // Quadro é sob demanda: episódio de quadro na temporada não conta no ritmo da wave.
-    const quadros = temporada ? quadrosDaSubarvore(temporada.serieId, input.series) : new Set<string>();
     return input.episodios.filter(episodio => {
       if (episodio.temporadaId !== input.id) return false;
-      if (episodio.serieId && quadros.has(episodio.serieId)) return false;
       if (temporada?.status === 'arquivada' && temporada.arquivadaEm) {
         const data = dataDeReferencia(episodio);
         return !data || data < temporada.arquivadaEm;

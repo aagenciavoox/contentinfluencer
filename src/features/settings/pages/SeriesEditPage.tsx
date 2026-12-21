@@ -29,6 +29,7 @@ import {
   SerieEditForm,
   type SerieEditChromeState,
 } from '../components/SerieEditForm';
+import { SerieAvancadoSection } from '../components/SerieAvancadoSection';
 import {nextFreeSerieColor, takenSerieColorKeys} from '../lib/serieColors';
 import {tipoDaSerie} from '../lib/serieAgrupamento';
 
@@ -565,6 +566,21 @@ export function SeriesEditPage() {
             <FamiliaColetivaCard familia={editingSerie} />
           ) : null}
           {formElement}
+          {editingSerie ? (
+            <SerieAvancadoSection
+              serie={editingSerie}
+              series={state.series}
+              onFluxoChange={fluxo => {
+                dispatch({
+                  type: 'UPDATE_SERIE',
+                  payload: { ...editingSerie, fluxoProducaoPadrao: fluxo },
+                });
+              }}
+              onConverted={() => {
+                navigate('/series');
+              }}
+            />
+          ) : null}
         </div>
       </PageLayout>
       {isMobile && chrome ? (

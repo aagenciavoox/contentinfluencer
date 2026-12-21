@@ -197,8 +197,8 @@ function testLacunasENaoPreencheArtificialmenteEDeterminismo() {
   assert.equal(r1.lacunas[0].serieId, 'ser-fixa');
   assert.equal(r1.lacunas[0].funcao, 'aprofundar');
   assert.ok(r1.lacunas[0].motivos.length > 0);
-  // Não preencheu artificialmente os outros 4 espaços!
-  assert.equal(r1.itensSugeridos.length, 1);
+  // Lacuna não é duplicada em itensSugeridos, e não preencheu os outros 4 espaços!
+  assert.equal(r1.itensSugeridos.length, 0);
   // 100% determinístico
   assert.deepEqual(r1, r2);
 }

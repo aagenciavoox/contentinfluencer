@@ -437,6 +437,7 @@ export function PlanejamentoMobileView({
             onChange={mode => onVistaChange(mode)}
             options={[
               {id: 'mes', label: 'Mês'},
+              {id: 'quatro-semanas', label: '4 sem'},
               {id: 'semana', label: 'Semana'},
             ]}
           />

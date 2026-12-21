@@ -320,8 +320,13 @@ export function seloDoBloco(
 }
 
 export function canAdvanceToRecording(
-  content: Pick<Content, 'title' | 'script'> & Partial<Pick<Content, 'writingMode' | 'carouselSlides'>>,
+  content: Pick<Content, 'title' | 'script'> & Partial<Pick<Content, 'writingMode' | 'carouselSlides' | 'fluxoProducao'>>,
+  options?: { fluxoProducao?: 'completo' | 'simplificado' },
 ) {
+  const fluxo = options?.fluxoProducao ?? content.fluxoProducao ?? 'completo';
+  if (fluxo === 'simplificado') {
+    return content.title.trim().length > 0;
+  }
   return content.title.trim().length > 0 && contentReadableBody(content).length > 0;
 }
 

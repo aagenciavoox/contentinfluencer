@@ -34,7 +34,7 @@ assert.equal(erroDoVinculo('familia', null, 'desc', series), null);
 assert.equal(paiObrigatorio('quadro'), true);
 assert.equal(paiObrigatorio('serie'), false);
 assert.equal(podeTerTemporadas('serie'), true);
-assert.equal(podeTerTemporadas('quadro'), false);
+assert.equal(podeTerTemporadas('quadro'), true);
 assert.equal(podeTerTemporadas('familia'), false);
 
 assert.equal(rotaParaCriarFilho('desc', 'familia'), '/series/novo?familia=desc');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {avisarGravacoes, fetchQueAnotaGravacoes, SYNC_EVENT, syncChannelName, writtenTable} from './avisoSync.ts';
+import {avisarGravacoes, fetchQueAnotaGravacoes, SYNC_EVENT, syncChannelName, writtenTable, writtenTables} from './avisoSync.ts';
 
 const base = 'https://projeto.supabase.co/rest/v1/';
 
@@ -11,6 +11,8 @@ assert.equal(writtenTable(`${base}agenda_items`, 'POST'), 'agenda_items');
 assert.equal(writtenTable(`${base}content_temas?content_id=eq.1`, 'DELETE'), 'content_temas');
 assert.equal(writtenTable(`${base}contents?select=*`, 'GET'), null);
 assert.equal(writtenTable(`${base}rpc/get_content_status_counts`, 'POST'), null);
+assert.deepEqual(writtenTables(`${base}rpc/converter_tipo_serie`, 'POST'), ['series', 'contents', 'temporadas', 'editorial_operacoes_log']);
+assert.deepEqual(writtenTables(`${base}rpc/mesclar_temas`, 'POST'), ['temas', 'content_temas', 'editorial_operacoes_log']);
 assert.equal(writtenTable('https://projeto.supabase.co/auth/v1/token?grant_type=password', 'POST'), null);
 
 // Só gravações que deram certo entram no aviso; um aviso por chamada de ferramenta.

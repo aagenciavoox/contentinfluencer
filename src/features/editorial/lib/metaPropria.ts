@@ -26,15 +26,15 @@ export function ondaComRitmoProprio(onda: OndaDaExclusao): boolean {
 }
 
 /**
- * O que sai da conta da série: os quadros abaixo dela (sob demanda, com os filhos),
- * waves com ritmo próprio e waves em rascunho. Assim o mesmo episódio não é cobrado duas vezes.
+ * O que sai da conta da série: waves com ritmo próprio e waves em rascunho.
+ * Episódios de quadros filhos contribuem para a frequência da série principal (sem duplicar).
  */
 export function exclusaoDeMetaPropria(
-  serie: SerieDaApuracao,
-  series: readonly SerieDaApuracao[],
+  _serie: SerieDaApuracao,
+  _series: readonly SerieDaApuracao[],
   temporadas: readonly OndaDaExclusao[] = [],
 ): ExclusaoDaApuracao {
-  const serieIds = quadrosDaSubarvore(serie.id, series);
+  const serieIds = new Set<string>();
   const temporadaIds = new Set(temporadas
     .filter(onda => ondaComRitmoProprio(onda) || onda.status === 'rascunho')
     .map(onda => onda.id));

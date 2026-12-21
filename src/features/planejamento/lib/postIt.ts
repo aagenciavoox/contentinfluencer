@@ -1,4 +1,4 @@
-import type {Content, FuncaoEditorial, FuncaoPadraoSerie, RedeSocial} from '../../../lib/databaseTypes.ts';
+import type {Content, FuncaoEditorial, FuncaoPadraoSerie, PostItOrigem, RedeSocial} from '../../../lib/databaseTypes.ts';
 import {mesmasRedes, normalizarRedesPostIt} from './redesPostIt.ts';
 import {generateUUID} from '../../../utils/uuid.ts';
 import {CONTENT_STATUS, isWritingStatus, normalizeContentStatus} from '../../contents/lib/contentPipeline.ts';
@@ -34,6 +34,8 @@ export interface PlanejamentoPostIt {
   pautaDefinida?: boolean | null;
   /** true fixa o espaço durante recálculos automáticos de sugestão de grade. */
   fixado?: boolean;
+  /** Origem da decisão na grade: manual (protegida por padrão), sugestao ou compromisso. */
+  origem?: PostItOrigem | null;
   /** Posição dentro do dia. Sem número, fica na ordem em que foi criado. */
   ordem?: number | null;
   createdAt: string;

@@ -186,7 +186,8 @@ export function registerEstrutura(server: McpServer) {
         'Faixa geral: esforço por roteiro. Conta e formato: por publicação. Gravação (reels, short, vídeo longo, vídeo do TikTok) e produção (carrossel, imagem) saem do formato. Stories ficam fora. Meta de gravação vazia esconde a faixa. Máximo vazio avisa acima da meta. Nada bloqueia. ' +
         'Leia antes de escrever roteiros para manter a voz e o formato do perfil.',
       inputSchema: {
-        secoes: z.array(z.enum(['voz', 'pilares', 'series', 'temas', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes'])).optional().describe('Vazio = tudo'),
+        secoes: z.array(z.enum(['voz', 'pilares', 'series', 'temas', 'oticas', 'focos', 'compromissos', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes'])).optional().describe('Vazio = tudo'),
+        data_referencia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD').optional().describe('Data para resolver vigências, pausas e focos efetivos (padrão: hoje)'),
         incluir_inativos: z.boolean().default(false).describe('Mostra também pilares desligados e séries arquivadas'),
         incluir_pausadas: z.boolean().default(true).describe('Inclui séries pausadas (padrão: true)'),
         incluir_arquivadas: z.boolean().optional().describe('Inclui séries arquivadas (padrão: segue incluir_inativos)'),
@@ -194,10 +195,11 @@ export function registerEstrutura(server: McpServer) {
       annotations: {readOnlyHint: true},
     },
     tool(async (args, session) => {
-      const want = new Set(args.secoes?.length ? args.secoes : ['voz', 'pilares', 'series', 'temas', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes']);
+      const want = new Set(args.secoes?.length ? args.secoes : ['voz', 'pilares', 'series', 'temas', 'oticas', 'focos', 'compromissos', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes']);
       const lookups = await loadLookups(session);
       const {client, userId} = session;
-      const result: Row = {};
+      const dataRef = args.data_referencia ?? today();
+      const result: Row = {data_referencia: dataRef};
 
       if (want.has('voz')) {
         const voz = check('DNA da voz', await client.from('dna_voz').select('*').eq('user_id', userId).maybeSingle());
@@ -395,9 +397,38 @@ export function registerEstrutura(server: McpServer) {
             limite_semanal: numeroDaFaixa(row, 'limite_semanal'),
             nota: row.nota ?? null,
           })),
-          faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, hoje),
+          faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, dataRef),
           ...(omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}),
         };
+      }
+      if (want.has('oticas')) {
+        const oticasRes = await lerComColunasOpcionais(
+          'oticas',
+          'id, nome, descricao, cor, ativo, arquivada_em, ordem',
+          cols => client.from('oticas').select(cols).eq('user_id', userId).order('ordem').order('nome'),
+        );
+        result.oticas = (oticasRes.linhas ?? []).filter(o => args.incluir_inativos || o.ativo !== false);
+      }
+      if (want.has('focos')) {
+        const focosRes = await lerComColunasOpcionais(
+          'focos_editoriais',
+          'id, nome, alvo_tipo, alvo_id, alvo_nome, inicio, fim, status, prioridade, frequencia_minimo, frequencia_desejada, frequencia_maximo, frequencia_unidade, ocupa_vaga_serie_pai, acao_excedente, observacoes',
+          cols => client.from('focos_editoriais').select(cols).eq('user_id', userId).order('inicio', {ascending: false}),
+        );
+        const lista = focosRes.linhas ?? [];
+        result.focos = {
+          vigentes_na_data: lista.filter(f => f.status === 'ativo' && String(f.inicio).slice(0, 10) <= dataRef && String(f.fim).slice(0, 10) >= dataRef),
+          futuros: lista.filter(f => f.status !== 'encerrado' && String(f.inicio).slice(0, 10) > dataRef),
+          ...(args.incluir_inativos ? {todos: lista} : {}),
+        };
+      }
+      if (want.has('compromissos')) {
+        const compRes = await lerComColunasOpcionais(
+          'compromissos_editoriais',
+          'id, nome, serie_id, pilar_id, platform_id, formato, dias_semana, frequencia_minimo, frequencia_vezes, frequencia_maximo, frequencia_unidade, data_referencia, obrigatoriedade, ativo, observacoes',
+          cols => client.from('compromissos_editoriais').select(cols).eq('user_id', userId),
+        );
+        result.compromissos = (compRes.linhas ?? []).filter(c => args.incluir_inativos || c.ativo !== false);
       }
       return json(result);
     }),
@@ -457,9 +488,17 @@ export function registerEstrutura(server: McpServer) {
         porFuncao[funcao ?? 'sem_funcao'] += 1;
       }
 
+      const naoPostados = rows.filter(naoPostado);
+      const producaoComprometida = naoPostados.filter(row => Boolean(row.publish_date || row.recording_date));
+      const acervoCriativo = naoPostados.filter(row => !row.publish_date && !row.recording_date);
+
       return json({
         hoje,
         por_etapa: porEtapa,
+        separacao_editorial: {
+          acervo_criativo: acervoCriativo.length,
+          producao_comprometida: producaoComprometida.length,
+        },
         postados_por_funcao_28_dias: porFuncao,
         proximos_7_dias: rows
           .filter(row => row.publish_date && row.publish_date >= hoje && row.publish_date <= fimSemana)

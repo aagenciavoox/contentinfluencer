@@ -30,6 +30,7 @@ import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { CONFIRM, type ConfirmState } from '../../../lib/uiCopy';
 import { createIdeaContent, createScriptWithPublications, promoteContentToScript } from '../../contents/lib/creationContent';
 import { buildIdeaFromAnnotation } from '../lib/transformAnnotationToIdea';
+import { linkAnotacaoConteudo } from '../../../lib/db/library';
 import { pilarEscolhidoDaBiblioteca } from '../lib/pilarDeItemDaBiblioteca';
 import { ScriptComposer } from '../../creation/components/ScriptComposer';
 import { buildIdeaFields, getIdeaNotes, getIdeaTitle, parseLegacyIdeaText } from '../../ideas/lib/ideaText';
@@ -554,6 +555,7 @@ export function BookDetailPage() {
     if (!result) return;
     dispatch({ type: 'ADD_CONTENT', payload: result.idea });
     dispatch({ type: 'DISTILL_ANNOTATION', payload: result.distillPayload });
+    void linkAnotacaoConteudo(anotacao.id, result.idea.id).catch(() => undefined);
   };
 
   const handleTransformarEmConteudo = (anotacao: BookAnnotation) => {

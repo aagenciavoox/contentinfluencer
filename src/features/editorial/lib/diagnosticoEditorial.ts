@@ -76,6 +76,8 @@ export type DiagnosticoContent = {
   edicaoDispensada?: boolean | null;
   legendaBase?: string | null;
   publishDate?: string | null;
+  recordingDate?: string | null;
+  dataGravacaoPrevista?: string | null;
   statusEnteredAt?: string | null;
   updatedAt?: string | null;
   blocoGravacaoId?: string | null;
@@ -486,8 +488,15 @@ export function diagnosticarAcervo(input: {
       }
     }
 
-    // 5. Conteúdo parado (> 30 dias na mesma etapa ativa não-Ideia)
-    const diasParado = diasParadoNaEtapa(content, hoje);
+    // 5. Conteúdo parado: só alerta itens com compromisso efetivo (data prevista/agendada ou gravação prevista).
+    // Ideias, roteiros, revisados, vídeos gravados aguardando edição e prontos sem compromisso são acervo criativo.
+    const temCompromissoEfetivo = Boolean(
+      pub.dataPrevista
+      || pub.programado
+      || (typeof content.dataGravacaoPrevista === 'string' && content.dataGravacaoPrevista.trim().length > 0)
+      || (typeof content.recordingDate === 'string' && content.recordingDate.trim().length > 0),
+    );
+    const diasParado = temCompromissoEfetivo ? diasParadoNaEtapa(content, hoje) : null;
     if (diasParado != null && diasParado > DIAS_CONTEUDO_PARADO) {
       push({
         id: `${content.id}:conteudo-parado`,
@@ -497,7 +506,7 @@ export function diagnosticarAcervo(input: {
         severidade: 'sugestao',
         etapa: status,
         titulo: tituloRef,
-        mensagem: `Parado em ${status} há ${diasParado} dias.`,
+        mensagem: `Compromisso parado em ${status} há ${diasParado} dias.`,
         detalhes: { diasParado },
       });
     }

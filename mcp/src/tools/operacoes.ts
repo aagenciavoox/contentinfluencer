@@ -30,6 +30,11 @@ import {
   sugerirGradeSemana,
   type ModoPlanejamento,
 } from '../../../src/features/planejamento/lib/sugerirGradeSemana.ts';
+import {
+  simularCenarios,
+  sugerirGradeMultiSemana,
+  type TipoCenarioSimulacao,
+} from '../../../src/features/planejamento/lib/sugerirGradeMultiSemana.ts';
 import type {ModoDisponibilidadeSemana} from '../../../src/features/planejamento/lib/capacidadeProducao.ts';
 import {carregarContextoEditorial} from './diagnostico.ts';
 
@@ -48,6 +53,8 @@ const CAMPO_PARA_COLUNA: Record<string, string> = {
   temporadaId: 'temporada_id',
   dependeDaOrigem: 'depende_da_origem',
   versaoVigente: 'versao_vigente',
+  fluxoProducao: 'fluxo_producao',
+  oticasOrigem: 'oticas_origem',
   status: 'status',
 };
 
@@ -154,6 +161,8 @@ export function registerOperacoes(server: McpServer) {
           temporada_id: z.string().nullable().optional(),
           depende_da_origem: z.boolean().optional(),
           versao_vigente: z.boolean().optional(),
+          fluxo_producao: z.enum(['completo', 'simplificado']).nullable().optional(),
+          oticas_origem: z.enum(['herdada', 'escolhida', 'nenhuma']).optional(),
           status: z.enum(CONTENT_STATUSES).optional(),
         }),
         simular: z.boolean().default(true).describe('true = apenas simula e devolve assinatura; false = aplica'),
@@ -353,16 +362,19 @@ export function registerOperacoes(server: McpServer) {
   server.registerTool(
     'propor_planejamento',
     {
-      title: 'Propor planejamento semanal',
+      title: 'Propor planejamento semanal ou multi-semana',
       description:
-        'Usa o planejador determinístico do app (sugerirGradeSemana) para propor a grade da semana respeitando regras duras ' +
-        '(publicações confirmadas, compromissos, post-its fixados, pausas e dependências). ' +
-        'Com aplicar=false (padrão), retorna a prévia explicada. Com aplicar=true, grava apenas post-its preliminares em planejamento_postits (nunca altera datas oficiais do calendário nem post-its fixados).',
+        'Usa o planejador determinístico do app (sugerirGradeSemana / sugerirGradeMultiSemana) para propor a grade de 1 a 8 semanas ou comparar cenários ' +
+        '(minima, desejada, ampliada, disponibilidade-reduzida) sem alterar configurações permanentes. ' +
+        'Com aplicar=false (padrão), retorna a prévia explicada sem modificar nenhum dado. Com aplicar=true (apenas para 1 semana), grava apenas post-its preliminares (origem="sugestao").',
       inputSchema: {
-        semana_inicio: dateSchema.describe('Segunda-feira (ou primeiro dia) da semana (AAAA-MM-DD)'),
-        modo: z.enum(['organizar-estoque', 'planejar-semana', 'reorganizar']).default('planejar-semana'),
+        semana_inicio: dateSchema.describe('Segunda-feira (ou primeiro dia) da semana inicial (AAAA-MM-DD)'),
+        semanas: z.number().int().min(1).max(8).default(1).describe('Horizonte em semanas (1 a 8). >1 executa simulação multi-semana sem persistir'),
+        cenarios: z.array(z.enum(['minima', 'desejada', 'ampliada', 'disponibilidade-reduzida'])).optional()
+          .describe('Se informado, compara cenários lado a lado sem alterar dados'),
+        modo: z.enum(['organizar-estoque', 'planejar-semana', 'reorganizar', 'reorganizar-sugestoes', 'reorganizar-tudo']).default('planejar-semana'),
         disponibilidade: z.enum(['normal', 'reduzida', 'ampliada', 'pausa-gravacao']).default('normal'),
-        aplicar: z.boolean().default(false).describe('false = só prévia explicada; true = grava post-its preliminares'),
+        aplicar: z.boolean().default(false).describe('false = só prévia explicada; true = grava post-its preliminares (requer semanas=1 e sem cenarios)'),
       },
     },
     tool(async (args, session) => {
@@ -371,7 +383,65 @@ export function registerOperacoes(server: McpServer) {
         fim: addDaysIso(args.semana_inicio, 6),
       };
       const hoje = todaySaoPaulo();
-      const ctx = await carregarContextoEditorial(session);
+      const ctx = await carregarContextoEditorial(session, semana.inicio);
+
+      const compromissosAgenda = ctx.agenda.map(a => ({
+        id: String(a.id),
+        date: String(a.date).slice(0, 10),
+        titulo: typeof a.title === 'string' ? a.title : null,
+      }));
+
+      const baseMulti = {
+        semanaInicio: args.semana_inicio,
+        semanas: args.semanas,
+        modo: args.modo as ModoPlanejamento,
+        contents: ctx.contents,
+        series: ctx.series,
+        postIts: ctx.postIts,
+        compromissosAgenda,
+        compromissosFixos: ctx.compromissosFixos,
+        focos: ctx.focos,
+        regrasDiasSemana: ctx.settings.regrasDiasSemana,
+        temasGrafo: ctx.temasGrafo,
+        relacoesTemas: ctx.relacoesTemas,
+        obrasBiblioteca: ctx.obrasBiblioteca,
+        regrasContinuidadeTematica: ctx.regrasContinuidadeTematica,
+        settings: ctx.settings,
+        pausas: ctx.pausas,
+        disponibilidade: args.disponibilidade as ModoDisponibilidadeSemana,
+        hoje,
+      };
+
+      if (args.cenarios && args.cenarios.length > 0) {
+        const comparacao = simularCenarios({
+          base: baseMulti,
+          cenarios: args.cenarios.map(tipo => ({
+            id: tipo,
+            nome: tipo,
+            tipo: tipo as TipoCenarioSimulacao,
+          })),
+          metas: {
+            minima: ctx.settings.minimoSemanal,
+            desejada: ctx.settings.limiteSemanal,
+            ampliada: ctx.settings.maximoSemanal,
+          },
+        });
+        return json({
+          aplicado: false,
+          simulacao_cenarios: true,
+          semanas: args.semanas,
+          cenarios: comparacao,
+        });
+      }
+
+      if (args.semanas > 1) {
+        const multi = sugerirGradeMultiSemana(baseMulti);
+        return json({
+          aplicado: false,
+          simulacao_multi_semana: true,
+          ...multi,
+        });
+      }
 
       const proposta = sugerirGradeSemana({
         modo: args.modo as ModoPlanejamento,
@@ -379,11 +449,14 @@ export function registerOperacoes(server: McpServer) {
         contents: ctx.contents,
         series: ctx.series,
         postIts: ctx.postIts,
-        compromissosAgenda: ctx.agenda.map(a => ({
-          id: String(a.id),
-          date: String(a.date).slice(0, 10),
-          titulo: typeof a.title === 'string' ? a.title : null,
-        })),
+        compromissosAgenda,
+        compromissosFixos: ctx.compromissosFixos,
+        focos: ctx.focos,
+        regrasDiasSemana: ctx.settings.regrasDiasSemana,
+        temasGrafo: ctx.temasGrafo,
+        relacoesTemas: ctx.relacoesTemas,
+        obrasBiblioteca: ctx.obrasBiblioteca,
+        regrasContinuidadeTematica: ctx.regrasContinuidadeTematica,
         settings: ctx.settings,
         pausas: ctx.pausas,
         disponibilidade: args.disponibilidade as ModoDisponibilidadeSemana,
@@ -442,6 +515,7 @@ export function registerOperacoes(server: McpServer) {
             pilar_id: item.pilarId,
             objetivo: item.funcao,
             fixado: false,
+            origem: 'sugestao',
             updated_at: now,
           };
           await writeCompat('criar post-it do planejamento', row, payload =>
@@ -463,6 +537,7 @@ export function registerOperacoes(server: McpServer) {
           pilar_id: lacuna.pilarId,
           objetivo: lacuna.funcao,
           fixado: false,
+          origem: 'sugestao',
           updated_at: now,
         };
         await writeCompat('criar post-it de lacuna', row, payload =>
@@ -540,6 +615,80 @@ export function registerOperacoes(server: McpServer) {
       if (logRow.revertida_em) {
         throw new Error(`Esta operação já foi revertida em ${logRow.revertida_em}.`);
       }
+
+      if (logRow.tipo === 'converter_estrutura_serie' && logRow.snapshot_antes && typeof logRow.snapshot_antes === 'object') {
+        const snap = logRow.snapshot_antes as {
+          serie?: {id: string; name?: string; tipo_agrupamento: string | null; parent_id: string | null};
+          filhos?: Array<{id: string; name?: string; tipo_agrupamento: string | null; parent_id: string | null}>;
+        };
+        if (!snap.serie?.id) throw new Error('Snapshot de conversão incompleto.');
+        if (args.simular) {
+          return json({
+            simulado: true,
+            operacao_id: logRow.id,
+            tipo: logRow.tipo,
+            resumo: logRow.resumo,
+            serie_restaurada: snap.serie,
+            filhos_restaurados: snap.filhos ?? [],
+          });
+        }
+        const now = nowIso();
+        await writeCompat('reverter conversão série', {
+          tipo_agrupamento: snap.serie.tipo_agrupamento,
+          parent_id: snap.serie.parent_id,
+          updated_at: now,
+        }, row => session.client.from('series').update(row).eq('id', snap.serie!.id).eq('user_id', session.userId));
+        for (const filho of snap.filhos ?? []) {
+          await writeCompat('reverter filho conversão', {
+            tipo_agrupamento: filho.tipo_agrupamento,
+            parent_id: filho.parent_id,
+            updated_at: now,
+          }, row => session.client.from('series').update(row).eq('id', filho.id).eq('user_id', session.userId));
+        }
+        check('marcar operação revertida', await session.client
+          .from('editorial_operacoes_log')
+          .update({revertida_em: now})
+          .eq('id', logRow.id)
+          .eq('user_id', session.userId));
+        invalidateLookups();
+        return json({
+          revertida: true,
+          operacao_id: logRow.id,
+          serie_restaurada: snap.serie.id,
+          filhos_restaurados: (snap.filhos ?? []).length,
+        });
+      }
+
+      if (logRow.tipo === 'propor_planejamento' && logRow.snapshot_antes && typeof logRow.snapshot_antes === 'object') {
+        const snap = logRow.snapshot_antes as {postits_criados?: string[]};
+        const idsCriados = snap.postits_criados ?? [];
+        if (args.simular) {
+          return json({
+            simulado: true,
+            operacao_id: logRow.id,
+            tipo: logRow.tipo,
+            resumo: logRow.resumo,
+            postits_sugeridos_a_remover: idsCriados,
+          });
+        }
+        if (idsCriados.length > 0) {
+          // Remove apenas post-its que ainda são sugestões não fixadas (preserva decisões manuais!)
+          check('reverter postits sugeridos', await session.client
+            .from('planejamento_postits')
+            .delete()
+            .in('id', idsCriados)
+            .eq('user_id', session.userId)
+            .eq('fixado', false)
+            .eq('origem', 'sugestao'));
+        }
+        check('marcar operação revertida', await session.client
+          .from('editorial_operacoes_log')
+          .update({revertida_em: nowIso()})
+          .eq('id', logRow.id)
+          .eq('user_id', session.userId));
+        return json({revertida: true, operacao_id: logRow.id, postits_removidos_tentados: idsCriados.length});
+      }
+
       if (!Array.isArray(logRow.snapshot_antes)) {
         throw new Error(`A operação "${logRow.tipo}" não possui snapshot reversível por registro.`);
       }
@@ -593,6 +742,84 @@ export function registerOperacoes(server: McpServer) {
         registros_revertidos: plano.revertidos.length,
         ignorados_por_edicao_posterior: plano.ignoradosPorEdicaoPosterior,
         conflitos: plano.conflitos,
+      });
+    }),
+  );
+
+  server.registerTool(
+    'converter_estrutura_serie',
+    {
+      title: 'Converter série, quadro ou família',
+      description:
+        'Converte o tipo estrutural de um agrupamento (familia, serie ou quadro) preservando conteúdos, temporadas, vínculos e histórico. ' +
+        'simular=true (padrão) mostra impacto em conteúdos, temporadas e filhos incompatíveis antes de aplicar. ' +
+        'Se uma série tiver quadros filhos ao virar quadro, exige destino_filhos explícito (mover_para_pai ou promover_series) — nunca altera filhos silenciosamente. ' +
+        'Registra snapshot em editorial_operacoes_log para reversão via historico_operacoes.',
+      inputSchema: {
+        serie: z.string().min(1).describe('Nome ou id da série/quadro/família a converter'),
+        novo_tipo: z.enum(['familia', 'serie', 'quadro']),
+        novo_pai: z.string().nullable().optional().describe('Nome ou id do novo pai (obrigatório quando novo_tipo="quadro")'),
+        destino_filhos: z.enum(['bloquear', 'mover_para_pai', 'promover_series']).default('bloquear')
+          .describe('O que fazer com quadros filhos quando uma série vira quadro'),
+        simular: z.boolean().default(true).describe('true = apenas prévia de impacto; false = executa conversão transacional'),
+      },
+    },
+    tool(async (args, session) => {
+      const lookups = await loadLookups(session);
+      const serieId = resolveSerie(lookups, args.serie);
+      if (!serieId) throw new Error(`Série/agrupamento não encontrado: ${args.serie}`);
+      const serieRow = lookups.series.find(s => s.id === serieId)!;
+      const novoPaiId = args.novo_pai ? resolveSerie(lookups, args.novo_pai) : null;
+      if (args.novo_pai && !novoPaiId) throw new Error(`Agrupamento pai não encontrado: ${args.novo_pai}`);
+
+      if (args.novo_tipo === 'familia' && novoPaiId) {
+        throw new Error('Uma família não pode ficar dentro de outro agrupamento.');
+      }
+      if (args.novo_tipo === 'quadro' && !novoPaiId) {
+        throw new Error('Um quadro precisa de uma série pai (informe novo_pai).');
+      }
+      if (novoPaiId === serieId) {
+        throw new Error('Um agrupamento não pode ficar dentro de si mesmo.');
+      }
+
+      const [contentsCountRes, temporadasCountRes] = await Promise.all([
+        session.client.from('contents').select('id', {count: 'exact', head: true}).eq('user_id', session.userId).eq('series_id', serieId),
+        session.client.from('temporadas').select('id', {count: 'exact', head: true}).eq('user_id', session.userId).eq('serie_id', serieId),
+      ]);
+      const filhos = lookups.series.filter(s => s.parent_id === serieId);
+
+      if (args.simular) {
+        const bloqueado = args.novo_tipo === 'quadro' && filhos.length > 0 && args.destino_filhos === 'bloquear';
+        return json({
+          simulado: true,
+          serie: {id: serieId, nome: serieRow.name, tipo_atual: serieRow.tipo_agrupamento ?? 'serie', parent_atual: serieRow.parent_id ?? null},
+          conversao: {novo_tipo: args.novo_tipo, novo_pai: novoPaiId, destino_filhos: args.destino_filhos},
+          preservados: {
+            conteudos: contentsCountRes.count ?? 0,
+            temporadas: temporadasCountRes.count ?? 0,
+          },
+          filhos_afetados: filhos.map(f => ({id: f.id, nome: f.name, tipo: f.tipo_agrupamento ?? 'quadro'})),
+          bloqueado_por_filhos: bloqueado,
+          aviso: bloqueado
+            ? `Esta série possui ${filhos.length} filho(s). Escolha destino_filhos="mover_para_pai" ou "promover_series" antes de aplicar.`
+            : 'Nenhuma alteração feita. Chame novamente com simular=false para executar.',
+        });
+      }
+
+      const rpcRes = await session.client.rpc('converter_tipo_serie', {
+        p_serie_id: serieId,
+        p_novo_tipo: args.novo_tipo,
+        p_novo_parent_id: novoPaiId,
+        p_destino_filhos: args.destino_filhos,
+        p_origem: 'mcp',
+      });
+      if (rpcRes.error) {
+        throw new Error(`converter_tipo_serie: ${rpcRes.error.message}`);
+      }
+      invalidateLookups();
+      return json({
+        convertido: true,
+        resultado: rpcRes.data,
       });
     }),
   );

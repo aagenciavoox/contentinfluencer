@@ -183,7 +183,7 @@ assert.equal(situacaoDaFrequencia(serie({ id: 'x', frequenciaRecomendada: 'Sob d
   assert.match(cont.resumoPendencias ?? '', /^2 configurações em aberto/);
 }
 
-// --- Quadro é sob demanda: sem linha própria (mesmo com meta antiga gravada), e os episódios dele saem da conta da série.
+// --- Quadro é sob demanda: sem linha própria (mesmo com meta antiga gravada), e os episódios dele contribuem para a série pai.
 {
   const pai = serie({ id: 'pai', name: 'Resenha', frequenciaVezes: 1, frequenciaUnidade: 'mes' });
   const quadro = serie({ id: 'quadro', name: 'Indicação', parentId: 'pai', tipoAgrupamento: 'quadro', frequenciaVezes: 2, frequenciaUnidade: 'mes' });
@@ -195,8 +195,8 @@ assert.equal(situacaoDaFrequencia(serie({ id: 'x', frequenciaRecomendada: 'Sob d
   const cont = continuidadeDasSeries({ series: [pai, quadro], itens, periodo: PERIODO });
   const linhaPai = cont.linhas.find(l => l.serieId === 'pai')!;
   assert.equal(cont.linhas.find(l => l.serieId === 'quadro'), undefined);
-  assert.deepEqual(linhaPai.intervalos.map(i => i.quantidade), [0, 1, 0]);
-  assert.equal(linhaPai.itens.length, 1, 'episódios do quadro não contam na série');
+  assert.deepEqual(linhaPai.intervalos.map(i => i.quantidade), [2, 1, 0]);
+  assert.equal(linhaPai.itens.length, 3, 'episódios do quadro contribuem para a série pai');
   assert.equal(cont.resumo, '1 série com ritmo em aberto');
   assert.match(linhaPai.intervalos[0].nota ?? '', /mês 01\/10–31\/10 avaliado inteiro/);
 }

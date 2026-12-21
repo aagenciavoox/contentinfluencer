@@ -167,6 +167,42 @@ export function registerConfigEditorial(server: McpServer) {
         gravacao_maximo_semanal: z.number().int().min(0).max(100).nullable().optional(),
         reserva_prontos: z.number().int().min(0).max(200).nullable().optional(),
         reserva_fora_series_semanal: z.number().int().min(0).max(50).nullable().optional(),
+        reserva_oportunidades_semanal: z.number().int().min(0).max(50).nullable().optional(),
+        regras_dias_semana: z.record(z.string(), z.object({
+          tipo: z.enum(['obrigatorio', 'preferencial', 'opcional', 'indisponivel']),
+          minimo: z.number().int().min(0).max(20).nullable().optional(),
+          desejado: z.number().int().min(0).max(20).nullable().optional(),
+          maximo: z.number().int().min(0).max(20).nullable().optional(),
+        })).nullable().optional().describe('Mapa de dia da semana ("0"=dom .. "6"=sáb) com tipo e min/desejado/max diários'),
+        compromissos: z.object({
+          criar: z.array(z.object({
+            nome: z.string().min(1),
+            serie_id: z.string().nullable().optional(),
+            pilar_id: z.string().nullable().optional(),
+            platform_id: z.string().nullable().optional(),
+            formato: z.string().nullable().optional(),
+            dias_semana: z.array(z.number().int().min(0).max(6)).nullable().optional(),
+            frequencia_minimo: z.number().int().min(1).nullable().optional(),
+            frequencia_vezes: z.number().int().min(1).nullable().optional(),
+            frequencia_maximo: z.number().int().min(1).nullable().optional(),
+            frequencia_unidade: z.enum(['semana', 'quinzena', 'mes', 'bimestre', 'trimestre', 'semestre']).default('semana'),
+            data_referencia: dateSchema.nullable().optional(),
+            obrigatoriedade: z.enum(['obrigatorio', 'preferencial', 'opcional']).default('obrigatorio'),
+            observacoes: z.string().nullable().optional(),
+          })).optional(),
+          atualizar: z.array(z.object({
+            id: z.string().min(1),
+            nome: z.string().min(1).optional(),
+            dias_semana: z.array(z.number().int().min(0).max(6)).nullable().optional(),
+            frequencia_vezes: z.number().int().min(1).nullable().optional(),
+            frequencia_unidade: z.enum(['semana', 'quinzena', 'mes', 'bimestre', 'trimestre', 'semestre']).optional(),
+            data_referencia: dateSchema.nullable().optional(),
+            obrigatoriedade: z.enum(['obrigatorio', 'preferencial', 'opcional']).optional(),
+            ativo: z.boolean().optional(),
+          })).optional(),
+          remover_ids: z.array(z.string().min(1)).optional(),
+        }).optional(),
+        simular: z.boolean().default(false).describe('true = retorna prévia das alterações sem gravar'),
         rede_referencia: z.string().nullable().optional().describe('Nome ou id da plataforma de referência (null limpa)'),
         dias_gravacao: z.array(z.number().int().min(1).max(7)).optional().describe('Dias ISO da semana (1=seg ... 7=dom)'),
         limite_gravacoes_dia: z.number().int().min(1).max(50).nullable().optional(),
@@ -221,6 +257,18 @@ export function registerConfigEditorial(server: McpServer) {
       if (args.gravacao_maximo_semanal !== undefined) patchConta.gravacao_maximo_semanal = args.gravacao_maximo_semanal;
       if (args.reserva_prontos !== undefined) patchConta.reserva_prontos = args.reserva_prontos;
       if (args.reserva_fora_series_semanal !== undefined) patchConta.reserva_fora_series_semanal = args.reserva_fora_series_semanal;
+      if (args.reserva_oportunidades_semanal !== undefined) patchConta.reserva_oportunidades_semanal = args.reserva_oportunidades_semanal;
+      if (args.regras_dias_semana !== undefined) patchConta.regras_dias_semana = args.regras_dias_semana;
+      if (args.simular) {
+        return json({
+          simulado: true,
+          editorial_conta: patchConta,
+          vigencia: args.vigencia ?? null,
+          metas_conta: args.metas_conta ?? null,
+          pausas: args.pausas ?? null,
+          compromissos: args.compromissos ?? null,
+        });
+      }
       if (args.rede_referencia !== undefined) {
         patchConta.rede_referencia_id = args.rede_referencia ? resolvePlatform(lookups, args.rede_referencia) : null;
       }
@@ -232,6 +280,48 @@ export function registerConfigEditorial(server: McpServer) {
       if (Object.keys(patchConta).length > 0) {
         omitidas.push(...await gravarEditorialConta(session, patchConta));
         resumo.editorial_conta = patchConta;
+      }
+
+      if (args.compromissos) {
+        const criadosComp: string[] = [];
+        const atualizadosComp: string[] = [];
+        for (const c of args.compromissos.criar ?? []) {
+          const cid = newId();
+          await writeCompat('criar compromisso editorial', {
+            id: cid,
+            user_id: session.userId,
+            nome: c.nome.trim(),
+            serie_id: c.serie_id ?? null,
+            pilar_id: c.pilar_id ?? null,
+            platform_id: c.platform_id ?? null,
+            formato: c.formato ?? null,
+            dias_semana: c.dias_semana ?? null,
+            frequencia_minimo: c.frequencia_minimo ?? null,
+            frequencia_vezes: c.frequencia_vezes ?? 1,
+            frequencia_maximo: c.frequencia_maximo ?? null,
+            frequencia_unidade: c.frequencia_unidade,
+            data_referencia: c.data_referencia ?? null,
+            obrigatoriedade: c.obrigatoriedade,
+            ativo: true,
+            observacoes: c.observacoes ?? null,
+            updated_at: nowIso(),
+          }, payload => session.client.from('compromissos_editoriais').insert(payload));
+          criadosComp.push(cid);
+        }
+        for (const c of args.compromissos.atualizar ?? []) {
+          const {id: cid, ...rest} = c;
+          await writeCompat('atualizar compromisso editorial', {...rest, updated_at: nowIso()}, payload =>
+            session.client.from('compromissos_editoriais').update(payload).eq('id', cid).eq('user_id', session.userId));
+          atualizadosComp.push(cid);
+        }
+        if (args.compromissos.remover_ids?.length) {
+          check('remover compromissos', await session.client
+            .from('compromissos_editoriais')
+            .delete()
+            .in('id', args.compromissos.remover_ids)
+            .eq('user_id', session.userId));
+        }
+        resumo.compromissos = {criados: criadosComp, atualizados: atualizadosComp, removidos: args.compromissos.remover_ids ?? []};
       }
 
       if (args.vigencia) {
@@ -396,9 +486,13 @@ export function registerConfigEditorial(server: McpServer) {
           })).optional(),
           remover_ids: z.array(z.string().min(1)).optional(),
         }).optional(),
+        simular: z.boolean().default(false).describe('true = prévia sem gravar no banco'),
       },
     },
     tool(async (args, session) => {
+      if (args.simular) {
+        return json({simulado: true, regras_ouro: args.regras_ouro ?? null, avisos: args.avisos ?? null, concentracao: args.concentracao ?? null, excecoes_concentracao: args.excecoes_concentracao ?? null});
+      }
       const lookups = await loadLookups(session);
       const omitidas: string[] = [];
       const resumo: Row = {};
@@ -524,15 +618,45 @@ export function registerConfigEditorial(server: McpServer) {
     {
       title: 'Gerenciar temas editoriais',
       description:
-        'Lista temas com contagem de uso e sugestões de semelhantes, renomeia, mescla dois temas (via RPC mesclar_temas com simular=true por padrão) ou exclui (bloqueia se estiver em uso sem confirmar_em_uso=true).',
+        'Lista temas com contagem de uso e sugestões de semelhantes, renomeia, mescla (RPC mesclar_temas com simular=true por padrão), exclui, ' +
+        'configura categoria/sinônimos/vínculo com biblioteca, gerencia relações hierárquicas entre temas (pertence_a, criado_por, adaptacao_de, relacionado_a) ' +
+        'e configura continuidade temática opcional (intervalos mínimo/desejado/máximo).',
       inputSchema: {
-        acao: z.enum(['listar', 'renomear', 'mesclar', 'excluir']),
+        acao: z.enum([
+          'listar',
+          'renomear',
+          'mesclar',
+          'excluir',
+          'configurar',
+          'vincular_relacao',
+          'remover_relacao',
+          'listar_relacoes',
+          'definir_continuidade',
+          'listar_continuidade',
+        ]),
         sem_uso: z.boolean().optional().describe('Para acao=listar: true retorna só temas sem conteúdos'),
         busca: z.string().optional().describe('Para acao=listar: filtra por nome ou busca semelhantes'),
-        tema: z.string().optional().describe('Nome ou id do tema (para renomear ou excluir)'),
+        tema: z.string().optional().describe('Nome ou id do tema'),
         novo_nome: z.string().min(1).optional().describe('Para acao=renomear'),
-        origem: z.string().optional().describe('Nome ou id do tema de origem (para mesclar)'),
-        destino: z.string().optional().describe('Nome ou id do tema de destino (para mesclar)'),
+        categoria: z.enum([
+          'autor', 'livro', 'saga', 'universo', 'personagem',
+          'genero', 'subgenero', 'comportamento', 'jogo',
+          'filme', 'serie_audiovisual', 'anime', 'evento', 'outro',
+        ]).nullable().optional().describe('Para acao=configurar'),
+        sinonimos: z.array(z.string().min(1)).optional().describe('Para acao=configurar'),
+        biblioteca_item_id: z.string().nullable().optional().describe('Para acao=configurar: vincula o tema a uma obra da biblioteca'),
+        origem: z.string().optional().describe('Nome ou id do tema de origem (mesclar/relação)'),
+        destino: z.string().optional().describe('Nome ou id do tema de destino (mesclar/relação)'),
+        tipo_relacao: z.enum(['pertence_a', 'criado_por', 'adaptacao_de', 'relacionado_a']).default('pertence_a')
+          .describe('Para vincular_relacao / remover_relacao'),
+        escopo_tipo: z.enum(['tema', 'serie', 'familia', 'quadro']).default('tema').describe('Para definir_continuidade'),
+        alvo_id: z.string().optional().describe('Id do alvo (para definir_continuidade)'),
+        intervalo_min_dias: z.number().int().min(0).nullable().optional(),
+        intervalo_desejado_dias: z.number().int().min(1).nullable().optional(),
+        intervalo_max_dias: z.number().int().min(1).nullable().optional(),
+        platform_id: z.string().nullable().optional(),
+        formato: z.string().nullable().optional(),
+        ativo: z.boolean().default(true).describe('Para definir_continuidade'),
         simular: z.boolean().default(true).describe('Para acao=mesclar: true só simula e mostra quantos conteúdos serão movidos'),
         confirmar_em_uso: z.boolean().default(false).describe('Para acao=excluir: true permite excluir mesmo se estiver em uso'),
       },
@@ -581,6 +705,92 @@ export function registerConfigEditorial(server: McpServer) {
             semelhantes_a_busca: semelhantes.map(m => ({id: m.tema.id, nome: m.tema.nome, motivo: m.motivo})),
           } : {}),
         });
+      }
+
+      if (args.acao === 'configurar') {
+        if (!args.tema) throw new Error('Informe tema para configurar.');
+        const alvo = acharTema(catalogo.itens, args.tema);
+        if (!alvo) throw new Error(`Tema não encontrado: ${args.tema}`);
+        const patch: Row = {updated_at: nowIso()};
+        if (args.categoria !== undefined) patch.categoria = args.categoria;
+        if (args.sinonimos !== undefined) patch.sinonimos = args.sinonimos.map(s => s.trim()).filter(Boolean);
+        if (args.biblioteca_item_id !== undefined) patch.biblioteca_item_id = args.biblioteca_item_id;
+        await writeCompat('configurar tema', patch, payload =>
+          session.client.from('temas').update(payload).eq('id', alvo.id).eq('user_id', session.userId));
+        return json({configurado: true, id: alvo.id, nome: alvo.nome, patch});
+      }
+
+      if (args.acao === 'listar_relacoes') {
+        const res = check('tema_relacoes', await session.client
+          .from('tema_relacoes')
+          .select('id, tema_origem_id, tema_destino_id, tipo_relacao, created_at')
+          .eq('user_id', session.userId));
+        return json({relacoes: res ?? []});
+      }
+
+      if (args.acao === 'vincular_relacao') {
+        if (!args.origem || !args.destino) throw new Error('Informe origem e destino para vincular relação.');
+        const origem = acharTema(catalogo.itens, args.origem);
+        const destino = acharTema(catalogo.itens, args.destino);
+        if (!origem) throw new Error(`Tema de origem não encontrado: ${args.origem}`);
+        if (!destino) throw new Error(`Tema de destino não encontrado: ${args.destino}`);
+        if (origem.id === destino.id) throw new Error('Origem e destino devem ser temas distintos.');
+        check('vincular relação temática', await session.client
+          .from('tema_relacoes')
+          .upsert({
+            user_id: session.userId,
+            tema_origem_id: origem.id,
+            tema_destino_id: destino.id,
+            tipo_relacao: args.tipo_relacao,
+          }, {onConflict: 'user_id,tema_origem_id,tema_destino_id,tipo_relacao'}));
+        return json({
+          vinculado: true,
+          origem: {id: origem.id, nome: origem.nome},
+          destino: {id: destino.id, nome: destino.nome},
+          tipo_relacao: args.tipo_relacao,
+        });
+      }
+
+      if (args.acao === 'remover_relacao') {
+        if (!args.origem || !args.destino) throw new Error('Informe origem e destino para remover relação.');
+        const origem = acharTema(catalogo.itens, args.origem);
+        const destino = acharTema(catalogo.itens, args.destino);
+        if (!origem || !destino) throw new Error('Tema de origem ou destino não encontrado.');
+        check('remover relação temática', await session.client
+          .from('tema_relacoes')
+          .delete()
+          .eq('user_id', session.userId)
+          .eq('tema_origem_id', origem.id)
+          .eq('tema_destino_id', destino.id)
+          .eq('tipo_relacao', args.tipo_relacao));
+        return json({removido: true, origem: origem.id, destino: destino.id, tipo_relacao: args.tipo_relacao});
+      }
+
+      if (args.acao === 'listar_continuidade') {
+        const res = check('continuidade_tematica', await session.client
+          .from('continuidade_tematica')
+          .select('*')
+          .eq('user_id', session.userId));
+        return json({regras: res ?? []});
+      }
+
+      if (args.acao === 'definir_continuidade') {
+        const alvoId = args.alvo_id ?? (args.tema ? acharTema(catalogo.itens, args.tema)?.id : undefined);
+        if (!alvoId) throw new Error('Informe alvo_id ou tema para definir continuidade.');
+        const row: Row = {
+          user_id: session.userId,
+          escopo_tipo: args.escopo_tipo,
+          alvo_id: alvoId,
+          platform_id: args.platform_id ?? null,
+          formato: args.formato ?? null,
+          intervalo_min_dias: args.intervalo_min_dias ?? null,
+          intervalo_desejado_dias: args.intervalo_desejado_dias ?? null,
+          intervalo_max_dias: args.intervalo_max_dias ?? null,
+          ativo: args.ativo,
+          updated_at: nowIso(),
+        };
+        check('definir continuidade temática', await session.client.from('continuidade_tematica').insert(row));
+        return json({salvo: true, regra: row});
       }
 
       if (args.acao === 'renomear') {

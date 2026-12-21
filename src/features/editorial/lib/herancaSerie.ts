@@ -1,5 +1,6 @@
 import type {
   EnergiaNivel,
+  FluxoProducao,
   FuncaoEditorial,
   FuncaoPadraoSerie,
   PilarOrigem,
@@ -61,7 +62,7 @@ function cadeia(serieId: string, series: readonly SerieHeranca[]): SerieHeranca[
     .filter((serie): serie is SerieHeranca => Boolean(serie));
 }
 
-/** Da própria série aos ancestrais (próxima primeiro na subida), ignorando famílias. */
+/** Da própria série aos ancestrais (quadro → série → família, respeitando overrides). */
 function propriaEAncestrais<S extends SerieNo & { tipoAgrupamento?: SerieTipoAgrupamento | null }>(
   serieId: string,
   series: readonly S[],
@@ -71,8 +72,7 @@ function propriaEAncestrais<S extends SerieNo & { tipoAgrupamento?: SerieTipoAgr
   const acima = ancestraisDaSerie(serieId, series)
     .map(no => porId.get(no.id))
     .filter((serie): serie is S => Boolean(serie));
-  const lista = propria ? [propria, ...acima] : acima;
-  return lista.filter(serie => tipoNaArvore(serie.id, series) !== 'familia');
+  return propria ? [propria, ...acima] : acima;
 }
 
 /** O mínimo da série para resolver pilar e objetivo de um conteúdo. */
@@ -136,6 +136,23 @@ export function objetivoDoConteudo(
   if (origem === 'herdada') return objetivoHerdadoDaSerie(content.seriesId, series);
   if (gravado) return gravado;
   return objetivoHerdadoDaSerie(content.seriesId, series);
+}
+
+/** Fluxo de produção efetivo: conteúdo → quadro → série → família → 'completo'. */
+export function fluxoProducaoDoConteudo(
+  content: { fluxoProducao?: FluxoProducao | null; seriesId?: string | null },
+  series: readonly (SerieNo & { fluxoProducaoPadrao?: FluxoProducao | null; tipoAgrupamento?: SerieTipoAgrupamento | null })[],
+): FluxoProducao {
+  if (content.fluxoProducao === 'simplificado' || content.fluxoProducao === 'completo') {
+    return content.fluxoProducao;
+  }
+  const serieId = content.seriesId?.trim();
+  if (!serieId) return 'completo';
+  for (const serie of propriaEAncestrais(serieId, series)) {
+    if (serie.fluxoProducaoPadrao === 'simplificado') return 'simplificado';
+    if (serie.fluxoProducaoPadrao === 'completo') return 'completo';
+  }
+  return 'completo';
 }
 
 export type PilarResolvido = {

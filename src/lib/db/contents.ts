@@ -89,6 +89,7 @@ export async function saveContent(
     ...(content.tipoDerivacao !== undefined ? {tipo_derivacao: content.tipoDerivacao ?? null} : {}),
     ...(content.dependeDaOrigem !== undefined ? {depende_da_origem: content.dependeDaOrigem === true} : {}),
     ...(content.versaoVigente !== undefined ? {versao_vigente: content.versaoVigente !== false} : {}),
+    ...(content.fluxoProducao !== undefined ? {fluxo_producao: content.fluxoProducao ?? null} : {}),
     ...('temporadaId' in content ? {temporada_id: content.temporadaId ?? null} : {}),
     ...('clubeId' in content ? {clube_id: content.seriesId ? null : (content.clubeId ?? null)} : {}),
     ...(content.ordemEpisodio !== undefined ? {ordem_episodio: content.ordemEpisodio} : {}),

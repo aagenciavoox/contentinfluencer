@@ -87,12 +87,14 @@ export const SERIE_OPTIONAL_COLUMNS = [
   'estado_inicio',
   'estado_fim',
   'retomar_em',
+  'fluxo_producao_padrao',
 ] as const;
 
 export const CONTENT_DERIVACAO_COLUMNS = [
   'tipo_derivacao',
   'depende_da_origem',
   'versao_vigente',
+  'fluxo_producao',
 ] as const;
 
 /** Título e descrição do YouTube longo na série, e a cópia puxada no episódio. */

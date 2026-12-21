@@ -411,3 +411,34 @@ export async function deleteAnotacao(id: string): Promise<void> {
     .delete().eq('id', id);
   if (error) throw new Error(`delete anotacao: ${error.message}`);
 }
+
+export async function linkAnotacaoConteudo(anotacaoId: string, contentId: string): Promise<void> {
+  if (!supabase || !anotacaoId || !contentId) return;
+  const uid = await currentUserId();
+  if (!uid) return;
+  const { error } = await supabase
+    .from('anotacao_conteudos')
+    .upsert(
+      { anotacao_id: anotacaoId, content_id: contentId, user_id: uid },
+      { onConflict: 'anotacao_id,content_id', ignoreDuplicates: true },
+    );
+  if (error) {
+    const msg = error.message?.toLowerCase() ?? '';
+    if (msg.includes('anotacao_conteudos') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
+      return;
+    }
+    throw new Error(`anotacao_conteudos: ${error.message}`);
+  }
+}
+
+export async function getAnotacoesDoConteudo(contentId: string): Promise<string[]> {
+  if (!supabase || !contentId) return [];
+  const { data, error } = await supabase
+    .from('anotacao_conteudos')
+    .select('anotacao_id')
+    .eq('content_id', contentId);
+  if (error) return [];
+  return (data ?? [])
+    .map((row: Row) => (typeof row.anotacao_id === 'string' ? row.anotacao_id : ''))
+    .filter(Boolean);
+}

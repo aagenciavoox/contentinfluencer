@@ -33,6 +33,7 @@ import {
 import {PropertyDatePicker} from '../../../../components/ui/PropertyDatePicker';
 import {Surface} from '../../../../components/ui/Surface';
 import {Badge} from '../../../../components/ui/Badge';
+import {ContentEditorialAvancadoSection} from './ContentEditorialAvancadoSection';
 import {Text} from '../../../../components/ui/Text';
 import {PostingTimeSuggestions} from '../../../settings/components/PostingTimeSuggestions';
 import {mudarDataPrincipal} from '../../lib/dataPrincipal';
@@ -105,6 +106,9 @@ type OperationalDraft = Pick<
   | 'versaoVigente'
   | 'plataformas'
   | 'publishDateEnabled'
+  | 'fluxoProducao'
+  | 'oticaIds'
+  | 'oticasOrigem'
 >>;
 
 interface ContentOperationalPanelProps {
@@ -843,6 +847,14 @@ export function ContentOperationalPanel({
 
       {livrosField}
 
+      <ContentEditorialAvancadoSection
+        contentId={contentId}
+        content={draft}
+        series={series}
+        temas={state.temas}
+        onFluxoChange={fluxo => onChange({ fluxoProducao: fluxo })}
+      />
+
       <PropertyRow label="Formato visual" icon={<ImageIcon />}>
         <PropertySelect
           value={draft.formatoVisual ?? ''}
@@ -1016,6 +1028,14 @@ export function ContentOperationalPanel({
 
         {livrosField}
 
+      <ContentEditorialAvancadoSection
+        contentId={contentId}
+        content={draft}
+        series={series}
+        temas={state.temas}
+        onFluxoChange={fluxo => onChange({ fluxoProducao: fluxo })}
+      />
+
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <Text variant="label" as="span" className="text-[var(--text-secondary)]" aria-hidden>Formato visual</Text>
@@ -1161,6 +1181,14 @@ export function ContentOperationalPanel({
           </RoteiroField>
 
           {livrosField}
+
+      <ContentEditorialAvancadoSection
+        contentId={contentId}
+        content={draft}
+        series={series}
+        temas={state.temas}
+        onFluxoChange={fluxo => onChange({ fluxoProducao: fluxo })}
+      />
 
           <RoteiroField label="Formato visual" icon={<ImageIcon className="h-3.5 w-3.5" />}>
             <RoteiroSelect

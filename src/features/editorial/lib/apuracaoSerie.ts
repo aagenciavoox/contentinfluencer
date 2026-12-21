@@ -322,11 +322,7 @@ export function apurarSerie<T extends ItemDaApuracao>(input: {
     for (const filho of idsDaSubarvore(id, series)) ids.delete(filho);
     ids.delete(id);
   }
-  // Quadro é sob demanda: os episódios dele não contam na meta da série nem da família.
-  for (const quadro of quadrosDaSubarvore(serie.id, series)) {
-    for (const filho of idsDaSubarvore(quadro, series)) ids.delete(filho);
-    ids.delete(quadro);
-  }
+  // Episódios de quadros filhos contribuem para a frequência da série principal (deduplicados por conteúdo abaixo).
   // Experimental abaixo da série (com os filhos) está em teste: fica fora da conta.
   for (const outra of series) {
     if (outra.id === serie.id || estadoDaSerie(outra) !== 'experimental' || !ids.has(outra.id)) continue;

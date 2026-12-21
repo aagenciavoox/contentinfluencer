@@ -30,7 +30,7 @@ export function lerContextoPlanejamento(params: URLSearchParams, hoje = format(n
   const fim = params.get('focoFim');
   return {
     data: dataValida(params.get('data')) ? params.get('data')! : hoje,
-    vista: params.get('vista') === 'semana' ? 'semana' : 'mes',
+    vista: params.get('vista') === 'semana' ? 'semana' : params.get('vista') === 'quatro-semanas' ? 'quatro-semanas' : 'mes',
     trecho: params.get('trecho') === 'intervalo' ? 'intervalo' : 'calendario',
     intervalo: {inicio: dataValida(params.get('inicio')) ? params.get('inicio')! : '', fim: dataValida(params.get('fim')) ? params.get('fim')! : ''},
     foco: dataValida(inicio) && dataValida(fim) && inicio <= fim ? {inicio, fim} : null,
@@ -38,7 +38,7 @@ export function lerContextoPlanejamento(params: URLSearchParams, hoje = format(n
     destaques: (params.get('destaques') ?? '').split(',').filter(Boolean),
     filtro: {redes: (params.get('redes') ?? '').split(',').filter((rede): rede is RedeSocial => Object.hasOwn(ROTULO_REDE_DO_FILTRO, rede)), formato: params.get('formato') || null},
     assuntoId: params.get('assunto') || null,
-    origem: dataValida(params.get('saudeInicio')) && dataValida(params.get('saudeFim')) && dataValida(params.get('origemData')) ? {periodo: {inicio: params.get('saudeInicio')!, fim: params.get('saudeFim')!}, data: params.get('origemData')!, vista: params.get('origemVista') === 'semana' ? 'semana' : 'mes'} : null,
+    origem: dataValida(params.get('saudeInicio')) && dataValida(params.get('saudeFim')) && dataValida(params.get('origemData')) ? {periodo: {inicio: params.get('saudeInicio')!, fim: params.get('saudeFim')!}, data: params.get('origemData')!, vista: params.get('origemVista') === 'semana' ? 'semana' : params.get('origemVista') === 'quatro-semanas' ? 'quatro-semanas' : 'mes'} : null,
   };
 }
 

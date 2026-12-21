@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { AlertTriangle, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, CalendarRange, Layers, RefreshCw, Sparkles } from 'lucide-react';
 import { Dialog } from '../../../components/overlays/Dialog';
 import { OverlayBody } from '../../../components/overlays/OverlayBody';
 import { OverlayFooter } from '../../../components/overlays/OverlayFooter';
@@ -14,15 +14,24 @@ import { Text } from '../../../components/ui/Text';
 import type { Content, Serie } from '../../../lib/databaseTypes';
 import type { PausaEditorial } from '../../editorial/lib/pausas';
 import { FUNCAO_LABELS } from '../../editorial/lib/funcoes';
-import type { ModoDisponibilidadeSemana } from '../lib/capacidadeProducao';
+import type { CompromissoAgendaCapacidade, ModoDisponibilidadeSemana } from '../lib/capacidadeProducao';
 import type { PlanejamentoPostIt } from '../lib/postIt';
 import {
   sugerirGradeSemana,
+  type CompromissoComercial,
   type ItemSugeridoSemana,
   type LacunaSemana,
   type ModoPlanejamento,
   type PlanejamentoSettings,
 } from '../lib/sugerirGradeSemana';
+import { simularCenarios, sugerirGradeMultiSemana } from '../lib/sugerirGradeMultiSemana';
+import {
+  listCompromissosEditoriais,
+  listFocosEditoriais,
+  loadRegrasDiasEReservas,
+} from '../../../lib/db/editorialAvancado';
+import type { FocoEditorial } from '../../editorial/lib/focosEditoriais';
+import type { CompromissoEditorial, RegrasDiasSemana } from '../../editorial/lib/compromissosFixos';
 import { DISPONIBILIDADE_OPTIONS } from './EstoqueECapacidadePanel';
 
 const MODO_OPTIONS: Array<{ value: ModoPlanejamento; label: string; descricao: string }> = [
@@ -38,8 +47,13 @@ const MODO_OPTIONS: Array<{ value: ModoPlanejamento; label: string; descricao: s
   },
   {
     value: 'reorganizar',
-    label: 'Reorganizar planejamento',
-    descricao: 'Reequilibra a semana preservando confirmados e post-its fixados.',
+    label: 'Reorganizar sugestões automáticas',
+    descricao: 'Reorganiza apenas sugestões anteriores, preservando itens manuais, fixados e confirmados.',
+  },
+  {
+    value: 'reorganizar-tudo',
+    label: 'Reorganizar incluindo manuais não fixados',
+    descricao: 'Reorganiza também post-its manuais sem alfinete; preserva fixados e confirmados.',
   },
 ];
 
@@ -58,6 +72,8 @@ interface SugerirGradeDialogProps {
   postIts: readonly PlanejamentoPostIt[];
   settings?: PlanejamentoSettings | null;
   pausas?: readonly PausaEditorial[];
+  compromissosComerciais?: readonly CompromissoComercial[];
+  compromissosAgenda?: readonly CompromissoAgendaCapacidade[];
   disponibilidade: ModoDisponibilidadeSemana;
   onDisponibilidadeChange: (next: ModoDisponibilidadeSemana) => void;
   onAplicarPostIts: (selecao: SugestaoParaAplicar) => void | Promise<void>;
@@ -80,14 +96,41 @@ export function SugerirGradeDialog({
   postIts,
   settings,
   pausas,
+  compromissosComerciais,
+  compromissosAgenda,
   disponibilidade,
   onDisponibilidadeChange,
   onAplicarPostIts,
 }: SugerirGradeDialogProps) {
   const [modo, setModo] = useState<ModoPlanejamento>('planejar-semana');
+  const [horizonte, setHorizonte] = useState<'1sem' | '4sem' | 'cenarios'>('1sem');
+  const [focos, setFocos] = useState<FocoEditorial[]>([]);
+  const [compromissosFixos, setCompromissosFixos] = useState<CompromissoEditorial[]>([]);
+  const [regrasDiasSemana, setRegrasDiasSemana] = useState<RegrasDiasSemana>({});
+  const [reservaOportunidades, setReservaOportunidades] = useState<number>(0);
   const [recalcTick, setRecalcTick] = useState(0);
   const [removidosKeys, setRemovidosKeys] = useState<Set<string>>(() => new Set());
   const [aplicando, setAplicando] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    void (async () => {
+      const [f, c, cfg] = await Promise.all([
+        listFocosEditoriais(),
+        listCompromissosEditoriais(),
+        loadRegrasDiasEReservas(),
+      ]);
+      setFocos(f);
+      setCompromissosFixos(c);
+      setRegrasDiasSemana(cfg.regrasDiasSemana);
+      setReservaOportunidades(cfg.reservaOportunidadesSemanal);
+    })();
+  }, [open]);
+
+  const settingsComReservas: PlanejamentoSettings = useMemo(() => ({
+    ...(settings ?? {}),
+    reservaOportunidadesSemanal: settings?.reservaOportunidadesSemanal ?? reservaOportunidades,
+  }), [settings, reservaOportunidades]);
 
   const resultado = useMemo(() => {
     void recalcTick;
@@ -97,11 +140,72 @@ export function SugerirGradeDialog({
       contents,
       series,
       postIts,
-      settings,
+      settings: settingsComReservas,
       pausas,
+      compromissosComerciais,
+      compromissosAgenda,
+      compromissosFixos,
+      focos,
+      regrasDiasSemana,
       disponibilidade,
     });
-  }, [modo, semana, contents, series, postIts, settings, pausas, disponibilidade, recalcTick]);
+  }, [modo, semana, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasDiasSemana, disponibilidade, recalcTick]);
+
+  const simulacao4Semanas = useMemo(() => {
+    if (horizonte !== '4sem') return null;
+    void recalcTick;
+    return sugerirGradeMultiSemana({
+      semanaInicio: semana.inicio,
+      semanas: 4,
+      modo,
+      contents,
+      series,
+      postIts,
+      settings: settingsComReservas,
+      pausas,
+      compromissosComerciais,
+      compromissosAgenda,
+      compromissosFixos,
+      focos,
+      regrasDiasSemana,
+      disponibilidade,
+    });
+  }, [horizonte, semana.inicio, modo, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasDiasSemana, disponibilidade, recalcTick]);
+
+  const comparacaoCenarios = useMemo(() => {
+    if (horizonte !== 'cenarios') return null;
+    void recalcTick;
+    const baseLim = settingsComReservas.limiteSemanal ?? 7;
+    return simularCenarios({
+      base: {
+        semanaInicio: semana.inicio,
+        semanas: 4,
+        modo,
+        contents,
+        series,
+        postIts,
+        settings: settingsComReservas,
+        pausas,
+        compromissosComerciais,
+        compromissosAgenda,
+        compromissosFixos,
+        focos,
+        regrasDiasSemana,
+        disponibilidade,
+      },
+      metas: {
+        minima: Math.max(1, Math.round(baseLim * 0.6)),
+        desejada: baseLim,
+        ampliada: Math.round(baseLim * 1.35),
+      },
+      cenarios: [
+        { id: 'min', nome: 'Mínima', tipo: 'minima' },
+        { id: 'des', nome: 'Desejada', tipo: 'desejada' },
+        { id: 'amp', nome: 'Ampliada', tipo: 'ampliada' },
+        { id: 'red', nome: 'Disponibilidade reduzida', tipo: 'disponibilidade-reduzida' },
+      ],
+    });
+  }, [horizonte, semana.inicio, modo, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasDiasSemana, disponibilidade, recalcTick]);
 
   const itemKey = (item: ItemSugeridoSemana, index: number) =>
     `item:${item.data}:${item.contentId ?? index}`;
@@ -162,6 +266,88 @@ export function SugerirGradeDialog({
       />
 
       <OverlayBody className="stack-md p-4">
+        {/* Seletor de horizonte e simulação de cenários */}
+        <div className="flex flex-wrap items-center gap-2">
+          <AppButton
+            type="button"
+            variant={horizonte === '1sem' ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setHorizonte('1sem')}
+          >
+            1 semana (aplicável)
+          </AppButton>
+          <AppButton
+            type="button"
+            variant={horizonte === '4sem' ? 'primary' : 'secondary'}
+            size="sm"
+            leftIcon={<CalendarRange className="h-3.5 w-3.5" />}
+            onClick={() => setHorizonte('4sem')}
+          >
+            Simular 4 semanas
+          </AppButton>
+          <AppButton
+            type="button"
+            variant={horizonte === 'cenarios' ? 'primary' : 'secondary'}
+            size="sm"
+            leftIcon={<Layers className="h-3.5 w-3.5" />}
+            onClick={() => setHorizonte('cenarios')}
+          >
+            Comparar cenários
+          </AppButton>
+        </div>
+
+        {horizonte === '4sem' && simulacao4Semanas ? (
+          <Surface variant="plain" padding="sm" className="stack-sm border border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <Text variant="bodyStrong" as="p">Simulação de 4 semanas (sem alterar dados)</Text>
+              <Badge variant="neutral">
+                {simulacao4Semanas.resumo.conteudosUnicosSugeridos} conteúdos únicos · {simulacao4Semanas.resumo.totalVagasCompromissos} vagas de compromissos
+              </Badge>
+            </div>
+            <div className="stack-xs">
+              {simulacao4Semanas.semanasSimuladas.map(sem => (
+                <div key={sem.indice} className="flex items-center justify-between gap-2 rounded-[var(--radius-input)] border border-[var(--border-subtle)] px-3 py-2">
+                  <Text variant="meta" as="span">
+                    Semana {sem.indice} ({formatDayShort(sem.semana.inicio)} – {formatDayShort(sem.semana.fim)})
+                  </Text>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Badge variant="neutral">{sem.resultado.itensSugeridos.length} sugeridos</Badge>
+                    {sem.vagasCompromissos.length > 0 ? <Badge variant="warning">{sem.vagasCompromissos.length} vagas fixas</Badge> : null}
+                    {sem.focosVigentes.length > 0 ? <Badge variant="neutral">{sem.focosVigentes.length} foco(s)</Badge> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Surface>
+        ) : null}
+
+        {horizonte === 'cenarios' && comparacaoCenarios ? (
+          <Surface variant="plain" padding="sm" className="stack-sm border border-[var(--border-subtle)]">
+            <Text variant="bodyStrong" as="p">Comparação de cenários (4 semanas · somente leitura)</Text>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {comparacaoCenarios.map(c => (
+                <Surface key={c.id} variant="outlined" padding="sm" className="stack-xs">
+                  <Text variant="itemTitle" as="h4">{c.nome}</Text>
+                  <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                    Sugeridos: {c.resultado.resumo.totalSugeridos} · Lacunas: {c.resultado.resumo.totalLacunas} · Conflitos: {c.resultado.resumo.totalConflitos}
+                  </Text>
+                </Surface>
+              ))}
+            </div>
+          </Surface>
+        ) : null}
+
+        {(resultado.vagasCompromissos?.length ?? 0) > 0 && horizonte === '1sem' ? (
+          <Surface variant="info" padding="sm" className="stack-xs">
+            <Text variant="bodyStrong" as="p">Compromissos fixos ainda sem conteúdo ({resultado.vagasCompromissos?.length})</Text>
+            {resultado.vagasCompromissos?.map(v => (
+              <Text key={v.id} variant="meta" as="p" className="text-[var(--text-secondary)]">
+                • {v.nome}{v.data ? ` (${formatDayShort(v.data)})` : ' (qualquer dia disponível)'}
+              </Text>
+            ))}
+          </Surface>
+        ) : null}
+
         {/* Controles de modo e disponibilidade */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="stack-xs">

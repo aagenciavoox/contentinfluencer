@@ -7,6 +7,7 @@ import { useAppContext } from '../../../../context/AppContext';
 import { BibliotecaItem, Anotacao } from '../../../../lib/database';
 import { generateUUID } from '../../../../utils/uuid';
 import { buildIdeaFromAnnotation } from '../../lib/transformAnnotationToIdea';
+import { linkAnotacaoConteudo } from '../../../../lib/db/library';
 import { cn } from '../../../../lib/utils';
 import { Dialog } from '../../../../components/overlays/Dialog';
 import { Badge } from '../../../../components/ui/Badge';
@@ -67,6 +68,7 @@ export function BookNotesModal({ book, onClose }: BookNotesModalProps) {
     if (!result) return;
     dispatch({ type: 'ADD_CONTENT', payload: result.idea });
     dispatch({ type: 'DISTILL_ANNOTATION', payload: result.distillPayload });
+    void linkAnotacaoConteudo(anotacao.id, result.idea.id).catch(() => undefined);
   };
 
   const handleDeleteAnotacao = (anotacaoId: string) => {

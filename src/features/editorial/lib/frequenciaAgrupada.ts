@@ -58,7 +58,7 @@ export type ContagemSerieAgrupada = {
   /** Contribuição de cada filho direto (já com netos do filho). */
   filhos: ContribuicaoFilho[];
   /**
-   * Total único nesta árvore: diretos + contribuições dos filhos que não são quadros.
+   * Total único nesta árvore: diretos + contribuições dos filhos (incluindo quadros), deduplicados por espaço.
    * Neto incluído no filho não entra de novo aqui.
    */
   total: number;
@@ -157,9 +157,8 @@ export function contarSerieAgrupada({
       frequenciaAncora: null,
     };
     const sub = idsDaSubarvore(filho.id, series);
-    // Quadro é sob demanda: os episódios dele aparecem na contribuição, mas não somam no total da série.
+    // Episódios de quadros contribuem para a frequência da série principal, mas quadros não têm meta própria.
     const ehQuadro = ehQuadroNaArvore(filho.id, series as readonly NoDaRegra[]);
-    if (!ehQuadro) for (const id of [...sub]) if (ehQuadroNaArvore(id, series as readonly NoDaRegra[])) sub.delete(id);
     return {
       serieId: filho.id,
       nome: filho.name?.trim() || 'Quadro',
@@ -169,7 +168,8 @@ export function contarSerieAgrupada({
     };
   });
 
-  const total = diretos + filhos.reduce((soma, filho) => soma + (filho.quadro ? 0 : filho.quantidade), 0);
+  const idsTotais = idsDaSubarvore(serie.id, series);
+  const total = contarEspacos(itens, idsTotais);
   const recortes = filhos
     .map(filho => filho.expectativa)
     .filter((valor): valor is number => valor != null);

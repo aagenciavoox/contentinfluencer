@@ -354,6 +354,15 @@ const serieFields = {
     'Redes do quadro. Os episódios novos nascem nelas quando a temporada não escolhe as suas. null ou [] tira o foco. ' +
     'Vale instagram, instagram-video, instagram-carrossel, tiktok, tiktok-video, tiktok-carrossel, youtube, youtube-shorts, blog, outra.',
   ),
+  fluxo_producao_padrao: z.enum(['completo', 'simplificado']).optional().describe(
+    'Fluxo padrão dos episódios: completo (exige roteiro) ou simplificado (título/tópicos/anotações).',
+  ),
+  oticas: z.array(z.string().min(1)).optional().describe(
+    'Ids ou nomes das óticas editoriais padrão desta família/série/quadro. Lista vazia limpa.',
+  ),
+  oticas_heranca: z.enum(['herdar', 'personalizada', 'nenhuma']).optional().describe(
+    'Comportamento de herança de óticas: herdar (padrão), personalizada (substitui o pai) ou nenhuma.',
+  ),
 };
 
 function serieColumns(args: Partial<Record<keyof typeof serieFields | 'nome' | 'ativa', unknown>>): Row {
@@ -363,6 +372,7 @@ function serieColumns(args: Partial<Record<keyof typeof serieFields | 'nome' | '
     energia_padrao: 'energia_padrao',
     motivo_salvar: 'motivo_salvar', motivo_enviar: 'motivo_enviar',
     estrutura_roteiro: 'estrutura_roteiro', notas: 'notes', cor: 'cor', capa_url: 'capa_url',
+    fluxo_producao_padrao: 'fluxo_producao_padrao', oticas_heranca: 'oticas_heranca',
   };
   const row: Row = {};
   for (const [key, column] of Object.entries(map)) {
@@ -799,6 +809,17 @@ export function registerEditorial(server: McpServer) {
         await replaceSeriePilares(session, lookups, id, args.pilares);
       }
       if (args.hashtags?.length) await mergeSerieHashtags(session, lookups, id, [], args.hashtags);
+      if (args.oticas !== undefined) {
+        const otRes = await session.client.from('oticas').select('id, nome').eq('user_id', session.userId);
+        const listaOt = (otRes.data ?? []) as Row[];
+        const otIds = args.oticas
+          .map(v => listaOt.find(o => o.id === v || String(o.nome ?? '').toLowerCase() === v.trim().toLowerCase())?.id)
+          .filter((x): x is string => Boolean(x));
+        await session.client.from('serie_oticas').delete().eq('serie_id', id);
+        if (otIds.length > 0) {
+          await session.client.from('serie_oticas').upsert(otIds.map(otica_id => ({serie_id: id, otica_id})), {onConflict: 'serie_id,otica_id'});
+        }
+      }
       invalidateLookups();
       return json({
         ...serieView(await fetchSerie(session, id), await loadLookups(session)),
@@ -848,6 +869,17 @@ export function registerEditorial(server: McpServer) {
         await replaceSeriePilares(session, lookups, id, args.pilares);
       }
       if (args.hashtags?.length) await mergeSerieHashtags(session, lookups, id, atual.serie_plataformas ?? [], args.hashtags);
+      if (args.oticas !== undefined) {
+        const otRes = await session.client.from('oticas').select('id, nome').eq('user_id', session.userId);
+        const listaOt = (otRes.data ?? []) as Row[];
+        const otIds = args.oticas
+          .map(v => listaOt.find(o => o.id === v || String(o.nome ?? '').toLowerCase() === v.trim().toLowerCase())?.id)
+          .filter((x): x is string => Boolean(x));
+        await session.client.from('serie_oticas').delete().eq('serie_id', id);
+        if (otIds.length > 0) {
+          await session.client.from('serie_oticas').upsert(otIds.map(otica_id => ({serie_id: id, otica_id})), {onConflict: 'serie_id,otica_id'});
+        }
+      }
       invalidateLookups();
       const atualizada = await fetchSerie(session, id);
       const conflitosPausa = args.situacao === 'pausada'

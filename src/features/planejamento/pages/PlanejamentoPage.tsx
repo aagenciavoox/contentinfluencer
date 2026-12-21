@@ -163,10 +163,14 @@ export function PlanejamentoPage() {
   };
 
   const aplicarSugestaoAosPostIts = async (selecao: SugestaoParaAplicar) => {
-    if (selecao.modo === 'reorganizar') {
+    const reorganizarSugestoes = selecao.modo === 'reorganizar' || selecao.modo === 'reorganizar-sugestoes';
+    const reorganizarTudo = selecao.modo === 'reorganizar-tudo';
+    if (reorganizarSugestoes || reorganizarTudo) {
       // Preserva sempre post-its fixados e conteúdos com data confirmada no calendário.
+      // Por padrão, preserva também decisões manuais (origem !== 'sugestao').
       const removiveis = postIts.filter(p => {
         if (p.fixado) return false;
+        if (!reorganizarTudo && p.origem !== 'sugestao') return false;
         if (!p.date || p.date < semanaEmFoco.inicio || p.date > semanaEmFoco.fim) return false;
         if (p.contentId) {
           const content = contentById(contents, p.contentId);
@@ -187,6 +191,7 @@ export function PlanejamentoPage() {
         serieId: item.serieId,
         pilarId: item.pilarId,
         objetivo: item.funcao,
+        origem: 'sugestao',
       };
       await dispatch({type: 'ADD_POST_IT', payload: novo});
     }
@@ -199,6 +204,7 @@ export function PlanejamentoPage() {
         serieId: lacuna.serieId,
         pilarId: lacuna.pilarId,
         objetivo: lacuna.funcao,
+        origem: 'sugestao',
       };
       await dispatch({type: 'ADD_POST_IT', payload: novo});
     }
@@ -610,6 +616,7 @@ export function PlanejamentoPage() {
               weekViewId="semana"
               views={[
                 {id: 'mes' as const, label: 'Mês'},
+                {id: 'quatro-semanas' as const, label: '4 semanas'},
                 {id: 'semana' as const, label: 'Semana'},
               ]}
             />
@@ -1130,16 +1137,30 @@ export function PlanejamentoPage() {
             ? 'Intervalo'
             : vista === 'semana'
               ? 'Semana visível'
-              : 'Mês visível'
+              : vista === 'quatro-semanas'
+                ? '4 semanas móveis'
+                : 'Mês visível'
         }
         onPeriodoAnterior={
           trecho === 'calendario' && !intervaloEmFoco && !origemSaude
-            ? () => navegarCalendario(vista === 'semana' ? addWeeks(month, -1) : addMonths(month, -1))
+            ? () => navegarCalendario(
+                vista === 'semana'
+                  ? addWeeks(month, -1)
+                  : vista === 'quatro-semanas'
+                    ? addWeeks(month, -4)
+                    : addMonths(month, -1),
+              )
             : undefined
         }
         onProximoPeriodo={
           trecho === 'calendario' && !intervaloEmFoco && !origemSaude
-            ? () => navegarCalendario(vista === 'semana' ? addWeeks(month, 1) : addMonths(month, 1))
+            ? () => navegarCalendario(
+                vista === 'semana'
+                  ? addWeeks(month, 1)
+                  : vista === 'quatro-semanas'
+                    ? addWeeks(month, 4)
+                    : addMonths(month, 1),
+              )
             : undefined
         }
         avisoPeriodo={avisoSaude}
@@ -1536,6 +1557,21 @@ export function PlanejamentoPage() {
         postIts={postIts}
         settings={state.editorial}
         pausas={state.editorial.pausas ?? []}
+        compromissosComerciais={(state.projetos ?? [])
+          .filter(proj => proj.tipo === 'publi' || proj.tipo === 'parceria' || proj.tipo === 'campanha')
+          .filter(proj => Boolean(proj.dataInicio))
+          .map(proj => ({
+            id: proj.id,
+            date: (proj.dataInicio ?? '').slice(0, 10),
+            titulo: proj.nome,
+            contentId: proj.contentIds?.[0] ?? null,
+          }))}
+        compromissosAgenda={(state.agendaItems ?? []).map(item => ({
+          id: item.id,
+          date: item.date,
+          dateEnd: item.dateEnd ?? null,
+          tipo: item.tipo,
+        }))}
         disponibilidade={disponibilidadeSemana}
         onDisponibilidadeChange={setDisponibilidadeSemana}
         onAplicarPostIts={aplicarSugestaoAosPostIts}

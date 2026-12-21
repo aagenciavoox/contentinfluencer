@@ -11,25 +11,55 @@ export function syncChannelName(userId: string): string {
 const REST_PATH = '/rest/v1/';
 const WRITE_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
+const RPC_TABLES: Record<string, readonly string[]> = {
+  mover_episodios: ['contents', 'temporadas'],
+  mesclar_series: ['series', 'contents', 'temporadas', 'planejamento_postits', 'editorial_operacoes_log'],
+  mesclar_temas: ['temas', 'content_temas', 'editorial_operacoes_log'],
+  converter_tipo_serie: ['series', 'contents', 'temporadas', 'editorial_operacoes_log'],
+};
+
+/** Tabelas afetadas por uma gravação REST ou RPC. Leituras ficam de fora. */
+export function writtenTables(url: string, method: string): string[] {
+  if (!WRITE_METHODS.has(method.toUpperCase())) return [];
+  const start = url.indexOf(REST_PATH);
+  if (start < 0) return [];
+  const rest = url.slice(start + REST_PATH.length).split(/[?#]/)[0] ?? '';
+  const parts = rest.split('/').filter(Boolean);
+  const first = parts[0];
+  if (!first) return [];
+  if (first === 'rpc') {
+    const rpcName = parts[1];
+    return rpcName && RPC_TABLES[rpcName] ? [...RPC_TABLES[rpcName]] : [];
+  }
+  return [first];
+}
+
 /** Tabela de uma gravação REST (insert, upsert, update, delete). Leituras e RPC ficam de fora. */
 export function writtenTable(url: string, method: string): string | null {
-  if (!WRITE_METHODS.has(method.toUpperCase())) return null;
+  const tables = writtenTables(url, method);
+  if (tables.length !== 1) return null;
   const start = url.indexOf(REST_PATH);
-  if (start < 0) return null;
-  const table = url.slice(start + REST_PATH.length).split(/[/?#]/)[0];
-  if (!table || table === 'rpc') return null;
-  return table;
+  if (start >= 0 && url.slice(start + REST_PATH.length).startsWith('rpc/')) return null;
+  return tables[0] ?? null;
 }
 
 const pendentes = new Set<string>();
+
+/** Permite que tools marquem tabelas alteradas explicitamente (ex.: após RPCs). */
+export function marcarTabelasAlteradas(tables: readonly string[]): void {
+  for (const table of tables) {
+    if (table) pendentes.add(table);
+  }
+}
 
 /** fetch do cliente Supabase do MCP: anota as tabelas das gravações que deram certo. */
 export const fetchQueAnotaGravacoes: typeof fetch = async (input, init) => {
   const response = await fetch(input, init);
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-  const table = writtenTable(url, method);
-  if (table && response.ok) pendentes.add(table);
+  if (response.ok) {
+    for (const table of writtenTables(url, method)) pendentes.add(table);
+  }
   return response;
 };
 

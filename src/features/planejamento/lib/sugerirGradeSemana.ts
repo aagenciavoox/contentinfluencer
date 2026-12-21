@@ -20,7 +20,38 @@ import { estaProntoParaPublicar, formatoDispensaGravacao } from '../../editorial
 import { lerFrequencia } from '../../editorial/lib/frequenciaSerie.ts';
 import { FUNCAO_LABELS, normalizarFormato } from '../../editorial/lib/funcoes.ts';
 import { distribuicaoJanelaMovel } from '../../editorial/lib/gradeCounts.ts';
-import { objetivoDoConteudo, pilarDoConteudo } from '../../editorial/lib/herancaSerie.ts';
+import { objetivoDoConteudo, pilarDoConteudo, fluxoProducaoDoConteudo } from '../../editorial/lib/herancaSerie.ts';
+import { oticasDoConteudo } from '../../editorial/lib/oticas.ts';
+import {
+  bonusPrioridadeDoFoco,
+  detectarConflitosFocos,
+  focosVigentesNaJanela,
+  frequenciaSemanalDoFoco,
+  type FocoEditorial,
+} from '../../editorial/lib/focosEditoriais.ts';
+import {
+  itemSatisfazCompromisso,
+  projetarVagasCompromissos,
+  type CompromissoEditorial,
+  type ItemNaGradeParaCompromisso,
+  type RegrasDiasSemana,
+  type VagaVirtualCompromisso,
+} from '../../editorial/lib/compromissosFixos.ts';
+import {
+  analisarConcentracaoTematica,
+  avaliarContinuidadeTematica,
+  resolverAssuntosDoConteudo,
+  type AlertaConcentracaoTematica,
+  type ExcecaoConcentracaoTematica,
+  type ObraBibliotecaRef,
+  type RegraContinuidadeTematica,
+  type RelacaoTema,
+  type StatusContinuidadeTematica,
+  type TemaNoGrafo,
+  type VinculoObraConteudo,
+  type VinculoTemaConteudo,
+} from '../../editorial/lib/diversidadeTematica.ts';
+import { familiaTemFrequenciaColetiva } from '../../editorial/lib/regraDeOuro.ts';
 import { diasDePausa, type PausaEditorial } from '../../editorial/lib/pausas.ts';
 import type { ProporcaoFuncoes } from '../../editorial/lib/proporcaoObjetivos.ts';
 import { normalizePublicacaoStatus, publicacaoAtiva } from '../../editorial/lib/publicacaoSituacao.ts';
@@ -36,7 +67,12 @@ import {
   type ResultadoCapacidadeProducao,
 } from './capacidadeProducao.ts';
 
-export type ModoPlanejamento = 'organizar-estoque' | 'planejar-semana' | 'reorganizar';
+export type ModoPlanejamento =
+  | 'organizar-estoque'
+  | 'planejar-semana'
+  | 'reorganizar'
+  | 'reorganizar-sugestoes'
+  | 'reorganizar-tudo';
 
 export type OrigemSugestao = 'pronto' | 'roteiro' | 'lacuna';
 
@@ -68,6 +104,14 @@ export type PlanejamentoContent = {
   /** Regra dura APENAS quando `true`: o derivado só pode sair após a origem. */
   dependeDaOrigem?: boolean | null;
   plataformas?: readonly ContentPlataforma[] | null;
+  fluxoProducao?: 'completo' | 'simplificado' | null;
+  oticaIds?: readonly string[] | null;
+  oticasOrigem?: 'herdada' | 'escolhida' | 'nenhuma' | null;
+  temaIds?: readonly string[] | null;
+  temas?: readonly VinculoTemaConteudo[] | null;
+  obras?: readonly VinculoObraConteudo[] | null;
+  livroIds?: readonly string[] | null;
+  bibliotecaItemId?: string | null;
 };
 
 export type PlanejamentoSerie = {
@@ -91,6 +135,9 @@ export type PlanejamentoSerie = {
   frequenciaVezes?: number | null;
   frequenciaUnidade?: string | null;
   frequenciaAPartirDe?: string | null;
+  fluxoProducaoPadrao?: 'completo' | 'simplificado' | null;
+  oticaIds?: readonly string[] | null;
+  oticasHeranca?: 'herdar' | 'personalizada' | 'nenhuma' | null;
 };
 
 export type PlanejamentoPostIt = {
@@ -103,6 +150,8 @@ export type PlanejamentoPostIt = {
   objetivo?: FuncaoEditorial | null;
   /** Post-it fixado é regra dura: nunca é movido ou removido. */
   fixado?: boolean | null;
+  /** Origem da decisão na grade: manual (protegida por padrão), sugestao ou compromisso. */
+  origem?: 'manual' | 'sugestao' | 'compromisso' | null;
 };
 
 export type CompromissoComercial = {
@@ -119,16 +168,18 @@ export type PlanejamentoSettings = CapacidadeSettings & {
   redeReferenciaId?: string | null;
   limiteSemanal?: number | null;
   reservaForaSeriesSemanal?: number | null;
+  reservaOportunidadesSemanal?: number | null;
   proporcaoFuncoes?: ProporcaoFuncoes | null;
   preferencias?: (CapacidadeSettings['preferencias'] & {
     redeReferenciaId?: string | null;
     limiteSemanal?: number | null;
     reservaForaSeriesSemanal?: number | null;
+    reservaOportunidadesSemanal?: number | null;
   }) | null;
 };
 
 export type ItemPreservado = {
-  tipo: 'publicacao-confirmada' | 'compromisso-comercial' | 'post-it-fixado';
+  tipo: 'publicacao-confirmada' | 'compromisso-comercial' | 'post-it-fixado' | 'post-it-manual';
   data: string;
   id: string;
   contentId: string | null;
@@ -150,6 +201,7 @@ export type ItemSugeridoSemana = {
   funcao: FuncaoEditorial | null;
   formatoVisual: string | null;
   energia: EnergiaNivel | null;
+  oticaIds?: string[];
   pontuacao: number;
   motivos: string[];
 };
@@ -180,7 +232,13 @@ export type AlertaAlternancia = {
 };
 
 export type ConflitoPlanejamento = {
-  codigo: 'dependencia-origem' | 'pausa-editorial' | 'capacidade-esgotada' | 'sem-dias-disponiveis';
+  codigo:
+    | 'dependencia-origem'
+    | 'pausa-editorial'
+    | 'capacidade-esgotada'
+    | 'sem-dias-disponiveis'
+    | 'foco-editorial'
+    | 'concentracao-tematica';
   contentId?: string | null;
   serieId?: string | null;
   mensagem: string;
@@ -192,7 +250,10 @@ export type ResultadoSugestaoSemana = {
   itensPreservados: ItemPreservado[];
   itensSugeridos: ItemSugeridoSemana[];
   lacunas: LacunaSemana[];
+  vagasCompromissos?: VagaVirtualCompromisso[];
   alertasAlternancia: AlertaAlternancia[];
+  alertasConcentracao?: AlertaConcentracaoTematica[];
+  oportunidadesContinuidade?: StatusContinuidadeTematica[];
   conflitos: ConflitoPlanejamento[];
   resumoCapacidade: ResultadoCapacidadeProducao;
 };
@@ -437,6 +498,15 @@ export function sugerirGradeSemana(input: {
   postIts?: readonly PlanejamentoPostIt[];
   compromissosComerciais?: readonly CompromissoComercial[];
   compromissosAgenda?: readonly CompromissoAgendaCapacidade[];
+  compromissosFixos?: readonly CompromissoEditorial[];
+  focos?: readonly FocoEditorial[];
+  regrasDiasSemana?: RegrasDiasSemana;
+  temasGrafo?: readonly TemaNoGrafo[];
+  relacoesTemas?: readonly RelacaoTema[];
+  obrasBiblioteca?: readonly ObraBibliotecaRef[];
+  excecoesConcentracao?: readonly ExcecaoConcentracaoTematica[];
+  regrasContinuidadeTematica?: readonly RegraContinuidadeTematica[];
+  ultimaAparicaoPorAlvo?: ReadonlyMap<string, string>;
   settings?: PlanejamentoSettings | null;
   pausas?: readonly PausaEditorial[];
   disponibilidade?: ModoDisponibilidadeSemana;
@@ -446,6 +516,13 @@ export function sugerirGradeSemana(input: {
   const series = input.series ?? [];
   const postIts = input.postIts ?? [];
   const compromissosComerciais = input.compromissosComerciais ?? [];
+  const compromissosFixos = input.compromissosFixos ?? [];
+  const focosVigentes = focosVigentesNaJanela(input.focos ?? [], semana);
+  const regrasDiasSemana = input.regrasDiasSemana ?? {};
+  const temasGrafo = input.temasGrafo ?? [];
+  const relacoesTemas = input.relacoesTemas ?? [];
+  const obrasBiblioteca = input.obrasBiblioteca ?? [];
+  const excecoesConcentracao = input.excecoesConcentracao ?? [];
   const settings = input.settings ?? {};
   const pausas = input.pausas ?? settings.pausas ?? [];
   const disponibilidade: ModoDisponibilidadeSemana = input.disponibilidade ?? 'normal';
@@ -462,17 +539,39 @@ export function sugerirGradeSemana(input: {
   );
   const ativoPorId = new Map(ativos.map(c => [c.id, c]));
 
-  // 1. Dias da semana e pausas de publicação
+  // 1. Dias da semana, pausas de publicação e dias indisponíveis nas regras diárias
   const diasSemana = diasDoIntervalo(semana.inicio, semana.fim);
   const diasPausadosPub = new Set(diasDePausa(pausas, { tipo: 'publicacao' }, semana));
-  const diasDisponiveisPub = diasSemana.filter(d => !diasPausadosPub.has(d));
+  const diasDisponiveisPub = diasSemana.filter(d => {
+    if (diasPausadosPub.has(d)) return false;
+    const dow = parseISO(d).getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    if (regrasDiasSemana[dow]?.tipo === 'indisponivel') return false;
+    return true;
+  });
 
   const conflitos: ConflitoPlanejamento[] = [];
   if (diasDisponiveisPub.length === 0) {
     conflitos.push({
       codigo: 'pausa-editorial',
-      mensagem: 'Todos os dias da semana estão em pausa de publicação.',
+      mensagem: 'Todos os dias da semana estão em pausa de publicação ou indisponíveis.',
     });
+  }
+
+  for (const cf of detectarConflitosFocos({
+    focos: focosVigentes,
+    janela: semana,
+    series: series.map(s => ({
+      id: s.id,
+      name: s.name,
+      parentId: s.parentId ?? null,
+      tipoAgrupamento: s.tipoAgrupamento ?? null,
+      frequenciaVezes: s.frequenciaVezes ?? null,
+      frequenciaUnidade: s.frequenciaUnidade ?? null,
+    })),
+    capacidadeSemanal: limiteSemanalConfig,
+    pausas,
+  })) {
+    conflitos.push({ codigo: 'foco-editorial', mensagem: cf.mensagem });
   }
 
   // 2. Regras duras: itens preservados (confirmados, comerciais, post-its fixados)
@@ -541,15 +640,21 @@ export function sugerirGradeSemana(input: {
     });
   }
 
-  // 2c. Post-its fixados na semana (fixado: true)
+  // 2c. Post-its preservados na semana:
+  // - Fixados (fixado: true) são sempre preservados (regra dura).
+  // - Decisões manuais (origem !== 'sugestao') são preservadas por padrão em todos os modos,
+  //   exceto quando o usuário escolhe explicitamente 'reorganizar-tudo'.
+  const preservarManuais = modo !== 'reorganizar-tudo';
   for (const postIt of postIts) {
-    if (!postIt.fixado) continue;
+    const ehFixado = postIt.fixado === true;
+    const ehManual = postIt.origem !== 'sugestao';
+    if (!ehFixado && !(preservarManuais && ehManual)) continue;
     const d = diaIso(postIt.date);
     if (!d || d < semana.inicio || d > semana.fim) continue;
     if (postIt.contentId && usadosContentIds.has(postIt.contentId)) continue;
     const contentLigado = postIt.contentId ? ativoPorId.get(postIt.contentId) ?? null : null;
     registrarPreservado({
-      tipo: 'post-it-fixado',
+      tipo: ehFixado ? 'post-it-fixado' : 'post-it-manual',
       data: d,
       id: `post-it:${postIt.id}`,
       contentId: postIt.contentId ?? null,
@@ -557,7 +662,7 @@ export function sugerirGradeSemana(input: {
       pilarId: contentLigado ? pilarDoConteudo(contentLigado, series) : (postIt.pilarId ?? null),
       funcao: contentLigado ? objetivoDoConteudo(contentLigado, series) : (postIt.objetivo ?? null),
       formatoVisual: contentLigado ? resolverFormato(contentLigado, series) : null,
-      titulo: contentLigado?.title?.trim() || postIt.texto?.trim() || 'Post-it fixado',
+      titulo: contentLigado?.title?.trim() || postIt.texto?.trim() || (ehFixado ? 'Post-it fixado' : 'Post-it manual'),
     });
   }
 
@@ -646,7 +751,47 @@ export function sugerirGradeSemana(input: {
     if (falta > 0) demandaSeries.set(serie.id, falta);
   }
 
-  // 6. Candidatos elegíveis (prontos livres e roteiros) — excluindo publicados, já usados e incompletos tratados como prontos
+  // 5b. Demanda coletiva de famílias, focos temporários e continuidade temática
+  const demandaFamilias = new Map<string, number>();
+  for (const fam of series) {
+    if (tipoNaArvore(fam.id, series) !== 'familia') continue;
+    if (!familiaTemFrequenciaColetiva(fam)) continue;
+    const metaFam = metaSemanalDaSerie(fam);
+    if (metaFam <= 0) continue;
+    let jaNaFamilia = 0;
+    for (const pres of itensPreservados) {
+      if (!pres.serieId) continue;
+      if (caminhoDaSerie(pres.serieId, series).some(no => no.id === fam.id)) jaNaFamilia += 1;
+    }
+    const faltaFam = Math.max(0, metaFam - jaNaFamilia);
+    if (faltaFam > 0) demandaFamilias.set(fam.id, faltaFam);
+  }
+
+  const demandaQuadrosFoco = new Map<string, number>();
+  for (const foco of focosVigentes) {
+    const freqFoco = Math.ceil(frequenciaSemanalDoFoco(foco));
+    if (foco.alvoTipo === 'quadro' && foco.alvoId && freqFoco > 0) {
+      demandaQuadrosFoco.set(foco.alvoId, (demandaQuadrosFoco.get(foco.alvoId) ?? 0) + freqFoco);
+      const quadro = seriePorId.get(foco.alvoId);
+      if (quadro?.parentId && foco.acaoExcedente === 'expandir_serie_temporariamente') {
+        const atualPai = demandaSeries.get(quadro.parentId) ?? 0;
+        if (freqFoco > atualPai) demandaSeries.set(quadro.parentId, freqFoco);
+      }
+    }
+  }
+
+  const statusContinuidadeTematica = (input.regrasContinuidadeTematica?.length ?? 0) > 0
+    ? avaliarContinuidadeTematica({
+      regras: input.regrasContinuidadeTematica!,
+      ultimaAparicaoPorAlvo: input.ultimaAparicaoPorAlvo ?? new Map(),
+      hoje,
+    })
+    : [];
+  const bonusContinuidadePorAlvo = new Map(
+    statusContinuidadeTematica.map(s => [`${s.escopoTipo}:${s.alvoId}`, s]),
+  );
+
+  // 6. Candidatos elegíveis (prontos livres, roteiros e ideias de fluxo simplificado)
   type Candidato = {
     content: PlanejamentoContent;
     origem: 'pronto' | 'roteiro';
@@ -654,6 +799,7 @@ export function sugerirGradeSemana(input: {
     pilarId: string | null;
     funcao: FuncaoEditorial | null;
     formatoVisual: string | null;
+    oticaIds: string[];
     energia: EnergiaNivel | null;
     pontosEnergia: number;
     precisaProduzir: boolean;
@@ -673,6 +819,8 @@ export function sugerirGradeSemana(input: {
     const serie = seriePrincipalDoConteudo(content.seriesId, series);
     if (serie && (!serieOperacional(serie) || seriesPausadas.has(serie.id))) continue;
 
+    const oticaIds = oticasDoConteudo(content, series);
+    const fluxo = fluxoProducaoDoConteudo(content, series);
     const pronto = estaProntoParaPublicar(content);
     if (pronto) {
       candidatos.push({
@@ -682,6 +830,7 @@ export function sugerirGradeSemana(input: {
         pilarId: pilarDoConteudo(content, series),
         funcao: objetivoDoConteudo(content, series),
         formatoVisual: resolverFormato(content, series),
+        oticaIds,
         energia: resolverEnergia(content, series),
         pontosEnergia: 0,
         precisaProduzir: false,
@@ -692,12 +841,13 @@ export function sugerirGradeSemana(input: {
     // No modo organizar-estoque, só aloca estoque pronto!
     if (modo === 'organizar-estoque') continue;
 
-    // Roteiro / Revisado / Produção (não pronto) -> entra como 'roteiro' (nunca como 'pronto'!)
+    // Roteiro / Revisado / Produção / Edição — ou Ideia em fluxo simplificado com título
     if (
       status === CONTENT_STATUS.ROTEIRO
       || status === CONTENT_STATUS.REVISADO
       || status === CONTENT_STATUS.PRODUCAO
       || status === CONTENT_STATUS.EDICAO
+      || (fluxo === 'simplificado' && status === CONTENT_STATUS.IDEIA && Boolean(content.title?.trim()))
     ) {
       const energia = resolverEnergia(content, series);
       const precisaProduzir = !(!formatoDispensaGravacao(content) && content.recordedAt);
@@ -708,6 +858,7 @@ export function sugerirGradeSemana(input: {
         pilarId: pilarDoConteudo(content, series),
         funcao: objetivoDoConteudo(content, series),
         formatoVisual: resolverFormato(content, series),
+        oticaIds,
         energia,
         pontosEnergia: precisaProduzir ? (pontosDeEnergia(energia) ?? 2) : 0,
         precisaProduzir,
@@ -715,22 +866,83 @@ export function sugerirGradeSemana(input: {
     }
   }
 
-  // 7. Determinar dias abertos e limite de vagas (nunca preenche artificialmente!)
-  const diasLivres = diasDisponiveisPub.filter(d => (ocupacaoPorDia.get(d)?.length ?? 0) === 0);
+  // 7. Determinar slots abertos (suporta >1/dia quando limiteSemanal > dias disponíveis ou regras diárias permitem)
+  const slotsDisponiveis: string[] = [];
+  const ordemTipoDia = (d: string) => {
+    const dow = parseISO(d).getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    const t = regrasDiasSemana[dow]?.tipo ?? 'opcional';
+    if (t === 'obrigatorio') return 0;
+    if (t === 'preferencial') return 1;
+    return 2;
+  };
+  const diasOrdenados = [...diasDisponiveisPub].sort((a, b) => ordemTipoDia(a) - ordemTipoDia(b) || a.localeCompare(b));
+  const maxPorDiaDefault = limiteSemanalConfig != null && limiteSemanalConfig > diasDisponiveisPub.length
+    ? Math.ceil(limiteSemanalConfig / Math.max(1, diasDisponiveisPub.length))
+    : 1;
+  const maxRodadas = Math.max(
+    maxPorDiaDefault,
+    ...diasOrdenados.map(d => {
+      const dow = parseISO(d).getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+      return regrasDiasSemana[dow]?.maximo ?? maxPorDiaDefault;
+    }),
+  );
+  for (let rodada = 1; rodada <= Math.min(4, maxRodadas); rodada += 1) {
+    for (const d of diasOrdenados) {
+      const dow = parseISO(d).getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+      const capDia = regrasDiasSemana[dow]?.maximo ?? maxPorDiaDefault;
+      const jaNoDia = ocupacaoPorDia.get(d)?.length ?? 0;
+      if (jaNoDia < rodada && rodada <= capDia) {
+        slotsDisponiveis.push(d);
+      }
+    }
+  }
+
   const totalDemandaContinuidade = [...demandaSeries.values()].reduce((acc, v) => acc + v, 0);
+  const reservaForaSeries = Math.max(
+    0,
+    settings.reservaForaSeriesSemanal ?? settings.preferencias?.reservaForaSeriesSemanal ?? 0,
+  );
+  const reservaOportunidades = Math.max(
+    0,
+    settings.reservaOportunidadesSemanal ?? settings.preferencias?.reservaOportunidadesSemanal ?? 0,
+  );
 
   let vagasMaximas: number;
   if (limiteSemanalConfig != null) {
     const proporcaoDias = diasDisponiveisPub.length / Math.max(1, diasSemana.length);
     const metaAjustadaPausa = Math.round(limiteSemanalConfig * proporcaoDias);
-    vagasMaximas = Math.max(0, metaAjustadaPausa - itensPreservados.length);
+    // Reserva de oportunidades permanece intencionalmente livre (não vira lacuna automática).
+    const metaComOportunidades = Math.max(0, metaAjustadaPausa - reservaOportunidades);
+    vagasMaximas = Math.max(0, metaComOportunidades - itensPreservados.length);
   } else {
     // Sem limite semanal configurado: não inventa semana cheia! Usa apenas demanda real.
     vagasMaximas = modo === 'organizar-estoque'
-      ? Math.min(diasLivres.length, candidatos.length)
-      : Math.min(diasLivres.length, totalDemandaContinuidade);
+      ? Math.min(slotsDisponiveis.length, candidatos.length)
+      : Math.min(slotsDisponiveis.length, totalDemandaContinuidade + reservaForaSeries);
   }
-  vagasMaximas = Math.min(vagasMaximas, diasLivres.length);
+  vagasMaximas = Math.min(vagasMaximas, Math.max(0, slotsDisponiveis.length - reservaOportunidades));
+
+  const diasLivres = slotsDisponiveis;
+  let avulsosAlocados = itensPreservados.filter(p => !p.serieId).length;
+  const ultimoDiaOtica = new Map<string, string>();
+  const assuntosUsadosSemana = new Map<string, number>();
+  const flexibilizaAssuntoPorFoco = focosVigentes.some(f => f.flexibilizarConcentracao?.ignorarAssunto || f.flexibilizarConcentracao?.ignorarObra);
+
+  // Registra assuntos dos itens preservados para evitar concentração temática nas sugestões
+  if (temasGrafo.length > 0 || obrasBiblioteca.length > 0) {
+    for (const pres of itensPreservados) {
+      const c = pres.contentId ? ativoPorId.get(pres.contentId) : null;
+      if (!c) continue;
+      for (const ass of resolverAssuntosDoConteudo({
+        conteudo: { id: c.id, titulo: c.title, data: pres.data, seriesId: c.seriesId, temas: c.temas ?? undefined, temaIds: c.temaIds ?? undefined, obras: c.obras ?? undefined, livroIds: c.livroIds ?? undefined, bibliotecaItemId: c.bibliotecaItemId },
+        temas: temasGrafo,
+        relacoes: relacoesTemas,
+        obras: obrasBiblioteca,
+      })) {
+        if (ass.peso > 0) assuntosUsadosSemana.set(ass.chave, (assuntosUsadosSemana.get(ass.chave) ?? 0) + ass.peso);
+      }
+    }
+  }
 
   // Verifica dependência explícita APENAS quando dependeDaOrigem === true
   const dependenciaPermiteNoDia = (content: PlanejamentoContent, dataSlot: string): { ok: boolean; motivoBloqueio?: string } => {
@@ -836,6 +1048,104 @@ export function sugerirGradeSemana(input: {
         pontuacao -= 8;
       }
 
+      // 6. Variedade de óticas editoriais (preferência não bloqueante)
+      if (cand.oticaIds.length > 0) {
+        const repeteOtica = cand.oticaIds.some(oid => ultimoDiaOtica.get(oid) === diaAnterior);
+        if (repeteOtica) {
+          pontuacao -= 8;
+        } else {
+          pontuacao += 6;
+          motivos.push('Mantém diversidade de ótica editorial na semana.');
+        }
+      }
+
+      // 7. Compromissos fixos no dia (ex.: série fixa às terças)
+      const dowSlot = parseISO(dataSlot).getDay();
+      for (const comp of compromissosFixos) {
+        if (comp.ativo === false) continue;
+        if (comp.diasSemana?.length && !comp.diasSemana.includes(dowSlot)) continue;
+        const itemCand: ItemNaGradeParaCompromisso = {
+          id: cand.content.id,
+          contentId: cand.content.id,
+          data: dataSlot,
+          serieId: cand.content.seriesId ?? null,
+          seriePaiId: cand.serie?.id ?? null,
+          pilarId: cand.pilarId,
+          formatos: cand.formatoVisual ? [cand.formatoVisual] : [],
+          destinos: (cand.content.plataformas ?? []).map(p => ({ platformId: p.platformId, formato: p.formatoPublicacao ?? null })),
+        };
+        if (itemSatisfazCompromisso(itemCand, comp)) {
+          pontuacao += 60;
+          motivos.push(`Atende ao compromisso fixo "${comp.nome}".`);
+        }
+      }
+
+      // 8. Focos editoriais temporários vigentes
+      const cadeiaSerie = cand.content.seriesId ? caminhoDaSerie(cand.content.seriesId, series) : [];
+      for (const foco of focosVigentes) {
+        const bateFoco = (foco.alvoTipo === 'pilar' && foco.alvoId === cand.pilarId)
+          || (foco.alvoTipo === 'quadro' && foco.alvoId === cand.content.seriesId)
+          || (foco.alvoTipo === 'serie' && (foco.alvoId === cand.serie?.id || foco.alvoId === cand.content.seriesId))
+          || (foco.alvoTipo === 'familia' && cadeiaSerie.some(no => no.id === foco.alvoId))
+          || (foco.alvoTipo === 'tema' && Boolean(foco.alvoId) && (cand.content.temaIds ?? []).includes(foco.alvoId!))
+          || (foco.alvoTipo === 'livro' && Boolean(foco.alvoId) && (cand.content.bibliotecaItemId === foco.alvoId || (cand.content.livroIds ?? []).includes(foco.alvoId!)));
+        if (bateFoco) {
+          pontuacao += bonusPrioridadeDoFoco(foco.prioridade);
+          motivos.push(`Priorizado pelo foco temporário "${foco.nome}".`);
+        }
+      }
+
+      // 9. Frequência coletiva de família
+      for (const no of cadeiaSerie) {
+        if ((demandaFamilias.get(no.id) ?? 0) > 0) {
+          pontuacao += 25;
+          motivos.push(`Contribui para a frequência coletiva da família ${no.name ?? no.id}.`);
+          break;
+        }
+      }
+
+      // 10. Reserva para conteúdos avulsos
+      if (!cand.content.seriesId && avulsosAlocados < reservaForaSeries) {
+        pontuacao += 18;
+        motivos.push('Preenche espaço reservado para conteúdo avulso.');
+      }
+
+      // 11. Concentração temática (autores/universos/sagas/obras/temas com relevância) + continuidade temática
+      if (temasGrafo.length > 0 || obrasBiblioteca.length > 0 || bonusContinuidadePorAlvo.size > 0) {
+        const assuntosCand = resolverAssuntosDoConteudo({
+          conteudo: {
+            id: cand.content.id,
+            titulo: cand.content.title,
+            data: dataSlot,
+            seriesId: cand.content.seriesId,
+            temas: cand.content.temas ?? undefined,
+            temaIds: cand.content.temaIds ?? undefined,
+            obras: cand.content.obras ?? undefined,
+            livroIds: cand.content.livroIds ?? undefined,
+            bibliotecaItemId: cand.content.bibliotecaItemId,
+          },
+          temas: temasGrafo,
+          relacoes: relacoesTemas,
+          obras: obrasBiblioteca,
+        });
+        if (!flexibilizaAssuntoPorFoco) {
+          const repetido = assuntosCand.find(a => a.peso > 0 && ((assuntosUsadosSemana.get(a.chave) ?? 0) + a.peso) >= 2);
+          if (repetido) {
+            pontuacao -= 28;
+            motivos.push(`Evita concentração de "${repetido.nome}" na semana.`);
+          }
+        }
+        for (const a of assuntosCand) {
+          if (a.chave.startsWith('tema:')) {
+            const st = bonusContinuidadePorAlvo.get(a.chave);
+            if (st && st.bonusPrioridade !== 0) {
+              pontuacao += st.bonusPrioridade;
+              if (st.bonusPrioridade > 0) motivos.push(st.mensagem);
+            }
+          }
+        }
+      }
+
       // Desempate 100% determinístico por pontuação desc, depois content.id asc
       if (
         !melhor
@@ -854,9 +1164,37 @@ export function sugerirGradeSemana(input: {
       if (candidato.formatoVisual) {
         ultimoDiaFormato.set(normalizarFormato(candidato.formatoVisual), dataSlot);
       }
+      for (const oid of candidato.oticaIds) ultimoDiaOtica.set(oid, dataSlot);
+      if (!candidato.content.seriesId) avulsosAlocados += 1;
       if (candidato.serie) {
         const restante = demandaSeries.get(candidato.serie.id) ?? 0;
         if (restante > 0) demandaSeries.set(candidato.serie.id, restante - 1);
+      }
+      if (candidato.content.seriesId) {
+        for (const no of caminhoDaSerie(candidato.content.seriesId, series)) {
+          const restFam = demandaFamilias.get(no.id) ?? 0;
+          if (restFam > 0) demandaFamilias.set(no.id, restFam - 1);
+        }
+      }
+      if (temasGrafo.length > 0 || obrasBiblioteca.length > 0) {
+        for (const ass of resolverAssuntosDoConteudo({
+          conteudo: {
+            id: candidato.content.id,
+            titulo: candidato.content.title,
+            data: dataSlot,
+            seriesId: candidato.content.seriesId,
+            temas: candidato.content.temas ?? undefined,
+            temaIds: candidato.content.temaIds ?? undefined,
+            obras: candidato.content.obras ?? undefined,
+            livroIds: candidato.content.livroIds ?? undefined,
+            bibliotecaItemId: candidato.content.bibliotecaItemId,
+          },
+          temas: temasGrafo,
+          relacoes: relacoesTemas,
+          obras: obrasBiblioteca,
+        })) {
+          if (ass.peso > 0) assuntosUsadosSemana.set(ass.chave, (assuntosUsadosSemana.get(ass.chave) ?? 0) + ass.peso);
+        }
       }
       if (candidato.origem === 'roteiro' && candidato.precisaProduzir) {
         producaoItensRestantes -= 1;
@@ -879,6 +1217,7 @@ export function sugerirGradeSemana(input: {
         funcao: candidato.funcao,
         formatoVisual: candidato.formatoVisual,
         energia: candidato.energia,
+        oticaIds: candidato.oticaIds,
         pontuacao,
         motivos,
       });
@@ -934,20 +1273,6 @@ export function sugerirGradeSemana(input: {
       motivos: motivosGap,
     };
     lacunas.push(lacuna);
-    itensSugeridos.push({
-      data: dataSlot,
-      origem: 'lacuna',
-      contentId: null,
-      titulo: serieGap ? `Nova pauta de ${serieGap.name}` : 'Nova pauta sugerida',
-      serieId: lacuna.serieId,
-      serieNome: lacuna.serieNome,
-      pilarId: lacuna.pilarId,
-      funcao: lacuna.funcao,
-      formatoVisual: serieGap?.formatoVisualPadrao?.[0] ?? null,
-      energia: lacuna.energiaSugerida,
-      pontuacao: 10,
-      motivos: lacuna.motivos,
-    });
   }
 
   // 9. Registra conflitos de dependência para itens que ficaram bloqueados pela origem
@@ -987,13 +1312,100 @@ export function sugerirGradeSemana(input: {
     pausas,
   });
 
+  // 10b. Vagas virtuais de compromissos fixos ainda em aberto + análise de concentração temática resultante
+  const itensParaCompromisso: ItemNaGradeParaCompromisso[] = [
+    ...itensPreservados.map(p => ({
+      id: p.id,
+      contentId: p.contentId,
+      data: p.data,
+      serieId: p.serieId,
+      seriePaiId: p.serieId ? (seriePrincipalDoConteudo(p.serieId, series)?.id ?? null) : null,
+      pilarId: p.pilarId,
+      formatos: p.formatoVisual ? [p.formatoVisual] : [],
+      destinos: (p.contentId ? ativoPorId.get(p.contentId)?.plataformas ?? [] : []).map(pl => ({
+        platformId: pl.platformId,
+        formato: pl.formatoPublicacao ?? null,
+      })),
+    })),
+    ...itensSugeridos.map(s => ({
+      id: s.contentId ?? `${s.data}:${s.titulo}`,
+      contentId: s.contentId,
+      data: s.data,
+      serieId: s.serieId,
+      seriePaiId: s.serieId ? (seriePrincipalDoConteudo(s.serieId, series)?.id ?? null) : null,
+      pilarId: s.pilarId,
+      formatos: s.formatoVisual ? [s.formatoVisual] : [],
+      destinos: (s.contentId ? ativoPorId.get(s.contentId)?.plataformas ?? [] : []).map(pl => ({
+        platformId: pl.platformId,
+        formato: pl.formatoPublicacao ?? null,
+      })),
+    })),
+  ];
+
+  const vagasCompromissos = compromissosFixos.length > 0
+    ? projetarVagasCompromissos({
+      compromissos: compromissosFixos,
+      itensNaGrade: itensParaCompromisso,
+      inicio: semana.inicio,
+      fim: semana.fim,
+    })
+    : [];
+
+  const alertasConcentracao = (temasGrafo.length > 0 || obrasBiblioteca.length > 0) && !flexibilizaAssuntoPorFoco
+    ? analisarConcentracaoTematica({
+      conteudos: [
+        ...itensPreservados
+          .filter(p => p.contentId && ativoPorId.has(p.contentId))
+          .map(p => {
+            const c = ativoPorId.get(p.contentId!)!;
+            return {
+              id: c.id,
+              titulo: c.title,
+              data: p.data,
+              seriesId: c.seriesId,
+              temas: c.temas ?? undefined,
+              temaIds: c.temaIds ?? undefined,
+              obras: c.obras ?? undefined,
+              livroIds: c.livroIds ?? undefined,
+              bibliotecaItemId: c.bibliotecaItemId,
+            };
+          }),
+        ...itensSugeridos
+          .filter(s => s.contentId && ativoPorId.has(s.contentId))
+          .map(s => {
+            const c = ativoPorId.get(s.contentId!)!;
+            return {
+              id: c.id,
+              titulo: c.title,
+              data: s.data,
+              seriesId: c.seriesId,
+              temas: c.temas ?? undefined,
+              temaIds: c.temaIds ?? undefined,
+              obras: c.obras ?? undefined,
+              livroIds: c.livroIds ?? undefined,
+              bibliotecaItemId: c.bibliotecaItemId,
+            };
+          }),
+      ],
+      temas: temasGrafo,
+      relacoes: relacoesTemas,
+      obras: obrasBiblioteca,
+      excecoes: excecoesConcentracao,
+    })
+    : [];
+
   return {
     modo,
     semana,
     itensPreservados,
     itensSugeridos,
     lacunas,
+    vagasCompromissos,
     alertasAlternancia,
+    alertasConcentracao,
+    oportunidadesContinuidade: statusContinuidadeTematica.filter(
+      s => s.situacao === 'priorizar' || s.situacao === 'oportunidade-retomada',
+    ),
     conflitos,
     resumoCapacidade,
   };

@@ -21,7 +21,7 @@ export function isMissingNamedColumn(message: string, column: string) {
   );
 }
 
-export const POSTIT_OPTIONAL_COLUMNS = ['serie_id', 'pilar_id', 'objetivo', 'redes', 'pauta_definida', 'ordem', 'fixado'] as const;
+export const POSTIT_OPTIONAL_COLUMNS = ['serie_id', 'pilar_id', 'objetivo', 'redes', 'pauta_definida', 'ordem', 'fixado', 'origem'] as const;
 
 /** Migração que cria o modo de escrita Carrossel e a rede Blog/site. */
 export const MIGRACAO_CARROSSEL_BLOG = '20261017120000_rede_blog_site_carrossel';

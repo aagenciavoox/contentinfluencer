@@ -184,9 +184,9 @@ export function erroDoVinculo(
   return null;
 }
 
-/** Temporadas ficam na série; os quadros dela usam as mesmas (podeTerTemporadas). */
+/** Temporadas são opcionais e funcionam tanto em séries quanto em quadros (podeTerTemporadas). */
 export function podeTerTemporadas(tipo: TipoAgrupamento): boolean {
-  return tipo === 'serie';
+  return tipo === 'serie' || tipo === 'quadro';
 }
 
 /** Espelho de nomeDeQuadroRepetido (estruturaSerie.ts). */

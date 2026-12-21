@@ -67,7 +67,7 @@ assert.equal(sugerir([completo, jaNaSemana], {series: [{...serie, frequenciaVeze
 assert.equal(pontos(deSerie, {series: [serie], settings: {...base.settings, pausas: [{id: 'parcial', inicio: '2026-11-02', fim: '2026-11-03', escopo: 'serie', serieId: 's', platformId: null, nota: ''}]}}), 0);
 const quadro = {...serie, id: 'q', name: 'Quadro', parentId: 's', tipoAgrupamento: 'quadro', frequenciaVezes: 1} as Serie;
 // Quadro é sob demanda: não tem ritmo a cobrir nem ocupa a vaga da série, então não ganha o +25.
-assert.equal(pontos(criar('quadro', {seriesId: 'q'}), {series: [serie, quadro]}), 0, 'quadro não ganha bônus de continuidade');
+assert.equal(pontos(criar('quadro', {seriesId: 'q'}), {series: [serie, quadro]}), 25, 'episódio de quadro contribui para a continuidade da série pai');
 const onda = {id: 'onda', serieId: 's', nome: 'Wave', acompanhar: true, ritmoProprio: true, frequenciaVezes: 1, frequenciaUnidade: 'semana', status: 'ativa' as const};
 assert.equal(pontos(criar('onda', {seriesId: 's', temporadaId: 'onda'}), {series: [serie], temporadas: [onda]}), 25);
 assert.equal(pontos(deSerie, {series: [{...serie, frequenciaAPartirDe: '2026-12-01'}]}), 0);

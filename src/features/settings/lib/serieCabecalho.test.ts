@@ -49,12 +49,12 @@ const lista = [base, { ...base, id: 'q1', parentId: 's' }];
 
 assert.deepEqual(metaDoCabecalho({ serie: base, series: lista, itens, periodo: semana, hoje: '2026-11-02' }), { estado: 'sem-meta', texto: 'Sem meta definida' });
 
-// Mesma apuração do Editorial e da Saúde: o quadro (sob demanda) não soma na série, a semana é conferida inteira.
+// Mesma apuração do Editorial e da Saúde: episódios de quadros contribuem para a série principal, conferindo a semana inteira.
 // Regra de ouro: 3 por semana gravado vale 1 por semana.
 const comMeta = { ...base, frequenciaVezes: 3, frequenciaUnidade: 'semana' };
 const m = metaDoCabecalho({ serie: comMeta, series: [comMeta, lista[1]], itens, periodo: semana, hoje: '2026-11-02' });
 assert.equal(m.estado, 'ativa');
-assert.equal(m.texto, '1 episódio nesta semana · meta de 1 · 1 de 1 semana atendida');
+assert.equal(m.texto, '2 episódios nesta semana · meta de 1 · 1 de 1 semana atendida');
 if (m.estado === 'ativa') {
   assert.equal(m.regra, 'Meta: 1 por semana');
   assert.equal(m.barra, 100);
@@ -63,7 +63,7 @@ if (m.estado === 'ativa') {
 // Episódios bastam: semana atendida.
 const umaVez = { ...base, frequenciaVezes: 1, frequenciaUnidade: 'semana' };
 const acima = metaDoCabecalho({ serie: umaVez, series: [umaVez, lista[1]], itens, periodo: semana, hoje: '2026-11-02' });
-assert.equal(acima.texto, '1 episódio nesta semana · meta de 1 · 1 de 1 semana atendida');
+assert.equal(acima.texto, '2 episódios nesta semana · meta de 1 · 1 de 1 semana atendida');
 if (acima.estado === 'ativa') assert.equal(acima.barra, 100);
 
 // Frase antiga continua valendo.
@@ -74,7 +74,7 @@ assert.equal(metaDoCabecalho({ serie: legado, series: [legado], itens: [], perio
 const quinzenal = { ...base, frequenciaVezes: 1, frequenciaUnidade: 'quinzena' };
 assert.deepEqual(metaDoCabecalho({ serie: quinzenal, series: [quinzenal], itens: [], periodo: semana, hoje: '2026-11-02' }), { estado: 'sem-meta', texto: 'Defina o início dos ciclos de 14 dias' });
 
-// Quadro (mesmo com meta antiga gravada) sai da conta do pai, como na Saúde.
+// Episódio de quadro contribui para a frequência da série pai (como na Saúde).
 const quadroProprio = {
   ...base,
   id: 'q1',
@@ -88,7 +88,7 @@ const quadroProprio = {
 const pai = { ...base, frequenciaVezes: 1, frequenciaUnidade: 'semana', acompanharContinuidade: true, ativa: true, tipoAgrupamento: 'serie' as const };
 const soNoQuadro = [{ id: 'q:original', contentId: 'q', serieId: 'q1', data: '2026-11-03', tipo: 'original' as const, etapa: 'roteiro' }];
 const doPai = metaDoCabecalho({ serie: pai, series: [pai, quadroProprio], itens: soNoQuadro, periodo: semana, hoje: '2026-11-02' });
-assert.equal(doPai.texto, '0 episódios nesta semana · meta de 1 · 0 de 1 semana atendida');
+assert.equal(doPai.texto, '1 episódio nesta semana · meta de 1 · 1 de 1 semana atendida');
 
 const futura = { ...comMeta, frequenciaAPartirDe: '2026-12-01' };
 const f = metaDoCabecalho({ serie: futura, series: [futura], itens, periodo: semana, hoje: '2026-11-02' });

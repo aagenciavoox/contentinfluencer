@@ -537,14 +537,20 @@ export async function persistAction({ action, userId, state, api }: PersistActio
       return;
 
     case 'ADD_POST_IT':
-    case 'UPDATE_POST_IT':
       await persistenceApi.savePlanejamentoPostIt({ ...action.payload, userId });
       return;
 
+    case 'UPDATE_POST_IT': {
+      const origem = action.payload.origem === 'sugestao' ? 'manual' : action.payload.origem;
+      await persistenceApi.savePlanejamentoPostIt({ ...action.payload, origem, userId });
+      return;
+    }
+
     case 'UPDATE_POST_ITS':
-      await Promise.all(action.payload.map(item =>
-        persistenceApi.savePlanejamentoPostIt({ ...item, userId }),
-      ));
+      await Promise.all(action.payload.map(item => {
+        const origem = item.origem === 'sugestao' ? 'manual' : item.origem;
+        return persistenceApi.savePlanejamentoPostIt({ ...item, origem, userId });
+      }));
       return;
 
     case 'DELETE_POST_IT':

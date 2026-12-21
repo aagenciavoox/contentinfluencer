@@ -367,6 +367,9 @@ export const mp = {
     usaCorDaSerie: r.usa_cor_da_serie === true,
     focoRedes: normalizarRedesPostIt(r.foco_redes),
     modoSequencia: readModoSequencia(r.modo_sequencia),
+    ...('fluxo_producao_padrao' in r
+      ? {fluxoProducaoPadrao: r.fluxo_producao_padrao === 'simplificado' ? 'simplificado' : 'completo'}
+      : {}),
     // Sem a tabela (migração 20261103120000) fica undefined: aí vale a coluna antiga.
     acompanhamentos: Array.isArray(r.serie_acompanhamento) ? r.serie_acompanhamento.flatMap(acompanhamentoDaLinha) : undefined,
     metasPorEscopo: Array.isArray(r.serie_meta) ? r.serie_meta.flatMap(metaDaSerieDaLinha) : undefined,
@@ -540,6 +543,13 @@ export const mp = {
     ...('versao_vigente' in r
       ? { versaoVigente: r.versao_vigente !== false }
       : {}),
+    ...('fluxo_producao' in r
+      ? {
+          fluxoProducao: r.fluxo_producao === 'simplificado' || r.fluxo_producao === 'completo'
+            ? r.fluxo_producao
+            : null,
+        }
+      : {}),
     temporadaId: typeof r.temporada_id === 'string' && r.temporada_id ? r.temporada_id : null,
     ...('clube_id' in r
       ? {clubeId: typeof r.clube_id === 'string' && r.clube_id ? r.clube_id : null}
@@ -646,6 +656,11 @@ export const mp = {
     pautaDefinida: typeof r.pauta_definida === 'boolean' ? r.pauta_definida : null,
     ordem: typeof r.ordem === 'number' ? r.ordem : null,
     ...('fixado' in r ? { fixado: r.fixado === true } : {}),
+    ...('origem' in r
+      ? {
+          origem: r.origem === 'sugestao' || r.origem === 'compromisso' ? r.origem : 'manual',
+        }
+      : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at ?? r.created_at,
   }),

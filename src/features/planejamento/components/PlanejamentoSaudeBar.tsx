@@ -6,6 +6,7 @@ import {Surface} from '../../../components/ui/Surface';
 import {Text} from '../../../components/ui/Text';
 import {cn} from '../../../lib/utils';
 import {pontosParaRevisar, type AvisoOrientacao} from '../lib/orientacaoEditorial';
+import type {VistaPlanejamento} from '../lib/periodoPlanejamento';
 import {linhasDaRegua} from '../lib/reguaFrequencia';
 import type {Continuidade} from '../lib/saudeIndicadores';
 import {PlanejamentoSaudeDrawer, type AbaSaudeDrawer} from './PlanejamentoSaudeDrawer';
@@ -18,7 +19,7 @@ export interface PlanejamentoSaudeBarProps {
   onQueroFazerAMais?: (aviso: AvisoOrientacao) => void;
   onLimparDestaque?: () => void;
   continuidade: Continuidade<unknown> | null | undefined;
-  vista: 'mes' | 'semana';
+  vista: VistaPlanejamento;
   trecho: 'calendario' | 'intervalo';
   onTrechoChange: (trecho: 'calendario' | 'intervalo') => void;
   intervalo: {inicio: string; fim: string};
@@ -131,7 +132,7 @@ export function PlanejamentoSaudeBar({
               selected={trecho === 'intervalo'}
               className="min-h-8 md:min-h-8"
               options={[
-                {value: 'calendario', label: vista === 'semana' ? 'Semana visível' : 'Mês visível'},
+                {value: 'calendario', label: vista === 'semana' ? 'Semana visível' : vista === 'quatro-semanas' ? '4 semanas móveis' : 'Mês visível'},
                 {value: 'intervalo', label: 'Intervalo'},
               ]}
             />

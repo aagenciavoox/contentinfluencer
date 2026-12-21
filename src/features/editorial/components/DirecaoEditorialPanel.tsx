@@ -32,6 +32,10 @@ import { PilarEditDrawer } from './plano/PilarEditDrawer';
 import { RegraDeOuroCard } from './plano/RegraDeOuroCard';
 import { RitmoECapacidadeCard } from './plano/RitmoECapacidadeCard';
 import { TemasCatalogoCard } from './plano/TemasCatalogoCard';
+import { OticasEditorialCard } from './plano/OticasEditorialCard';
+import { FocosTemporariosCard } from './plano/FocosTemporariosCard';
+import { CompromissosERegrasCard } from './plano/CompromissosERegrasCard';
+import { TemasRelacoesCard } from './plano/TemasRelacoesCard';
 import { VariedadeConcentracaoCard } from './plano/VariedadeConcentracaoCard';
 
 function nomeChave(nome: string): string {
@@ -242,7 +246,9 @@ export function DirecaoEditorialPanel({
               </Surface>
             </div>
 
+            <OticasEditorialCard />
             <TemasCatalogoCard />
+            <TemasRelacoesCard />
           </section>
 
           {/* 2. Planejamento */}
@@ -255,6 +261,8 @@ export function DirecaoEditorialPanel({
 
             <DistribuicaoObjetivosCard />
             <RitmoECapacidadeCard />
+            <FocosTemporariosCard />
+            <CompromissosERegrasCard />
             {familiasColetivas.length > 0 ? (
               <div className="stack-sm">
                 <Text variant="itemTitle" as="h3">Frequência coletiva das famílias</Text>

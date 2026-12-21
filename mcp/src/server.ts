@@ -7,6 +7,7 @@ import {registerDiagnostico} from './tools/diagnostico.ts';
 import {registerEditorial} from './tools/editorial.ts';
 import {registerEstrutura} from './tools/estrutura.ts';
 import {registerOperacoes} from './tools/operacoes.ts';
+import {registerOticasFocos} from './tools/oticasFocos.ts';
 import {registerTemporadas} from './tools/temporadas.ts';
 
 export function createServer(): McpServer {
@@ -25,10 +26,11 @@ export function createServer(): McpServer {
         'Post-its de planejamento vêm antes da ideia, podem ser fixados (fixado=true) e não mudam o status do roteiro. ' +
         'A ficha da biblioteca (editora, indicação, tags) fica em ver_item_biblioteca; anotações podem ser buscadas em listar_anotacoes e reutilizadas em vários conteúdos via gerenciar_anotacao. ' +
         'Eventos guardam aviso_dias, de 0 a 120. ' +
-        'Séries se organizam em família > série > quadro (família aceita frequência coletiva; série separa modo_participacao e situacao); temporadas ficam na série e aceitam faixa mínimo/meta/máximo. ' +
-        'Para mover episódios entre quadros ou temporadas, ou mudar a ordem, use mover_episodios (tudo ou nada). ' +
-        'Para diagnóstico completo use diagnostico_editorial; para metas, direção, regras e temas use atualizar_direcao_editorial, atualizar_metas_editoriais, gerenciar_regras_editoriais e gerenciar_temas. ' +
-        'Operações em lote (atualizar_conteudos_em_lote, mesclar_series, historico_operacoes) usam simular=true por padrão e exigem assinatura atualizada para aplicar; propor_planejamento só grava post-its preliminares quando aplicar=true. ' +
+        'Séries se organizam em família > série > quadro (família aceita frequência coletiva e herança padrão de pilar/função/óticas; episódios de quadros contribuem para a série pai com deduplicação; temporadas funcionam em séries e quadros). ' +
+        'Para mover episódios entre quadros ou temporadas use mover_episodios; para converter série↔quadro↔família com prévia e reversão use converter_estrutura_serie. ' +
+        'Para óticas editoriais use gerenciar_oticas; para focos temporários use gerenciar_focos_editoriais; para relações e continuidade temática use gerenciar_temas. ' +
+        'Para diagnóstico completo use diagnostico_editorial; para metas, direção e regras use atualizar_direcao_editorial, atualizar_metas_editoriais e gerenciar_regras_editoriais. ' +
+        'Operações em lote (atualizar_conteudos_em_lote, mesclar_series, converter_estrutura_serie, historico_operacoes) usam simular=true por padrão; propor_planejamento suporta 1 a 8 semanas e comparação de cenários sem alterar dados antes de aplicar=true. ' +
         'Pilares, séries, temas e plataformas aceitam nome ou id. Datas no formato AAAA-MM-DD, horas HH:MM, fuso de São Paulo.',
     },
   );
@@ -42,5 +44,6 @@ export function createServer(): McpServer {
   registerBiblioteca(server);
   registerDiagnostico(server);
   registerOperacoes(server);
+  registerOticasFocos(server);
   return server;
 }

@@ -928,10 +928,19 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
     case 'ADD_POST_IT':
       return { ...state, postIts: [...state.postIts, action.payload] };
-    case 'UPDATE_POST_IT':
-      return { ...state, postIts: state.postIts.map(item => item.id === action.payload.id ? action.payload : item) };
+    case 'UPDATE_POST_IT': {
+      const promovido = action.payload.origem === 'sugestao'
+        ? { ...action.payload, origem: 'manual' as const }
+        : action.payload;
+      return { ...state, postIts: state.postIts.map(item => item.id === promovido.id ? promovido : item) };
+    }
     case 'UPDATE_POST_ITS': {
-      const byId = new Map(action.payload.map(item => [item.id, item]));
+      const byId = new Map(
+        action.payload.map(item => [
+          item.id,
+          item.origem === 'sugestao' ? { ...item, origem: 'manual' as const } : item,
+        ]),
+      );
       return { ...state, postIts: state.postIts.map(item => byId.get(item.id) ?? item) };
     }
     case 'DELETE_POST_IT':
