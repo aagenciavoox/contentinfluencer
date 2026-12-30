@@ -3,7 +3,6 @@ import {
   montarItemParaCompromisso,
   projetarVagasCompromissos,
   type CompromissoEditorial,
-  type ItemNaGradeParaCompromisso,
   type RegrasDiasSemana,
   type VagaVirtualCompromisso,
 } from '../../editorial/lib/compromissosFixos.ts';
@@ -236,32 +235,31 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
       });
     }
 
-    const itensParaCompromisso: ItemNaGradeParaCompromisso[] = [
-      ...resultado.itensPreservados.map(p => montarItemParaCompromisso({
-        id: p.id,
-        contentId: p.contentId,
-        data: p.data,
-        serieId: p.serieId,
-        pilarId: p.pilarId,
-        formatoVisual: p.formatoVisual,
-        series,
-        plataformas: p.contentId ? contentPorId.get(p.contentId)?.plataformas ?? [] : [],
-      })),
-      ...resultado.itensSugeridos.map(s => montarItemParaCompromisso({
-        id: s.contentId ?? `${s.data}:${s.titulo}`,
-        contentId: s.contentId,
-        data: s.data,
-        serieId: s.serieId,
-        pilarId: s.pilarId,
-        formatoVisual: s.formatoVisual,
-        series,
-        plataformas: s.contentId ? contentPorId.get(s.contentId)?.plataformas ?? [] : [],
-      })),
-    ];
-
-    const vagasCompromissos = projetarVagasCompromissos({
+    // Reutiliza diretamente as vagas projetadas por sugerirGradeSemana (já filtradas por politicaRecuperacao!)
+    const vagasCompromissos = resultado.vagasCompromissos ?? projetarVagasCompromissos({
       compromissos: compromissosFixos,
-      itensNaGrade: itensParaCompromisso,
+      itensNaGrade: [
+        ...resultado.itensPreservados.map(p => montarItemParaCompromisso({
+          id: p.id,
+          contentId: p.contentId,
+          data: p.data,
+          serieId: p.serieId,
+          pilarId: p.pilarId,
+          formatoVisual: p.formatoVisual,
+          series,
+          plataformas: p.contentId ? contentPorId.get(p.contentId)?.plataformas ?? [] : [],
+        })),
+        ...resultado.itensSugeridos.map(s => montarItemParaCompromisso({
+          id: s.contentId ?? `${s.data}:${s.titulo}`,
+          contentId: s.contentId,
+          data: s.data,
+          serieId: s.serieId,
+          pilarId: s.pilarId,
+          formatoVisual: s.formatoVisual,
+          series,
+          plataformas: s.contentId ? contentPorId.get(s.contentId)?.plataformas ?? [] : [],
+        })),
+      ],
       inicio,
       fim,
     });
@@ -326,16 +324,28 @@ export interface ComparacaoCenario {
   nome: string;
   tipo: TipoCenarioSimulacao;
   parametrosEfetivos: {
+    /** Meta global de produções originais na semana (todas as plataformas). */
     limiteSemanal: number | null;
+    /** Modificador de capacidade operacional de gravação/produção. */
     disponibilidade: ModoDisponibilidadeSemana;
     politicaRecuperacao: PoliticaRecuperacao | null;
+    /** Metas específicas por plataforma do cenário (nunca misturadas ao limite global). */
+    metasPlataformaCenario?: {
+      reelsRegularesMin: number;
+      reelsRegularesMeta: number;
+      reelsRegularesMax: number;
+      tiktokExclusivosMin: number;
+      tiktokExclusivosMeta: number;
+      tiktokExclusivosMax: number;
+    };
   };
   resultado: ResultadoMultiSemana;
 }
 
 /**
  * Simula e compara múltiplos cenários sem alterar nenhuma configuração permanente ou dado do banco.
- * Usa exatamente o mesmo motor e as mesmas políticas padrão (ex.: política de recuperação) do modo individual.
+ * - `disponibilidade` ajusta capacidade operacional (esforço/gravações);
+ * - `cenarios` ajusta metas editoriais (globais e por plataforma) + capacidade operacional.
  */
 export function simularCenarios(input: {
   base: MultiSemanaInput;
@@ -345,31 +355,40 @@ export function simularCenarios(input: {
 }): ComparacaoCenario[] {
   const cfg = input.cenariosConfig ?? CENARIOS_CAPACIDADE_PADRAO;
   return input.cenarios.map(cenario => {
-    let limiteSemanal = cenario.limiteSemanal ?? input.base.settings?.limiteSemanal ?? null;
+    const baseGlobal = input.metas?.desejada ?? input.base.settings?.limiteSemanal ?? null;
+    let limiteSemanal = cenario.limiteSemanal ?? baseGlobal;
     let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? 'normal';
     let politicaRecuperacao: PoliticaRecuperacao | null = cenario.politicaRecuperacao ?? input.base.politicaRecuperacao ?? null;
+    let cenarioCfgRef: CenarioCapacidadeConfig = cfg.desejado;
     const focos = cenario.focos ?? input.base.focos ?? [];
 
     if (cenario.tipo === 'recuperacao') {
+      cenarioCfgRef = cfg.recuperacao;
       disponibilidade = 'recuperacao';
-      limiteSemanal = cenario.limiteSemanal ?? cfg.recuperacao.reelsRegularesMeta ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
+      // Limite global de produções originais proporcional ao fator de recuperação (nunca mistura Reels IG = 4 com total global!)
+      limiteSemanal = cenario.limiteSemanal
+        ?? (baseGlobal != null ? Math.max(3, Math.round(baseGlobal * (cfg.recuperacao.fatorEnergia || 0.45))) : cfg.recuperacao.reelsRegularesMeta);
       politicaRecuperacao = cenario.politicaRecuperacao
         ?? input.base.politicaRecuperacao
         ?? cfg.recuperacao.politicaRecuperacao
         ?? POLITICA_RECUPERACAO_PADRAO;
     } else if (cenario.tipo === 'minima') {
+      cenarioCfgRef = cfg.minimo;
       disponibilidade = cenario.disponibilidade ?? 'normal';
       limiteSemanal = cenario.limiteSemanal ?? input.metas?.minima ?? cfg.minimo.reelsRegularesMeta;
       politicaRecuperacao = null;
     } else if (cenario.tipo === 'desejada') {
+      cenarioCfgRef = cfg.desejado;
       disponibilidade = cenario.disponibilidade ?? 'normal';
       limiteSemanal = cenario.limiteSemanal ?? input.metas?.desejada ?? cfg.desejado.reelsRegularesMeta;
       politicaRecuperacao = null;
     } else if (cenario.tipo === 'ampliada') {
+      cenarioCfgRef = cfg.ampliado;
       disponibilidade = cenario.disponibilidade ?? 'ampliada';
       limiteSemanal = cenario.limiteSemanal ?? input.metas?.ampliada ?? cfg.ampliado.reelsRegularesMeta;
       politicaRecuperacao = null;
     } else if (cenario.tipo === 'disponibilidade-reduzida') {
+      cenarioCfgRef = cfg.minimo;
       disponibilidade = 'reduzida';
       politicaRecuperacao = null;
     }
@@ -394,6 +413,14 @@ export function simularCenarios(input: {
         limiteSemanal,
         disponibilidade,
         politicaRecuperacao,
+        metasPlataformaCenario: {
+          reelsRegularesMin: cenarioCfgRef.reelsRegularesMin,
+          reelsRegularesMeta: cenarioCfgRef.reelsRegularesMeta,
+          reelsRegularesMax: cenarioCfgRef.reelsRegularesMax,
+          tiktokExclusivosMin: cenarioCfgRef.tiktokExclusivosMin,
+          tiktokExclusivosMeta: cenarioCfgRef.tiktokExclusivosMeta,
+          tiktokExclusivosMax: cenarioCfgRef.tiktokExclusivosMax,
+        },
       },
       resultado,
     };

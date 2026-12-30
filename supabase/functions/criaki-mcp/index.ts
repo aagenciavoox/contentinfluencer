@@ -14419,31 +14419,30 @@ function sugerirGradeMultiSemana(input) {
         estado: "sugerido"
       });
     }
-    const itensParaCompromisso = [
-      ...resultado.itensPreservados.map((p) => montarItemParaCompromisso({
-        id: p.id,
-        contentId: p.contentId,
-        data: p.data,
-        serieId: p.serieId,
-        pilarId: p.pilarId,
-        formatoVisual: p.formatoVisual,
-        series,
-        plataformas: p.contentId ? contentPorId.get(p.contentId)?.plataformas ?? [] : []
-      })),
-      ...resultado.itensSugeridos.map((s) => montarItemParaCompromisso({
-        id: s.contentId ?? `${s.data}:${s.titulo}`,
-        contentId: s.contentId,
-        data: s.data,
-        serieId: s.serieId,
-        pilarId: s.pilarId,
-        formatoVisual: s.formatoVisual,
-        series,
-        plataformas: s.contentId ? contentPorId.get(s.contentId)?.plataformas ?? [] : []
-      }))
-    ];
-    const vagasCompromissos = projetarVagasCompromissos({
+    const vagasCompromissos = resultado.vagasCompromissos ?? projetarVagasCompromissos({
       compromissos: compromissosFixos,
-      itensNaGrade: itensParaCompromisso,
+      itensNaGrade: [
+        ...resultado.itensPreservados.map((p) => montarItemParaCompromisso({
+          id: p.id,
+          contentId: p.contentId,
+          data: p.data,
+          serieId: p.serieId,
+          pilarId: p.pilarId,
+          formatoVisual: p.formatoVisual,
+          series,
+          plataformas: p.contentId ? contentPorId.get(p.contentId)?.plataformas ?? [] : []
+        })),
+        ...resultado.itensSugeridos.map((s) => montarItemParaCompromisso({
+          id: s.contentId ?? `${s.data}:${s.titulo}`,
+          contentId: s.contentId,
+          data: s.data,
+          serieId: s.serieId,
+          pilarId: s.pilarId,
+          formatoVisual: s.formatoVisual,
+          series,
+          plataformas: s.contentId ? contentPorId.get(s.contentId)?.plataformas ?? [] : []
+        }))
+      ],
       inicio,
       fim
     });
@@ -14483,27 +14482,34 @@ function sugerirGradeMultiSemana(input) {
 function simularCenarios(input) {
   const cfg = input.cenariosConfig ?? CENARIOS_CAPACIDADE_PADRAO;
   return input.cenarios.map((cenario) => {
-    let limiteSemanal = cenario.limiteSemanal ?? input.base.settings?.limiteSemanal ?? null;
+    const baseGlobal = input.metas?.desejada ?? input.base.settings?.limiteSemanal ?? null;
+    let limiteSemanal = cenario.limiteSemanal ?? baseGlobal;
     let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? "normal";
     let politicaRecuperacao = cenario.politicaRecuperacao ?? input.base.politicaRecuperacao ?? null;
+    let cenarioCfgRef = cfg.desejado;
     const focos = cenario.focos ?? input.base.focos ?? [];
     if (cenario.tipo === "recuperacao") {
+      cenarioCfgRef = cfg.recuperacao;
       disponibilidade = "recuperacao";
-      limiteSemanal = cenario.limiteSemanal ?? cfg.recuperacao.reelsRegularesMeta ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
+      limiteSemanal = cenario.limiteSemanal ?? (baseGlobal != null ? Math.max(3, Math.round(baseGlobal * (cfg.recuperacao.fatorEnergia || 0.45))) : cfg.recuperacao.reelsRegularesMeta);
       politicaRecuperacao = cenario.politicaRecuperacao ?? input.base.politicaRecuperacao ?? cfg.recuperacao.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO;
     } else if (cenario.tipo === "minima") {
+      cenarioCfgRef = cfg.minimo;
       disponibilidade = cenario.disponibilidade ?? "normal";
       limiteSemanal = cenario.limiteSemanal ?? input.metas?.minima ?? cfg.minimo.reelsRegularesMeta;
       politicaRecuperacao = null;
     } else if (cenario.tipo === "desejada") {
+      cenarioCfgRef = cfg.desejado;
       disponibilidade = cenario.disponibilidade ?? "normal";
       limiteSemanal = cenario.limiteSemanal ?? input.metas?.desejada ?? cfg.desejado.reelsRegularesMeta;
       politicaRecuperacao = null;
     } else if (cenario.tipo === "ampliada") {
+      cenarioCfgRef = cfg.ampliado;
       disponibilidade = cenario.disponibilidade ?? "ampliada";
       limiteSemanal = cenario.limiteSemanal ?? input.metas?.ampliada ?? cfg.ampliado.reelsRegularesMeta;
       politicaRecuperacao = null;
     } else if (cenario.tipo === "disponibilidade-reduzida") {
+      cenarioCfgRef = cfg.minimo;
       disponibilidade = "reduzida";
       politicaRecuperacao = null;
     }
@@ -14525,7 +14531,15 @@ function simularCenarios(input) {
       parametrosEfetivos: {
         limiteSemanal,
         disponibilidade,
-        politicaRecuperacao
+        politicaRecuperacao,
+        metasPlataformaCenario: {
+          reelsRegularesMin: cenarioCfgRef.reelsRegularesMin,
+          reelsRegularesMeta: cenarioCfgRef.reelsRegularesMeta,
+          reelsRegularesMax: cenarioCfgRef.reelsRegularesMax,
+          tiktokExclusivosMin: cenarioCfgRef.tiktokExclusivosMin,
+          tiktokExclusivosMeta: cenarioCfgRef.tiktokExclusivosMeta,
+          tiktokExclusivosMax: cenarioCfgRef.tiktokExclusivosMax
+        }
       },
       resultado
     };
@@ -14821,7 +14835,7 @@ function registerOperacoes(server) {
     "propor_planejamento",
     {
       title: "Propor planejamento semanal ou multi-semana",
-      description: 'Usa o planejador determin\xEDstico do app (sugerirGradeSemana / sugerirGradeMultiSemana) para propor a grade de 1 a 8 semanas ou comparar cen\xE1rios (minima, desejada, ampliada, disponibilidade-reduzida) sem alterar configura\xE7\xF5es permanentes. Com aplicar=false (padr\xE3o), retorna a pr\xE9via explicada sem modificar nenhum dado. Com aplicar=true (apenas para 1 semana), grava apenas post-its preliminares (origem="sugestao").',
+      description: 'Usa o planejador determin\xEDstico do app (sugerirGradeSemana / sugerirGradeMultiSemana) para propor a grade de 1 a 8 semanas ou comparar cen\xE1rios (recuperacao, minima, desejada, ampliada, disponibilidade-reduzida) sem alterar configura\xE7\xF5es permanentes. Distin\xE7\xE3o expl\xEDcita: `disponibilidade` ajusta a capacidade operacional de produ\xE7\xE3o/grava\xE7\xE3o mantendo a meta semanal vigente; `cenarios` ajusta as metas editoriais (globais e por plataforma) em conjunto com a capacidade operacional. Com aplicar=false (padr\xE3o), retorna a pr\xE9via explicada sem modificar nenhum dado. Com aplicar=true (apenas para 1 semana), grava apenas post-its preliminares (origem="sugestao").',
       inputSchema: {
         semana_inicio: dateSchema7.describe("Segunda-feira (ou primeiro dia) da semana inicial (AAAA-MM-DD)"),
         semanas: z9.number().int().min(1).max(8).default(1).describe("Horizonte em semanas (1 a 8). >1 executa simula\xE7\xE3o multi-semana sem persistir"),

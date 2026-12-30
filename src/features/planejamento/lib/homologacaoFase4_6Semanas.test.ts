@@ -486,6 +486,33 @@ const VIGENCIAS: VigenciaEditorial[] = [
   });
   assert.equal(indivRec.resumo.totalSugeridos, cRec.resultado.resumo.totalSugeridos, 'Individual e comparativo de recuperação idênticos em sugestões');
   assert.equal(indivRec.resumo.totalLacunas, cRec.resultado.resumo.totalLacunas, 'Individual e comparativo de recuperação idênticos em lacunas');
+
+  // Limite global de recuperação é proporcional ao limite global (19 * 0.45 = 9), NÃO mistura Reels IG (4) com total global!
+  assert.equal(cRec.parametrosEfetivos.limiteSemanal, 9, 'Limite global de recuperação proporcional a 19 produções (9)');
+  assert.equal(cRec.parametrosEfetivos.metasPlataformaCenario?.reelsRegularesMeta, 4, 'Meta de Reels regulares de recuperação (4) separada do limite global');
+
+  // Contagem de vagasCompromissos no resumo reflete política de recuperação (3 obrigatórios, excluindo 1 preferencial)
+  const comp4: CompromissoEditorial[] = [
+    { id: 'c1', nome: 'Terça de Três', diasSemana: [2], frequenciaVezes: 1, frequenciaUnidade: 'semana', obrigatoriedade: 'obrigatorio' },
+    { id: 'c2', nome: 'Resenha', frequenciaVezes: 1, frequenciaUnidade: 'semana', obrigatoriedade: 'obrigatorio' },
+    { id: 'c3', nome: 'Branbran YT', frequenciaVezes: 1, frequenciaUnidade: 'quinzena', dataReferencia: '2026-12-28', obrigatoriedade: 'obrigatorio' },
+    { id: 'c4', nome: 'Branbran IG adicional', frequenciaVezes: 1, frequenciaUnidade: 'semana', obrigatoriedade: 'preferencial', tipoVaga: 'adicional', ocupaVagaFamilia: false },
+  ];
+  const compRec4 = simularCenarios({
+    base: {
+      semanaInicio: '2026-12-28',
+      semanas: 1,
+      modo: 'planejar-semana',
+      contents: roteirosSemProntos,
+      compromissosFixos: comp4,
+      vigencias: vigenciasReal,
+      settings: { limiteSemanal: 19 },
+    },
+    metas: { minima: 13, desejada: 19, ampliada: 32 },
+    cenarios: [{ id: 'recuperacao', nome: 'recuperacao', tipo: 'recuperacao' }],
+  });
+  assert.equal(compRec4[0].resultado.resumo.totalVagasCompromissos, 3, 'Resumo conta apenas os 3 compromissos obrigatórios aplicáveis na recuperação');
+  assert.equal(compRec4[0].resultado.semanasSimuladas[0].vagasCompromissos.length, 3, 'Detalhamento e resumo batem em 3');
 }
 
 console.log('homologacaoFase4_6Semanas.test.ts OK');

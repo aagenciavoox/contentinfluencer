@@ -366,7 +366,9 @@ export function registerOperacoes(server: McpServer) {
       title: 'Propor planejamento semanal ou multi-semana',
       description:
         'Usa o planejador determinístico do app (sugerirGradeSemana / sugerirGradeMultiSemana) para propor a grade de 1 a 8 semanas ou comparar cenários ' +
-        '(minima, desejada, ampliada, disponibilidade-reduzida) sem alterar configurações permanentes. ' +
+        '(recuperacao, minima, desejada, ampliada, disponibilidade-reduzida) sem alterar configurações permanentes. ' +
+        'Distinção explícita: `disponibilidade` ajusta a capacidade operacional de produção/gravação mantendo a meta semanal vigente; ' +
+        '`cenarios` ajusta as metas editoriais (globais e por plataforma) em conjunto com a capacidade operacional. ' +
         'Com aplicar=false (padrão), retorna a prévia explicada sem modificar nenhum dado. Com aplicar=true (apenas para 1 semana), grava apenas post-its preliminares (origem="sugestao").',
       inputSchema: {
         semana_inicio: dateSchema.describe('Segunda-feira (ou primeiro dia) da semana inicial (AAAA-MM-DD)'),
