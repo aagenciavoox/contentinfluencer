@@ -1,11 +1,17 @@
 import { addDays, format, parseISO } from 'date-fns';
 import {
+  montarItemParaCompromisso,
   projetarVagasCompromissos,
   type CompromissoEditorial,
   type ItemNaGradeParaCompromisso,
   type RegrasDiasSemana,
   type VagaVirtualCompromisso,
 } from '../../editorial/lib/compromissosFixos.ts';
+import type { ItemParaCiclo, RegraDistribuicaoCiclo } from '../../editorial/lib/distribuicaoCiclo.ts';
+import type { PoliticaRecuperacao } from '../../editorial/lib/cenariosCapacidade.ts';
+import { resolverVigenciaNaData } from '../../editorial/lib/vigencias.ts';
+import type { VigenciaEditorial } from '../../editorial/lib/editorialSettings.ts';
+import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
 import {
   detectarConflitosFocos,
   focosVigentesNaJanela,
@@ -43,6 +49,10 @@ export interface MultiSemanaInput {
   compromissosAgenda?: readonly CompromissoAgendaCapacidade[];
   compromissosFixos?: readonly CompromissoEditorial[];
   focos?: readonly FocoEditorial[];
+  regrasCiclo?: readonly RegraDistribuicaoCiclo[];
+  vigencias?: readonly VigenciaEditorial[];
+  politicaRecuperacao?: PoliticaRecuperacao | null;
+  disponibilidadePorSemana?: ReadonlyArray<ModoDisponibilidadeSemana>;
   regrasDiasSemana?: RegrasDiasSemana;
   temasGrafo?: readonly TemaNoGrafo[];
   relacoesTemas?: readonly RelacaoTema[];
@@ -59,6 +69,8 @@ export interface MultiSemanaInput {
 export interface SemanaSimulada {
   indice: number; // 1..N
   semana: { inicio: string; fim: string };
+  vigenciaAplicada?: string | null;
+  disponibilidadeAplicada?: ModoDisponibilidadeSemana;
   resultado: ResultadoSugestaoSemana;
   vagasCompromissos: VagaVirtualCompromisso[];
   focosVigentes: FocoEditorial[];
@@ -98,12 +110,31 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
   // Cópias em memória para acumular estado entre semanas sem mutar os arrays originais
   const conteudosJaAlocados = new Set<string>();
   const postItsAcumulados: PlanejamentoPostIt[] = [...(input.postIts ?? [])];
+  const itensCicloAcumulados: ItemParaCiclo[] = [];
+  const itensExtrasFuncao: Array<{ data: string; funcao: FuncaoEditorial | null; publicado?: boolean }> = [];
+  const contentPorId = new Map(input.contents.map(c => [c.id, c]));
   const semanasSimuladas: SemanaSimulada[] = [];
+  const regrasCiclo = input.regrasCiclo ?? [];
 
   for (let i = 0; i < totalSemanas; i += 1) {
     const inicio = addDaysIso(input.semanaInicio, i * 7);
     const fim = addDaysIso(inicio, 6);
     const semana = { inicio, fim };
+
+    // Resolve vigência específica desta semana (permite cruzar 25/01/2027 corretamente!)
+    const vigenciaSemana = resolverVigenciaNaData(input.vigencias, inicio);
+    const settingsSemana: PlanejamentoSettings = vigenciaSemana
+      ? {
+        ...(input.settings ?? {}),
+        limiteSemanal: vigenciaSemana.limiteSemanal ?? input.settings?.limiteSemanal ?? null,
+        proporcaoFuncoes: vigenciaSemana.proporcaoFuncoes ?? input.settings?.proporcaoFuncoes ?? null,
+        gravacaoMetaSemanal: vigenciaSemana.gravacaoMetaSemanal ?? input.settings?.gravacaoMetaSemanal ?? null,
+        gravacaoMaximoSemanal: vigenciaSemana.gravacaoMaximoSemanal ?? input.settings?.gravacaoMaximoSemanal ?? null,
+      }
+      : (input.settings ?? {});
+
+    const dispSemana = input.disponibilidadePorSemana?.[i] ?? input.disponibilidade ?? 'normal';
+    const fatorCiclo = dispSemana === 'recuperacao' ? 0.85 : 1;
 
     const focosVigentes = focosVigentesNaJanela(focos, semana);
     const conflitosFocos = detectarConflitosFocos({
@@ -117,7 +148,7 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
         frequenciaVezes: s.frequenciaVezes ?? null,
         frequenciaUnidade: s.frequenciaUnidade ?? null,
       })),
-      capacidadeSemanal: input.settings?.limiteSemanal ?? null,
+      capacidadeSemanal: settingsSemana.limiteSemanal ?? null,
       pausas: input.pausas,
     });
 
@@ -134,6 +165,11 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
       compromissosAgenda: input.compromissosAgenda,
       compromissosFixos,
       focos: focosVigentes,
+      regrasCiclo,
+      itensCicloAcumulados,
+      itensExtrasFuncao,
+      fatorDisponibilidadeCiclo: fatorCiclo,
+      politicaRecuperacao: input.politicaRecuperacao,
       regrasDiasSemana: input.regrasDiasSemana,
       temasGrafo: input.temasGrafo,
       relacoesTemas: input.relacoesTemas,
@@ -141,14 +177,15 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
       excecoesConcentracao: input.excecoesConcentracao,
       regrasContinuidadeTematica: input.regrasContinuidadeTematica,
       ultimaAparicaoPorAlvo: input.ultimaAparicaoPorAlvo,
-      settings: input.settings,
+      settings: settingsSemana,
       pausas: input.pausas,
-      disponibilidade: input.disponibilidade,
-      hoje: input.hoje ?? inicio,
+      disponibilidade: dispSemana,
+      hoje: fim,
     });
 
     for (const item of resultado.itensSugeridos) {
       if (item.contentId) conteudosJaAlocados.add(item.contentId);
+      const orig = item.contentId ? contentPorId.get(item.contentId) : null;
       postItsAcumulados.push({
         id: `sim:${i}:${item.data}:${item.contentId ?? item.titulo}`,
         date: item.data,
@@ -159,24 +196,51 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
         objetivo: item.funcao,
         origem: 'sugestao',
       });
+      itensExtrasFuncao.push({
+        data: item.data,
+        funcao: item.funcao,
+        publicado: false,
+      });
+      itensCicloAcumulados.push({
+        id: item.contentId ?? `sim:${i}:${item.data}:${item.titulo}`,
+        contentId: item.contentId,
+        data: item.data,
+        serieId: item.serieId,
+        pilarId: item.pilarId,
+        formatoVisual: item.formatoVisual,
+        oticaIds: item.oticaIds ?? [],
+        temaIds: orig?.temaIds ?? [],
+        platformIds: (orig?.plataformas ?? []).map(pl => pl.platformId),
+        destinos: (orig?.plataformas ?? []).map(pl => ({
+          platformId: pl.platformId,
+          formato: pl.formatoPublicacao ?? item.formatoVisual ?? null,
+          publicationKind: pl.publicationKind ?? null,
+          origem: pl.origemPublicacao ?? null,
+        })),
+        estado: 'sugerido',
+      });
     }
 
     const itensParaCompromisso: ItemNaGradeParaCompromisso[] = [
-      ...resultado.itensPreservados.map(p => ({
+      ...resultado.itensPreservados.map(p => montarItemParaCompromisso({
         id: p.id,
         contentId: p.contentId,
         data: p.data,
         serieId: p.serieId,
         pilarId: p.pilarId,
-        formatos: p.formatoVisual ? [p.formatoVisual] : [],
+        formatoVisual: p.formatoVisual,
+        series,
+        plataformas: p.contentId ? contentPorId.get(p.contentId)?.plataformas ?? [] : [],
       })),
-      ...resultado.itensSugeridos.map(s => ({
+      ...resultado.itensSugeridos.map(s => montarItemParaCompromisso({
         id: s.contentId ?? `${s.data}:${s.titulo}`,
         contentId: s.contentId,
         data: s.data,
         serieId: s.serieId,
         pilarId: s.pilarId,
-        formatos: s.formatoVisual ? [s.formatoVisual] : [],
+        formatoVisual: s.formatoVisual,
+        series,
+        plataformas: s.contentId ? contentPorId.get(s.contentId)?.plataformas ?? [] : [],
       })),
     ];
 
@@ -190,6 +254,8 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
     semanasSimuladas.push({
       indice: i + 1,
       semana,
+      vigenciaAplicada: vigenciaSemana?.vigenteDesde ?? null,
+      disponibilidadeAplicada: dispSemana,
       resultado,
       vagasCompromissos,
       focosVigentes,
@@ -222,6 +288,7 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
 }
 
 export type TipoCenarioSimulacao =
+  | 'recuperacao'
   | 'minima'
   | 'desejada'
   | 'ampliada'
@@ -258,7 +325,10 @@ export function simularCenarios(input: {
     let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? 'normal';
     const focos = cenario.focos ?? input.base.focos ?? [];
 
-    if (cenario.tipo === 'minima' && input.metas?.minima != null) {
+    if (cenario.tipo === 'recuperacao') {
+      disponibilidade = 'recuperacao';
+      limiteSemanal = cenario.limiteSemanal ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
+    } else if (cenario.tipo === 'minima' && input.metas?.minima != null) {
       limiteSemanal = input.metas.minima;
     } else if (cenario.tipo === 'desejada' && input.metas?.desejada != null) {
       limiteSemanal = input.metas.desejada;

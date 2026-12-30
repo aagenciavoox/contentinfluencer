@@ -188,6 +188,8 @@ export function registerConfigEditorial(server: McpServer) {
             frequencia_unidade: z.enum(['semana', 'quinzena', 'mes', 'bimestre', 'trimestre', 'semestre']).default('semana'),
             data_referencia: dateSchema.nullable().optional(),
             obrigatoriedade: z.enum(['obrigatorio', 'preferencial', 'opcional']).default('obrigatorio'),
+            tipo_vaga: z.enum(['regular', 'adicional']).default('regular'),
+            ocupa_vaga_familia: z.boolean().default(true),
             observacoes: z.string().nullable().optional(),
           })).optional(),
           atualizar: z.array(z.object({
@@ -198,10 +200,52 @@ export function registerConfigEditorial(server: McpServer) {
             frequencia_unidade: z.enum(['semana', 'quinzena', 'mes', 'bimestre', 'trimestre', 'semestre']).optional(),
             data_referencia: dateSchema.nullable().optional(),
             obrigatoriedade: z.enum(['obrigatorio', 'preferencial', 'opcional']).optional(),
+            tipo_vaga: z.enum(['regular', 'adicional']).optional(),
+            ocupa_vaga_familia: z.boolean().optional(),
             ativo: z.boolean().optional(),
           })).optional(),
           remover_ids: z.array(z.string().min(1)).optional(),
         }).optional(),
+        distribuicao_ciclo: z.object({
+          criar: z.array(z.object({
+            nome: z.string().min(1),
+            modo_ciclo: z.enum(['encadeado', 'movel']).default('encadeado'),
+            periodo_dias: z.number().int().min(7).max(365).default(28),
+            data_ancora: dateSchema.default('2026-12-28'),
+            vigente_desde: dateSchema.nullable().optional(),
+            vigente_ate: dateSchema.nullable().optional(),
+            plataforma: z.string().nullable().optional(),
+            formato: z.string().nullable().optional(),
+            origem_publicacao: z.enum(['todos', 'exclusivo', 'republicacao']).default('todos'),
+            alvo_tipo: z.enum(['familia', 'serie', 'quadro', 'pilar', 'independentes', 'tema', 'otica']),
+            alvo_id: z.string().nullable().optional(),
+            excluir_series_ids: z.array(z.string()).optional(),
+            incluir_series_ids: z.array(z.string()).optional(),
+            minimo: z.number().int().min(0).nullable().optional(),
+            desejado: z.number().int().min(0).nullable().optional(),
+            maximo: z.number().int().min(0).nullable().optional(),
+            tipo_vaga: z.enum(['regular', 'adicional', 'transversal']).default('regular'),
+            rotacao_filhos: z.boolean().default(true),
+            observacoes: z.string().nullable().optional(),
+          })).optional(),
+          atualizar: z.array(z.object({
+            id: z.string().min(1),
+            nome: z.string().min(1).optional(),
+            ativo: z.boolean().optional(),
+            vigente_desde: dateSchema.nullable().optional(),
+            vigente_ate: dateSchema.nullable().optional(),
+            minimo: z.number().int().min(0).nullable().optional(),
+            desejado: z.number().int().min(0).nullable().optional(),
+            maximo: z.number().int().min(0).nullable().optional(),
+            excluir_series_ids: z.array(z.string()).optional(),
+            incluir_series_ids: z.array(z.string()).optional(),
+            tipo_vaga: z.enum(['regular', 'adicional', 'transversal']).optional(),
+            rotacao_filhos: z.boolean().optional(),
+            observacoes: z.string().nullable().optional(),
+          })).optional(),
+          remover_ids: z.array(z.string().min(1)).optional(),
+        }).optional(),
+        cenarios_capacidade: z.record(z.string(), z.unknown()).nullable().optional().describe('Presets reutilizáveis (recuperacao, minimo, desejado, ampliado)'),
         simular: z.boolean().default(false).describe('true = retorna prévia das alterações sem gravar'),
         rede_referencia: z.string().nullable().optional().describe('Nome ou id da plataforma de referência (null limpa)'),
         dias_gravacao: z.array(z.number().int().min(1).max(7)).optional().describe('Dias ISO da semana (1=seg ... 7=dom)'),
@@ -227,6 +271,8 @@ export function registerConfigEditorial(server: McpServer) {
           maximo_semanal: z.number().int().min(0).max(100).nullable().optional(),
           parcelas_formato: z.record(z.string(), z.number().int().min(0).max(100)).nullable().optional(),
           faixas_formato: z.record(z.string(), z.unknown()).nullable().optional(),
+          metas_origem: z.record(z.string(), z.unknown()).nullable().optional().describe('Faixas semanais para exclusivo e republicacao nesta conta'),
+          regras_dias_semana: z.record(z.string(), z.unknown()).nullable().optional().describe('Regras diárias específicas desta conta (por formato/origem)'),
           remover: z.boolean().optional(),
         })).optional(),
         pausas: z.object({
@@ -259,6 +305,7 @@ export function registerConfigEditorial(server: McpServer) {
       if (args.reserva_fora_series_semanal !== undefined) patchConta.reserva_fora_series_semanal = args.reserva_fora_series_semanal;
       if (args.reserva_oportunidades_semanal !== undefined) patchConta.reserva_oportunidades_semanal = args.reserva_oportunidades_semanal;
       if (args.regras_dias_semana !== undefined) patchConta.regras_dias_semana = args.regras_dias_semana;
+      if (args.cenarios_capacidade !== undefined) patchConta.cenarios_capacidade = args.cenarios_capacidade;
       if (args.simular) {
         return json({
           simulado: true,
@@ -267,6 +314,7 @@ export function registerConfigEditorial(server: McpServer) {
           metas_conta: args.metas_conta ?? null,
           pausas: args.pausas ?? null,
           compromissos: args.compromissos ?? null,
+          distribuicao_ciclo: args.distribuicao_ciclo ?? null,
         });
       }
       if (args.rede_referencia !== undefined) {
@@ -302,6 +350,8 @@ export function registerConfigEditorial(server: McpServer) {
             frequencia_unidade: c.frequencia_unidade,
             data_referencia: c.data_referencia ?? null,
             obrigatoriedade: c.obrigatoriedade,
+            tipo_vaga: c.tipo_vaga,
+            ocupa_vaga_familia: c.ocupa_vaga_familia,
             ativo: true,
             observacoes: c.observacoes ?? null,
             updated_at: nowIso(),
@@ -322,6 +372,58 @@ export function registerConfigEditorial(server: McpServer) {
             .eq('user_id', session.userId));
         }
         resumo.compromissos = {criados: criadosComp, atualizados: atualizadosComp, removidos: args.compromissos.remover_ids ?? []};
+      }
+
+      if (args.distribuicao_ciclo) {
+        const criadosCiclo: string[] = [];
+        const atualizadosCiclo: string[] = [];
+        for (const r of args.distribuicao_ciclo.criar ?? []) {
+          const rid = newId();
+          await writeCompat('criar regra distribuição ciclo', {
+            id: rid,
+            user_id: session.userId,
+            nome: r.nome.trim(),
+            ativo: true,
+            modo_ciclo: r.modo_ciclo,
+            periodo_dias: r.periodo_dias,
+            data_ancora: r.data_ancora,
+            vigente_desde: r.vigente_desde ?? null,
+            vigente_ate: r.vigente_ate ?? null,
+            platform_id: r.plataforma ? resolvePlatform(lookups, r.plataforma) : null,
+            formato: r.formato ?? null,
+            origem_publicacao: r.origem_publicacao,
+            alvo_tipo: r.alvo_tipo,
+            alvo_id: r.alvo_id ?? null,
+            excluir_series_ids: r.excluir_series_ids ?? [],
+            incluir_series_ids: r.incluir_series_ids ?? [],
+            minimo: r.minimo ?? null,
+            desejado: r.desejado ?? null,
+            maximo: r.maximo ?? null,
+            tipo_vaga: r.tipo_vaga,
+            rotacao_filhos: r.rotacao_filhos,
+            observacoes: r.observacoes ?? null,
+            updated_at: nowIso(),
+          }, payload => session.client.from('editorial_distribuicao_ciclo').insert(payload));
+          criadosCiclo.push(rid);
+        }
+        for (const r of args.distribuicao_ciclo.atualizar ?? []) {
+          const {id: rid, ...rest} = r;
+          await writeCompat('atualizar regra distribuição ciclo', {...rest, updated_at: nowIso()}, payload =>
+            session.client.from('editorial_distribuicao_ciclo').update(payload).eq('id', rid).eq('user_id', session.userId));
+          atualizadosCiclo.push(rid);
+        }
+        if (args.distribuicao_ciclo.remover_ids?.length) {
+          check('remover regras distribuição ciclo', await session.client
+            .from('editorial_distribuicao_ciclo')
+            .delete()
+            .in('id', args.distribuicao_ciclo.remover_ids)
+            .eq('user_id', session.userId));
+        }
+        resumo.distribuicao_ciclo = {
+          criados: criadosCiclo,
+          atualizados: atualizadosCiclo,
+          removidos: args.distribuicao_ciclo.remover_ids ?? [],
+        };
       }
 
       if (args.vigencia) {
@@ -374,6 +476,8 @@ export function registerConfigEditorial(server: McpServer) {
               ...(item.maximo_semanal !== undefined ? {maximo_semanal: item.maximo_semanal} : {}),
               ...(item.parcelas_formato !== undefined ? {parcelas_formato: item.parcelas_formato} : {}),
               ...(item.faixas_formato !== undefined ? {faixas_formato: item.faixas_formato} : {}),
+              ...(item.metas_origem !== undefined ? {metas_origem: item.metas_origem} : {}),
+              ...(item.regras_dias_semana !== undefined ? {regras_dias_semana: item.regras_dias_semana} : {}),
             };
             omitidas.push(...await writeCompat('editorial_conta_meta', rowMeta, row =>
               session.client.from('editorial_conta_meta').upsert(row, {onConflict: 'user_id,platform_id,vigente_desde'})));

@@ -642,13 +642,29 @@ function viewDaProporcao(proporcao: Proporcao | null) {
  * continua no banco e não substitui essa meta.
  * Sem a migração 20261016220000 a coluna não existe e a leitura devolve null.
  */
-export async function distribuicaoView(session: Session) {
-  const {data, error} = await session.client.from('editorial_conta')
-    .select('proporcao_funcoes')
-    .eq('user_id', session.userId)
-    .maybeSingle();
-  if (error) return {distribuicao: null, soma: 0, por_etapa: null};
-  return viewDaProporcao(lerProporcao((data as Row | null)?.proporcao_funcoes));
+export async function distribuicaoView(session: Session, dataReferencia?: string) {
+  const ref = (dataReferencia ?? todaySaoPaulo()).slice(0, 10);
+  const [contaRes, vigRes] = await Promise.all([
+    session.client.from('editorial_conta')
+      .select('proporcao_funcoes')
+      .eq('user_id', session.userId)
+      .maybeSingle(),
+    session.client.from('editorial_vigencia')
+      .select('vigente_desde, proporcao_funcoes')
+      .eq('user_id', session.userId)
+      .lte('vigente_desde', ref)
+      .order('vigente_desde', {ascending: true}),
+  ]);
+  if (contaRes.error) return {distribuicao: null, soma: 0, por_etapa: null};
+  const vigencias = !vigRes.error && Array.isArray(vigRes.data) ? (vigRes.data as Row[]) : [];
+  const vigenciaAtiva = vigencias.at(-1) ?? null;
+  const proporcaoEfetiva = vigenciaAtiva?.proporcao_funcoes != null
+    ? vigenciaAtiva.proporcao_funcoes
+    : (contaRes.data as Row | null)?.proporcao_funcoes;
+  return {
+    ...viewDaProporcao(lerProporcao(proporcaoEfetiva)),
+    vigente_desde: typeof vigenciaAtiva?.vigente_desde === 'string' ? vigenciaAtiva.vigente_desde.slice(0, 10) : null,
+  };
 }
 
 export function registerEditorial(server: McpServer) {

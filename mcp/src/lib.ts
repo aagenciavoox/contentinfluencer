@@ -453,7 +453,7 @@ export const CONTENT_LIST_COLUMNS = [
   'origem_conteudo_id', 'tipo_derivacao', 'depende_da_origem', 'versao_vigente',
   'status_entered_at',
   'biblioteca_item_id', 'livro_ids', 'archived_at', 'deleted_at', 'created_at', 'updated_at',
-  'content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, status, post_url, post_codigo, legenda_propria, conta_na_grade)',
+  'content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, formato_publicacao, status, post_url, post_codigo, legenda_propria, conta_na_grade)',
 ].join(', ');
 
 export function displayStatus(row: Row, hoje: string = todaySaoPaulo()): string {

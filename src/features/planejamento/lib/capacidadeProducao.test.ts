@@ -63,7 +63,8 @@ function testSeparaProducaoEDistribuicaoESemEstimativa() {
   });
 
   assert.equal(res.totalItensProducao, 2);
-  assert.equal(res.esforcoProducaoPontos, 3);
+  // 3 pts (alta) + 2 pts (fallback conservador para item sem energia — nunca 0 silencioso)
+  assert.equal(res.esforcoProducaoPontos, 5);
   assert.equal(res.esforcoDistribuicaoPontos, 0);
   assert.equal(res.totalPublicacoesDistribuicao, 3);
   assert.deepEqual(res.semEstimativa, { quantidade: 1, contentIds: ['prod-sem-est'] });

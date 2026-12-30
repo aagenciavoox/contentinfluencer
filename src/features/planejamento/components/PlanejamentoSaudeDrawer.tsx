@@ -12,8 +12,9 @@ import { linhasDaRegua } from '../lib/reguaFrequencia';
 import type { Continuidade } from '../lib/saudeIndicadores';
 import { AjustesGruposPainel } from './AvisosFaixa';
 import { ReguaDeFrequenciaPainel } from './ReguaDeFrequencia';
+import { ResumoCicloEditorialPanel, type ResumoCicloDrawerData } from './ResumoCicloEditorialPanel';
 
-export type AbaSaudeDrawer = 'ajustes' | 'ritmo';
+export type AbaSaudeDrawer = 'ciclo' | 'ajustes' | 'ritmo';
 
 export interface PlanejamentoSaudeDrawerProps {
   open: boolean;
@@ -27,6 +28,7 @@ export interface PlanejamentoSaudeDrawerProps {
   onQueroFazerAMais?: (aviso: AvisoOrientacao) => void;
   onLimparDestaque?: () => void;
   continuidade: Continuidade<unknown> | null | undefined;
+  resumoCiclo?: ResumoCicloDrawerData | null;
   onVerAnalise: () => void;
 }
 
@@ -42,9 +44,11 @@ export function PlanejamentoSaudeDrawer({
   onQueroFazerAMais,
   onLimparDestaque,
   continuidade,
+  resumoCiclo = null,
   onVerAnalise,
 }: PlanejamentoSaudeDrawerProps) {
   const baseId = useId();
+  const tabCicloId = `${baseId}-tab-ciclo`;
   const tabAjustesId = `${baseId}-tab-ajustes`;
   const tabRitmoId = `${baseId}-tab-ritmo`;
   const panelId = `${baseId}-panel`;
@@ -91,8 +95,31 @@ export function PlanejamentoSaudeDrawer({
         <div
           role="tablist"
           aria-label="Seções de saúde do planejamento"
-          className="grid grid-cols-2 gap-1 rounded-[var(--radius-input)] bg-[var(--surface-subtle)] p-1"
+          className={cn(
+            'grid gap-1 rounded-[var(--radius-input)] bg-[var(--surface-subtle)] p-1',
+            resumoCiclo ? 'grid-cols-3' : 'grid-cols-2',
+          )}
         >
+          {resumoCiclo ? (
+            <button
+              id={tabCicloId}
+              type="button"
+              role="tab"
+              aria-selected={abaAtiva === 'ciclo'}
+              aria-controls={panelId}
+              onClick={() => onAbaChange('ciclo')}
+              className={cn(
+                'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                abaAtiva === 'ciclo'
+                  ? 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                  : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              <Text variant="label" as="span" className="text-current">
+                Ciclo
+              </Text>
+            </button>
+          ) : null}
           <button
             id={tabAjustesId}
             type="button"
@@ -150,9 +177,11 @@ export function PlanejamentoSaudeDrawer({
         <div
           id={panelId}
           role="tabpanel"
-          aria-labelledby={abaAtiva === 'ajustes' ? tabAjustesId : tabRitmoId}
+          aria-labelledby={abaAtiva === 'ciclo' ? tabCicloId : abaAtiva === 'ajustes' ? tabAjustesId : tabRitmoId}
         >
-          {abaAtiva === 'ajustes' ? (
+          {abaAtiva === 'ciclo' && resumoCiclo ? (
+            <ResumoCicloEditorialPanel data={resumoCiclo} />
+          ) : abaAtiva === 'ajustes' ? (
             <div className="stack-sm">
               <Text variant="meta" as="p">
                 Meta do período · cada indicador é independente.

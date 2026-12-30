@@ -2483,6 +2483,28 @@ var ROTULO_REDE_DO_FILTRO = {
   "tiktok-video": "TikTok (v\xEDdeo)",
   "tiktok-carrossel": "TikTok (carrossel)"
 };
+var NOMES_DE_REDE = {
+  instagram: "instagram",
+  tiktok: "tiktok",
+  youtube: "youtube",
+  blog: "blog",
+  site: "blog",
+  "blog/site": "blog",
+  blogsite: "blog",
+  "blog-site": "blog"
+};
+function inferirRedePeloNome(nome) {
+  if (!nome) return null;
+  return NOMES_DE_REDE[platformKey(nome)] ?? null;
+}
+function nomeIndicaBlog(nome) {
+  return inferirRedePeloNome(nome) === "blog";
+}
+function redeDaConta(conta) {
+  if (!conta) return null;
+  if (conta.rede === "outra" && nomeIndicaBlog(conta.nome)) return "blog";
+  return conta.rede ?? inferirRedePeloNome(conta.nome);
+}
 
 // ../src/features/editorial/lib/destinations.ts
 function mesmoDestino(ref, plataforma) {
@@ -3138,6 +3160,17 @@ var LIMITES_CONCENTRACAO_PADRAO = {
   assuntoFracaoMax: 1 / 3,
   assuntoMinPautas: 3
 };
+
+// ../src/features/editorial/lib/vigencias.ts
+function resolverVigenciaNaData(vigencias, dataRef) {
+  if (!vigencias || vigencias.length === 0) return null;
+  const ref = dataRef.slice(0, 10);
+  const ordenadasLista = [...vigencias].filter((v) => {
+    const d = (v.vigenteDesde ?? v.vigente_desde ?? "").slice(0, 10);
+    return Boolean(d) && d <= ref;
+  }).sort((a, b) => (a.vigenteDesde ?? a.vigente_desde ?? "").localeCompare(b.vigenteDesde ?? b.vigente_desde ?? ""));
+  return ordenadasLista.at(-1) ?? null;
+}
 
 // ../src/features/editorial/lib/metaDoPeriodo.ts
 var MESES = {
@@ -4217,7 +4250,7 @@ var CONTENT_LIST_COLUMNS = [
   "deleted_at",
   "created_at",
   "updated_at",
-  "content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, status, post_url, post_codigo, legenda_propria, conta_na_grade)"
+  "content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, formato_publicacao, status, post_url, post_codigo, legenda_propria, conta_na_grade)"
 ].join(", ");
 function displayStatus(row, hoje = todaySaoPaulo()) {
   const status = normalizeStatus(row.status);
@@ -4513,10 +4546,11 @@ function registerAgenda(server) {
           janela: janelaSchema.optional(),
           legenda: z.string().optional(),
           hashtags: z.string().optional(),
-          tipo: z.enum(["post", "repost"]).default("post"),
+          tipo: z.enum(["post", "repost", "teste"]).default("post"),
+          origem_publicacao: z.enum(["exclusivo", "republicacao", "teste"]).nullable().optional(),
           status: statusPublicacaoSchema.optional(),
           link_do_post: z.string().nullable().optional(),
-          conta_na_grade: z.boolean().optional().describe("No repost, false deixa essa sa\xEDda fora da grade")
+          conta_na_grade: z.boolean().optional().describe("No repost ou teste, false deixa essa sa\xEDda fora da grade")
         })).optional()
       }
     },
@@ -4560,11 +4594,12 @@ function registerAgenda(server) {
           publish_time: date ? horaEscolhida(item.hora ?? args.hora, item.janela ?? args.janela) ?? null : null,
           publish_date_enabled: Boolean(date),
           publication_kind: item.tipo,
+          ...item.origem_publicacao !== void 0 ? { origem_publicacao: item.origem_publicacao } : {},
           updated_at: now,
           ...item.legenda !== void 0 ? { legenda: item.legenda, legenda_propria: true } : {},
           ...item.hashtags !== void 0 ? { hashtags: item.hashtags } : {},
           ...item.status !== void 0 ? { status: item.status } : {},
-          ...item.conta_na_grade !== void 0 ? { conta_na_grade: item.conta_na_grade } : {},
+          ...item.conta_na_grade !== void 0 ? { conta_na_grade: item.conta_na_grade } : item.tipo === "teste" ? { conta_na_grade: false } : {},
           ...item.link_do_post !== void 0 ? {
             post_url: item.link_do_post || null,
             post_codigo: parsePostCode(item.link_do_post)
@@ -5687,6 +5722,8 @@ function registerConfigEditorial(server) {
             frequencia_unidade: z3.enum(["semana", "quinzena", "mes", "bimestre", "trimestre", "semestre"]).default("semana"),
             data_referencia: dateSchema3.nullable().optional(),
             obrigatoriedade: z3.enum(["obrigatorio", "preferencial", "opcional"]).default("obrigatorio"),
+            tipo_vaga: z3.enum(["regular", "adicional"]).default("regular"),
+            ocupa_vaga_familia: z3.boolean().default(true),
             observacoes: z3.string().nullable().optional()
           })).optional(),
           atualizar: z3.array(z3.object({
@@ -5697,10 +5734,52 @@ function registerConfigEditorial(server) {
             frequencia_unidade: z3.enum(["semana", "quinzena", "mes", "bimestre", "trimestre", "semestre"]).optional(),
             data_referencia: dateSchema3.nullable().optional(),
             obrigatoriedade: z3.enum(["obrigatorio", "preferencial", "opcional"]).optional(),
+            tipo_vaga: z3.enum(["regular", "adicional"]).optional(),
+            ocupa_vaga_familia: z3.boolean().optional(),
             ativo: z3.boolean().optional()
           })).optional(),
           remover_ids: z3.array(z3.string().min(1)).optional()
         }).optional(),
+        distribuicao_ciclo: z3.object({
+          criar: z3.array(z3.object({
+            nome: z3.string().min(1),
+            modo_ciclo: z3.enum(["encadeado", "movel"]).default("encadeado"),
+            periodo_dias: z3.number().int().min(7).max(365).default(28),
+            data_ancora: dateSchema3.default("2026-12-28"),
+            vigente_desde: dateSchema3.nullable().optional(),
+            vigente_ate: dateSchema3.nullable().optional(),
+            plataforma: z3.string().nullable().optional(),
+            formato: z3.string().nullable().optional(),
+            origem_publicacao: z3.enum(["todos", "exclusivo", "republicacao"]).default("todos"),
+            alvo_tipo: z3.enum(["familia", "serie", "quadro", "pilar", "independentes", "tema", "otica"]),
+            alvo_id: z3.string().nullable().optional(),
+            excluir_series_ids: z3.array(z3.string()).optional(),
+            incluir_series_ids: z3.array(z3.string()).optional(),
+            minimo: z3.number().int().min(0).nullable().optional(),
+            desejado: z3.number().int().min(0).nullable().optional(),
+            maximo: z3.number().int().min(0).nullable().optional(),
+            tipo_vaga: z3.enum(["regular", "adicional", "transversal"]).default("regular"),
+            rotacao_filhos: z3.boolean().default(true),
+            observacoes: z3.string().nullable().optional()
+          })).optional(),
+          atualizar: z3.array(z3.object({
+            id: z3.string().min(1),
+            nome: z3.string().min(1).optional(),
+            ativo: z3.boolean().optional(),
+            vigente_desde: dateSchema3.nullable().optional(),
+            vigente_ate: dateSchema3.nullable().optional(),
+            minimo: z3.number().int().min(0).nullable().optional(),
+            desejado: z3.number().int().min(0).nullable().optional(),
+            maximo: z3.number().int().min(0).nullable().optional(),
+            excluir_series_ids: z3.array(z3.string()).optional(),
+            incluir_series_ids: z3.array(z3.string()).optional(),
+            tipo_vaga: z3.enum(["regular", "adicional", "transversal"]).optional(),
+            rotacao_filhos: z3.boolean().optional(),
+            observacoes: z3.string().nullable().optional()
+          })).optional(),
+          remover_ids: z3.array(z3.string().min(1)).optional()
+        }).optional(),
+        cenarios_capacidade: z3.record(z3.string(), z3.unknown()).nullable().optional().describe("Presets reutiliz\xE1veis (recuperacao, minimo, desejado, ampliado)"),
         simular: z3.boolean().default(false).describe("true = retorna pr\xE9via das altera\xE7\xF5es sem gravar"),
         rede_referencia: z3.string().nullable().optional().describe("Nome ou id da plataforma de refer\xEAncia (null limpa)"),
         dias_gravacao: z3.array(z3.number().int().min(1).max(7)).optional().describe("Dias ISO da semana (1=seg ... 7=dom)"),
@@ -5726,6 +5805,8 @@ function registerConfigEditorial(server) {
           maximo_semanal: z3.number().int().min(0).max(100).nullable().optional(),
           parcelas_formato: z3.record(z3.string(), z3.number().int().min(0).max(100)).nullable().optional(),
           faixas_formato: z3.record(z3.string(), z3.unknown()).nullable().optional(),
+          metas_origem: z3.record(z3.string(), z3.unknown()).nullable().optional().describe("Faixas semanais para exclusivo e republicacao nesta conta"),
+          regras_dias_semana: z3.record(z3.string(), z3.unknown()).nullable().optional().describe("Regras di\xE1rias espec\xEDficas desta conta (por formato/origem)"),
           remover: z3.boolean().optional()
         })).optional(),
         pausas: z3.object({
@@ -5757,6 +5838,7 @@ function registerConfigEditorial(server) {
       if (args.reserva_fora_series_semanal !== void 0) patchConta.reserva_fora_series_semanal = args.reserva_fora_series_semanal;
       if (args.reserva_oportunidades_semanal !== void 0) patchConta.reserva_oportunidades_semanal = args.reserva_oportunidades_semanal;
       if (args.regras_dias_semana !== void 0) patchConta.regras_dias_semana = args.regras_dias_semana;
+      if (args.cenarios_capacidade !== void 0) patchConta.cenarios_capacidade = args.cenarios_capacidade;
       if (args.simular) {
         return json({
           simulado: true,
@@ -5764,7 +5846,8 @@ function registerConfigEditorial(server) {
           vigencia: args.vigencia ?? null,
           metas_conta: args.metas_conta ?? null,
           pausas: args.pausas ?? null,
-          compromissos: args.compromissos ?? null
+          compromissos: args.compromissos ?? null,
+          distribuicao_ciclo: args.distribuicao_ciclo ?? null
         });
       }
       if (args.rede_referencia !== void 0) {
@@ -5798,6 +5881,8 @@ function registerConfigEditorial(server) {
             frequencia_unidade: c.frequencia_unidade,
             data_referencia: c.data_referencia ?? null,
             obrigatoriedade: c.obrigatoriedade,
+            tipo_vaga: c.tipo_vaga,
+            ocupa_vaga_familia: c.ocupa_vaga_familia,
             ativo: true,
             observacoes: c.observacoes ?? null,
             updated_at: nowIso()
@@ -5813,6 +5898,52 @@ function registerConfigEditorial(server) {
           check("remover compromissos", await session.client.from("compromissos_editoriais").delete().in("id", args.compromissos.remover_ids).eq("user_id", session.userId));
         }
         resumo.compromissos = { criados: criadosComp, atualizados: atualizadosComp, removidos: args.compromissos.remover_ids ?? [] };
+      }
+      if (args.distribuicao_ciclo) {
+        const criadosCiclo = [];
+        const atualizadosCiclo = [];
+        for (const r of args.distribuicao_ciclo.criar ?? []) {
+          const rid = newId();
+          await writeCompat("criar regra distribui\xE7\xE3o ciclo", {
+            id: rid,
+            user_id: session.userId,
+            nome: r.nome.trim(),
+            ativo: true,
+            modo_ciclo: r.modo_ciclo,
+            periodo_dias: r.periodo_dias,
+            data_ancora: r.data_ancora,
+            vigente_desde: r.vigente_desde ?? null,
+            vigente_ate: r.vigente_ate ?? null,
+            platform_id: r.plataforma ? resolvePlatform(lookups, r.plataforma) : null,
+            formato: r.formato ?? null,
+            origem_publicacao: r.origem_publicacao,
+            alvo_tipo: r.alvo_tipo,
+            alvo_id: r.alvo_id ?? null,
+            excluir_series_ids: r.excluir_series_ids ?? [],
+            incluir_series_ids: r.incluir_series_ids ?? [],
+            minimo: r.minimo ?? null,
+            desejado: r.desejado ?? null,
+            maximo: r.maximo ?? null,
+            tipo_vaga: r.tipo_vaga,
+            rotacao_filhos: r.rotacao_filhos,
+            observacoes: r.observacoes ?? null,
+            updated_at: nowIso()
+          }, (payload) => session.client.from("editorial_distribuicao_ciclo").insert(payload));
+          criadosCiclo.push(rid);
+        }
+        for (const r of args.distribuicao_ciclo.atualizar ?? []) {
+          const { id: rid, ...rest } = r;
+          await writeCompat("atualizar regra distribui\xE7\xE3o ciclo", { ...rest, updated_at: nowIso() }, (payload) => session.client.from("editorial_distribuicao_ciclo").update(payload).eq("id", rid).eq("user_id", session.userId));
+          atualizadosCiclo.push(rid);
+        }
+        if (args.distribuicao_ciclo.remover_ids?.length) {
+          check("remover regras distribui\xE7\xE3o ciclo", await session.client.from("editorial_distribuicao_ciclo").delete().in("id", args.distribuicao_ciclo.remover_ids).eq("user_id", session.userId));
+        }
+        resumo.distribuicao_ciclo = {
+          criados: criadosCiclo,
+          atualizados: atualizadosCiclo,
+          removidos: args.distribuicao_ciclo.remover_ids ?? []
+        };
       }
       if (args.vigencia) {
         const v = args.vigencia;
@@ -5852,7 +5983,9 @@ function registerConfigEditorial(server) {
               ...item.limite_semanal !== void 0 ? { limite_semanal: item.limite_semanal } : {},
               ...item.maximo_semanal !== void 0 ? { maximo_semanal: item.maximo_semanal } : {},
               ...item.parcelas_formato !== void 0 ? { parcelas_formato: item.parcelas_formato } : {},
-              ...item.faixas_formato !== void 0 ? { faixas_formato: item.faixas_formato } : {}
+              ...item.faixas_formato !== void 0 ? { faixas_formato: item.faixas_formato } : {},
+              ...item.metas_origem !== void 0 ? { metas_origem: item.metas_origem } : {},
+              ...item.regras_dias_semana !== void 0 ? { regras_dias_semana: item.regras_dias_semana } : {}
             };
             omitidas.push(...await writeCompat("editorial_conta_meta", rowMeta, (row) => session.client.from("editorial_conta_meta").upsert(row, { onConflict: "user_id,platform_id,vigente_desde" })));
             salvas.push(lookups.platformName(platformId));
@@ -7537,10 +7670,20 @@ function viewDaProporcao(proporcao) {
   }
   return { distribuicao: proporcao, soma: somaDe(proporcao), por_etapa: porEtapa };
 }
-async function distribuicaoView(session) {
-  const { data, error } = await session.client.from("editorial_conta").select("proporcao_funcoes").eq("user_id", session.userId).maybeSingle();
-  if (error) return { distribuicao: null, soma: 0, por_etapa: null };
-  return viewDaProporcao(lerProporcao(data?.proporcao_funcoes));
+async function distribuicaoView(session, dataReferencia) {
+  const ref = (dataReferencia ?? todaySaoPaulo()).slice(0, 10);
+  const [contaRes, vigRes] = await Promise.all([
+    session.client.from("editorial_conta").select("proporcao_funcoes").eq("user_id", session.userId).maybeSingle(),
+    session.client.from("editorial_vigencia").select("vigente_desde, proporcao_funcoes").eq("user_id", session.userId).lte("vigente_desde", ref).order("vigente_desde", { ascending: true })
+  ]);
+  if (contaRes.error) return { distribuicao: null, soma: 0, por_etapa: null };
+  const vigencias = !vigRes.error && Array.isArray(vigRes.data) ? vigRes.data : [];
+  const vigenciaAtiva = vigencias.at(-1) ?? null;
+  const proporcaoEfetiva = vigenciaAtiva?.proporcao_funcoes != null ? vigenciaAtiva.proporcao_funcoes : contaRes.data?.proporcao_funcoes;
+  return {
+    ...viewDaProporcao(lerProporcao(proporcaoEfetiva)),
+    vigente_desde: typeof vigenciaAtiva?.vigente_desde === "string" ? vigenciaAtiva.vigente_desde.slice(0, 10) : null
+  };
 }
 function registerEditorial(server) {
   server.registerTool(
@@ -9790,6 +9933,7 @@ import { z as z7 } from "zod";
 
 // ../src/features/planejamento/lib/capacidadeProducao.ts
 var FATOR_DISPONIBILIDADE = {
+  recuperacao: 0.45,
   reduzida: 0.6,
   normal: 1,
   ampliada: 1.3,
@@ -9829,6 +9973,49 @@ function resolverEnergia2(content, series) {
     if (s.energiaPadrao) return s.energiaPadrao;
   }
   return null;
+}
+function resolverFluxo(content, series) {
+  if (content.fluxoProducao === "simplificado" || content.fluxoProducao === "completo") {
+    return content.fluxoProducao;
+  }
+  if (!content.seriesId) return "completo";
+  const porId = new Map(series.map((s) => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === "familia") continue;
+    if (s.fluxoProducaoPadrao === "simplificado" || s.fluxoProducaoPadrao === "completo") {
+      return s.fluxoProducaoPadrao;
+    }
+  }
+  return "completo";
+}
+function ehVideoLongo(content) {
+  const fmt = (content.formatoVisual ?? "").trim().toLowerCase();
+  if (fmt === "video longo" || fmt === "v\xEDdeo longo" || fmt === "video-longo" || fmt === "youtube longo") {
+    return true;
+  }
+  if (content.writingMode === "youtube") return true;
+  return (content.plataformas ?? []).some(
+    (p) => publicacaoAtiva(p) && p.formatoPublicacao === "video-longo"
+  );
+}
+function estimarEsforcoProducao(content, series = []) {
+  const energia = resolverEnergia2(content, series);
+  const fluxo = resolverFluxo(content, series);
+  const videoLongo = ehVideoLongo(content);
+  const baseExplicita = pontosDeEnergia(energia);
+  if (baseExplicita != null) {
+    let pontos = baseExplicita;
+    if (fluxo === "simplificado" && !videoLongo) {
+      pontos = Math.max(1, Math.round(pontos * 0.5 * 10) / 10);
+    }
+    if (videoLongo) {
+      pontos = Math.round((pontos + 1.5) * 10) / 10;
+    }
+    return { energia, pontos, estimativaConservadora: false, fluxo, videoLongo };
+  }
+  const fallback = videoLongo ? 3.5 : fluxo === "simplificado" ? 1 : PONTOS_MEDIOS_POR_ITEM;
+  return { energia: null, pontos: fallback, estimativaConservadora: true, fluxo, videoLongo };
 }
 function precisaDeProducao(content) {
   const status = normalizeContentStatus(content.status);
@@ -9910,18 +10097,16 @@ function calcularCapacidadeProducao(input) {
     if (!input.considerarTodosConteudos && !dataNaSemana) continue;
     const titulo = content.title?.trim() || content.id;
     if (precisaDeProducao(content)) {
-      const energia = resolverEnergia2(content, series);
-      const pontos = pontosDeEnergia(energia);
-      if (pontos == null) {
+      const est = estimarEsforcoProducao(content, series);
+      if (est.estimativaConservadora) {
         semEstimativaIds.push(content.id);
-      } else {
-        esforcoProducaoPontos += pontos;
       }
+      esforcoProducaoPontos = Math.round((esforcoProducaoPontos + est.pontos) * 10) / 10;
       itensProducao.push({
         contentId: content.id,
         titulo,
-        energia,
-        pontos,
+        energia: est.energia,
+        pontos: est.estimativaConservadora ? null : est.pontos,
         dataReferencia: dataNaSemana
       });
     } else {
@@ -10072,14 +10257,31 @@ function distribuicaoJanelaMovel(input) {
       if (publicado) semClassRealizado += 1;
     }
   }
+  for (const extra of input.itensExtras ?? []) {
+    const dataItem = dia3(extra.data);
+    if (!noPeriodo(dataItem, periodo)) continue;
+    if (extra.funcao) {
+      contPlanejado[extra.funcao] += 1;
+      totalPlanejado += 1;
+      if (extra.publicado) {
+        contRealizado[extra.funcao] += 1;
+        totalRealizado += 1;
+      }
+    } else {
+      semClassPlanejado += 1;
+      if (extra.publicado) semClassRealizado += 1;
+    }
+  }
   const planejado = montarMapaDistribuicao(contPlanejado, totalPlanejado);
   const realizado = montarMapaDistribuicao(contRealizado, totalRealizado);
+  const usarPlanejadoNoDesvio = totalRealizado === 0 && totalPlanejado > 0;
   const tendencia28d = FUNCOES.map((funcao) => {
     const metaRaw = proporcao?.[funcao];
     const metaPercentual = typeof metaRaw === "number" && Number.isFinite(metaRaw) ? metaRaw : null;
     const real = realizado.porFuncao[funcao];
     const plan = planejado.porFuncao[funcao];
-    const desvioPercentual = metaPercentual != null ? Math.round((real.percentual - metaPercentual) * 10) / 10 : null;
+    const referenciaPct = usarPlanejadoNoDesvio ? plan.percentual : real.percentual;
+    const desvioPercentual = metaPercentual != null ? Math.round((referenciaPct - metaPercentual) * 10) / 10 : null;
     let status = "sem-meta";
     if (desvioPercentual != null) {
       if (desvioPercentual < -TOLERANCIA_TENDENCIA_PP) status = "abaixo";
@@ -10815,9 +11017,49 @@ function diaNaSemanaAtivaQuinzena(dataIso, dataReferencia) {
   const semanaIndex = Math.floor(diff / 7);
   return (semanaIndex % 2 + 2) % 2 === 0;
 }
+function compromissoAtivoNaJanela(comp, inicio, fim) {
+  if (comp.ativo === false) return false;
+  if (comp.frequenciaUnidade === "quinzena" && comp.dataReferencia) {
+    const dias = listarDiasNoIntervalo(inicio, fim);
+    return dias.some((d) => diaNaSemanaAtivaQuinzena(d, comp.dataReferencia));
+  }
+  return true;
+}
+function montarItemParaCompromisso(input) {
+  const seriePorId2 = new Map((input.series ?? []).map((s) => [s.id, s]));
+  const caminhoSerieIds = [];
+  let cursor = input.serieId ?? null;
+  const visitados = /* @__PURE__ */ new Set();
+  while (cursor && !visitados.has(cursor)) {
+    visitados.add(cursor);
+    caminhoSerieIds.push(cursor);
+    cursor = seriePorId2.get(cursor)?.parentId ?? null;
+  }
+  const seriePaiId = caminhoSerieIds.length > 1 ? caminhoSerieIds[1] : null;
+  const ativas = (input.plataformas ?? []).filter(
+    (p) => p.status !== "nao_publicada" && p.status !== "removida" && p.publicationKind !== "teste"
+  );
+  const destinos = ativas.map((p) => ({
+    platformId: p.platformId,
+    formato: p.formatoPublicacao ?? input.formatoVisual ?? null,
+    publicationKind: p.publicationKind ?? null
+  }));
+  return {
+    id: input.id,
+    contentId: input.contentId ?? null,
+    data: input.data.slice(0, 10),
+    serieId: input.serieId ?? null,
+    seriePaiId,
+    caminhoSerieIds,
+    pilarId: input.pilarId ?? null,
+    platformIds: [...new Set(ativas.map((p) => p.platformId))],
+    formatos: input.formatoVisual ? [input.formatoVisual] : [],
+    destinos
+  };
+}
 function itemSatisfazCompromisso(item, comp) {
   if (comp.serieId) {
-    const bateSerie = item.serieId === comp.serieId || item.seriePaiId === comp.serieId;
+    const bateSerie = item.serieId === comp.serieId || item.seriePaiId === comp.serieId || (item.caminhoSerieIds ?? []).includes(comp.serieId);
     if (!bateSerie) return false;
   }
   if (comp.pilarId && item.pilarId !== comp.pilarId) {
@@ -10826,7 +11068,9 @@ function itemSatisfazCompromisso(item, comp) {
   const formatoAlvo = normFormato(comp.formato);
   if (comp.platformId && formatoAlvo) {
     if (item.destinos && item.destinos.length > 0) {
-      return item.destinos.some((d) => d.platformId === comp.platformId && normFormato(d.formato) === formatoAlvo);
+      return item.destinos.some(
+        (d) => d.publicationKind !== "teste" && d.platformId === comp.platformId && normFormato(d.formato) === formatoAlvo
+      );
     }
     const temPlat = (item.platformIds ?? []).includes(comp.platformId);
     const temFmt = (item.formatos ?? []).map(normFormato).includes(formatoAlvo);
@@ -10834,14 +11078,14 @@ function itemSatisfazCompromisso(item, comp) {
   }
   if (comp.platformId) {
     if (item.destinos && item.destinos.length > 0) {
-      return item.destinos.some((d) => d.platformId === comp.platformId);
+      return item.destinos.some((d) => d.publicationKind !== "teste" && d.platformId === comp.platformId);
     }
     return (item.platformIds ?? []).includes(comp.platformId);
   }
   if (formatoAlvo) {
     const formatosItem = [
       ...item.formatos ?? [],
-      ...(item.destinos ?? []).map((d) => d.formato ?? "")
+      ...(item.destinos ?? []).filter((d) => d.publicationKind !== "teste").map((d) => d.formato ?? "")
     ].map(normFormato);
     return formatosItem.includes(formatoAlvo);
   }
@@ -10853,6 +11097,8 @@ function projetarVagasCompromissos(input) {
   for (const comp of input.compromissos) {
     if (comp.ativo === false) continue;
     const obrigatoriedade = comp.obrigatoriedade ?? "obrigatorio";
+    const tipoVaga = comp.tipoVaga ?? "regular";
+    const ocupaVagaFamilia = comp.ocupaVagaFamilia !== false;
     const diasFixos = (comp.diasSemana ?? []).filter((d) => d >= 0 && d <= 6);
     if (diasFixos.length > 0) {
       for (const dia4 of dias) {
@@ -10877,6 +11123,8 @@ function projetarVagasCompromissos(input) {
             platformId: comp.platformId ?? null,
             formato: comp.formato ?? null,
             obrigatoriedade,
+            tipoVaga,
+            ocupaVagaFamilia,
             virtual: true
           });
         }
@@ -10910,11 +11158,513 @@ function projetarVagasCompromissos(input) {
         platformId: comp.platformId ?? null,
         formato: comp.formato ?? null,
         obrigatoriedade,
+        tipoVaga,
+        ocupaVagaFamilia,
         virtual: true
       });
     }
   }
   return vagas;
+}
+
+// ../src/features/editorial/lib/distribuicaoCiclo.ts
+function normFmt(v) {
+  if (!v) return null;
+  const s = v.trim().toLowerCase();
+  if (s === "reel" || s === "reels") return "reels";
+  if (s === "short" || s === "shorts" || s === "youtube shorts") return "short";
+  if (s === "video longo" || s === "v\xEDdeo longo" || s === "video-longo" || s === "youtube longo") return "video-longo";
+  if (s === "carrossel") return "carrossel";
+  if (s === "stories" || s === "story") return "stories";
+  return s;
+}
+function regraCicloVigenteNaData(regra, dataIso) {
+  if (regra.ativo === false) return false;
+  const d = dataIso.slice(0, 10);
+  if (regra.vigenteDesde && d < regra.vigenteDesde.slice(0, 10)) return false;
+  if (regra.vigenteAte && d > regra.vigenteAte.slice(0, 10)) return false;
+  return true;
+}
+function resolverJanelaDoCiclo(dataRef, regra) {
+  const ref = dataRef.slice(0, 10);
+  const periodo = Math.max(7, Math.trunc(regra.periodoDias || 28));
+  const totalSemanas = Math.max(1, Math.round(periodo / 7));
+  if (regra.modoCiclo === "movel") {
+    const fimDate2 = parseISO(ref);
+    const iniDate = addDays(fimDate2, -(periodo - 1));
+    return {
+      inicio: format(iniDate, "yyyy-MM-dd"),
+      fim: ref,
+      indiceCiclo: 0,
+      diaNoCiclo: periodo,
+      semanaNoCiclo: totalSemanas,
+      totalSemanas,
+      semanasRestantes: 1
+    };
+  }
+  const ancora = (regra.dataAncora || "2026-12-28").slice(0, 10);
+  const diff = differenceInCalendarDays(parseISO(ref), parseISO(ancora));
+  const indiceCiclo = Math.floor(diff / periodo);
+  const inicioDate = addDays(parseISO(ancora), indiceCiclo * periodo);
+  const fimDate = addDays(inicioDate, periodo - 1);
+  const diaNoCiclo = Math.max(1, Math.min(periodo, differenceInCalendarDays(parseISO(ref), inicioDate) + 1));
+  const semanaNoCiclo = Math.max(1, Math.min(totalSemanas, Math.ceil(diaNoCiclo / 7)));
+  const semanasRestantes = Math.max(1, totalSemanas - semanaNoCiclo + 1);
+  return {
+    inicio: format(inicioDate, "yyyy-MM-dd"),
+    fim: format(fimDate, "yyyy-MM-dd"),
+    indiceCiclo,
+    diaNoCiclo,
+    semanaNoCiclo,
+    totalSemanas,
+    semanasRestantes
+  };
+}
+function itemAtendeRegraCiclo(item, regra, ctx = {}) {
+  const series = ctx.series ?? [];
+  const caminhoIds = item.serieId ? caminhoDaSerie(item.serieId, series.map((s) => ({ id: s.id, parentId: s.parentId ?? null }))).map((n) => n.id) : [];
+  const excluidas = new Set(regra.excluirSeriesIds ?? []);
+  if (excluidas.size > 0 && caminhoIds.some((id) => excluidas.has(id))) {
+    return false;
+  }
+  const fmtAlvo = normFmt(regra.formato);
+  const origemAlvo = regra.origemPublicacao ?? "todos";
+  const destinosAtivos = (item.destinos ?? []).filter((d) => d.publicationKind !== "teste");
+  if (regra.platformId || fmtAlvo || origemAlvo !== "todos") {
+    if (destinosAtivos.length > 0) {
+      const bateDestino = destinosAtivos.some((d) => {
+        if (regra.platformId && d.platformId !== regra.platformId) return false;
+        if (fmtAlvo && normFmt(d.formato ?? item.formatoVisual) !== fmtAlvo) return false;
+        if (origemAlvo === "exclusivo" && d.origem !== "exclusivo") return false;
+        if (origemAlvo === "republicacao" && d.origem !== "republicacao") return false;
+        return true;
+      });
+      if (!bateDestino) return false;
+    } else {
+      if (regra.platformId && !(item.platformIds ?? []).includes(regra.platformId)) return false;
+      if (fmtAlvo && normFmt(item.formatoVisual) !== fmtAlvo) return false;
+    }
+  }
+  const incluidas = regra.incluirSeriesIds ?? [];
+  if (incluidas.length > 0 && caminhoIds.some((id) => incluidas.includes(id))) {
+    return true;
+  }
+  switch (regra.alvoTipo) {
+    case "independentes":
+      return !item.serieId;
+    case "pilar":
+      return Boolean(regra.alvoId) && item.pilarId === regra.alvoId;
+    case "familia":
+    case "serie":
+    case "quadro":
+      return Boolean(regra.alvoId) && caminhoIds.includes(regra.alvoId);
+    case "otica":
+      return Boolean(regra.alvoId) && (item.oticaIds ?? []).includes(regra.alvoId);
+    case "tema": {
+      if (!regra.alvoId) return false;
+      if ((item.temaIds ?? []).includes(regra.alvoId)) return true;
+      if ((ctx.temas?.length ?? 0) > 0 && (ctx.relacoesTemas?.length ?? 0) > 0) {
+        const assuntos = resolverAssuntosDoConteudo({
+          conteudo: { id: item.id, data: item.data, temaIds: item.temaIds ?? [] },
+          temas: ctx.temas ?? [],
+          relacoes: ctx.relacoesTemas ?? [],
+          obras: []
+        });
+        return assuntos.some((a) => a.chave === `tema:${regra.alvoId}`);
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+function avaliarDistribuicaoCiclo(input) {
+  const ref = input.dataReferencia.slice(0, 10);
+  const fator = typeof input.fatorDisponibilidadeCiclo === "number" && input.fatorDisponibilidadeCiclo > 0 ? input.fatorDisponibilidadeCiclo : 1;
+  const vigentes = input.regras.filter((r) => regraCicloVigenteNaData(r, ref));
+  const avaliacoes = [];
+  for (const regra of vigentes) {
+    const janela = resolverJanelaDoCiclo(ref, regra);
+    const semanaIni = format(addDays(parseISO(janela.inicio), (janela.semanaNoCiclo - 1) * 7), "yyyy-MM-dd");
+    const semanaFim = format(addDays(parseISO(semanaIni), 6), "yyyy-MM-dd");
+    const vistos = /* @__PURE__ */ new Set();
+    const vistosSemana = /* @__PURE__ */ new Set();
+    let realizado = 0;
+    let confirmado = 0;
+    let planejado = 0;
+    let sugerido = 0;
+    for (const item of input.itens) {
+      const d = item.data.slice(0, 10);
+      if (d < janela.inicio || d > janela.fim) continue;
+      const chave = item.contentId ?? item.id;
+      if (vistos.has(chave)) continue;
+      if (!itemAtendeRegraCiclo(item, regra, {
+        series: input.series,
+        temas: input.temas,
+        relacoesTemas: input.relacoesTemas
+      })) continue;
+      vistos.add(chave);
+      if (d >= semanaIni && d <= semanaFim) vistosSemana.add(chave);
+      if (item.estado === "publicado") realizado += 1;
+      else if (item.estado === "confirmado") confirmado += 1;
+      else if (item.estado === "planejado") planejado += 1;
+      else sugerido += 1;
+    }
+    const cumprido = vistos.size;
+    const cumpridoNaSemana = vistosSemana.size;
+    const minimo = regra.minimo ?? null;
+    const desejado = regra.desejado ?? null;
+    const maximo = regra.maximo ?? null;
+    const desejadoAjustado = desejado != null ? Math.max(minimo != null && fator >= 0.8 ? minimo : 0, Math.round(desejado * fator)) : null;
+    const alvoEfetivo = desejadoAjustado ?? minimo ?? 0;
+    const faltamNoCiclo = Math.max(0, alvoEfetivo - cumprido);
+    const limiteSemanal = regra.maxPorSemana != null ? regra.maxPorSemana : regra.tipoVaga === "transversal" && alvoEfetivo > 0 ? Math.max(1, Math.ceil(alvoEfetivo / Math.max(1, janela.totalSemanas))) : null;
+    const atingiuLimiteSemanal = limiteSemanal != null && cumpridoNaSemana >= limiteSemanal;
+    const alvoSemanaBruto = faltamNoCiclo > 0 ? Math.ceil(faltamNoCiclo / Math.max(1, janela.semanasRestantes)) : 0;
+    const alvoSemanaAtual = limiteSemanal != null ? Math.max(0, Math.min(alvoSemanaBruto, limiteSemanal - cumpridoNaSemana)) : alvoSemanaBruto;
+    const atingiuMinimo = minimo == null || cumprido >= Math.round(minimo * fator);
+    const atingiuDesejado = desejadoAjustado == null || cumprido >= desejadoAjustado;
+    const atingiuMaximo = maximo != null && cumprido >= maximo;
+    let status = "em-andamento";
+    if (maximo != null && cumprido > maximo) status = "acima-maximo";
+    else if (atingiuDesejado && alvoEfetivo > 0) status = "atingido";
+    else if (!atingiuMinimo && janela.semanasRestantes === 1) status = "abaixo-minimo";
+    avaliacoes.push({
+      regraId: regra.id,
+      nome: regra.nome,
+      alvoTipo: regra.alvoTipo,
+      alvoId: regra.alvoId ?? null,
+      tipoVaga: regra.tipoVaga,
+      transversal: regra.tipoVaga === "transversal",
+      janela,
+      minimo,
+      desejado,
+      desejadoAjustado,
+      maximo,
+      cumprido,
+      cumpridoNaSemana,
+      limiteSemanal,
+      atingiuLimiteSemanal,
+      realizado,
+      confirmado,
+      planejado,
+      sugerido,
+      faltamNoCiclo,
+      alvoSemanaAtual,
+      atingiuMinimo,
+      atingiuDesejado,
+      atingiuMaximo,
+      status
+    });
+  }
+  const regulares = avaliacoes.filter((a) => a.tipoVaga === "regular");
+  const adicionais = avaliacoes.filter((a) => a.tipoVaga === "adicional");
+  const transversais = avaliacoes.filter((a) => a.tipoVaga === "transversal");
+  return {
+    dataReferencia: ref,
+    janelaPrincipal: avaliacoes[0]?.janela ?? null,
+    regras: avaliacoes,
+    totais: {
+      regularesMeta: regulares.reduce((acc, r) => acc + (r.desejadoAjustado ?? r.minimo ?? 0), 0),
+      regularesCumprido: regulares.reduce((acc, r) => acc + r.cumprido, 0),
+      adicionaisMeta: adicionais.reduce((acc, r) => acc + (r.desejadoAjustado ?? r.minimo ?? 0), 0),
+      adicionaisCumprido: adicionais.reduce((acc, r) => acc + r.cumprido, 0),
+      transversaisTotal: transversais.length,
+      transversaisAtendidas: transversais.filter((t) => t.atingiuDesejado || t.cumprido > 0).length
+    }
+  };
+}
+
+// ../src/features/editorial/lib/publicacoes.ts
+var ROTULO_FORMATO = {
+  reels: "Reels",
+  short: "Shorts",
+  "video-longo": "V\xEDdeo longo",
+  carrossel: "Carrossel",
+  "post-estatico": "Post est\xE1tico",
+  stories: "Stories",
+  live: "Live",
+  "sem-classificacao": "Sem formato"
+};
+function rotuloDoFormato(formato, rede) {
+  if (formato === "reels" && rede === "tiktok") return "V\xEDdeo";
+  if (formato.startsWith("outro:")) return formato.slice("outro:".length);
+  return ROTULO_FORMATO[formato] ?? formato;
+}
+var FORMATOS_CONHECIDOS = {
+  reels: "reels",
+  reel: "reels",
+  short: "short",
+  shorts: "short",
+  "video longo": "video-longo",
+  "video-longo": "video-longo",
+  longo: "video-longo",
+  carrossel: "carrossel",
+  "post estatico": "post-estatico",
+  "post-estatico": "post-estatico",
+  estatico: "post-estatico",
+  stories: "stories",
+  story: "stories",
+  live: "live"
+};
+function formatoNoYoutube(content, publicacao) {
+  if (publicacao?.formatoPublicacao === "short" || publicacao?.formatoPublicacao === "video-longo") {
+    return { formato: publicacao.formatoPublicacao, origem: "escolhido" };
+  }
+  const escrito = normalizarFormato(content.formatoVisual);
+  const conhecido = escrito ? FORMATOS_CONHECIDOS[escrito] : void 0;
+  if (conhecido === "video-longo") return { formato: "video-longo", origem: "conteudo" };
+  if (conhecido === "reels" || conhecido === "short") return { formato: "short", origem: "conteudo" };
+  return { formato: !escrito && content.writingMode === "youtube" ? "video-longo" : "short", origem: "deduzido" };
+}
+function formatoDaPublicacao2(content, rede, publicacao) {
+  const escrito = normalizarFormato(content.formatoVisual);
+  if (rede === "youtube" && FORMATOS_CONHECIDOS[escrito] !== "live") return formatoNoYoutube(content, publicacao).formato;
+  if (publicacao?.formatoPublicacao) return publicacao.formatoPublicacao;
+  let formato = escrito ? FORMATOS_CONHECIDOS[escrito] ?? `outro:${escrito}` : null;
+  if (!formato && content.writingMode === "youtube") formato = "video-longo";
+  if (!formato && content.writingMode === "carrossel") formato = "carrossel";
+  if (formato === "reels" && rede === "youtube") return "short";
+  return formato ?? "sem-classificacao";
+}
+
+// ../src/features/editorial/lib/metasPorConta.ts
+function linhaDaContaEm(linhas, dia4) {
+  let vale = null;
+  for (const linha of linhas) {
+    if (linha.vigenteDesde > dia4) break;
+    vale = linha;
+  }
+  return vale;
+}
+
+// ../src/features/editorial/lib/exclusividadeProducao.ts
+function diaIso4(value) {
+  if (!value) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return m?.[1] ?? null;
+}
+function publicacaoElegivel(p) {
+  const st = normalizePublicacaoStatus(p.status);
+  return st !== "nao_publicada" && st !== "removida";
+}
+function classificarOrigemPublicacao(input) {
+  const { content, publicacao, redeReferenciaId, contas = [] } = input;
+  if (publicacao.origemPublicacao === "teste") {
+    return { classificacao: "teste", plataformaOrigemId: publicacao.platformId, origemManual: true };
+  }
+  if (publicacao.origemPublicacao === "exclusivo") {
+    return { classificacao: "exclusivo", plataformaOrigemId: publicacao.platformId, origemManual: true };
+  }
+  if (publicacao.origemPublicacao === "republicacao") {
+    return { classificacao: "republicacao", plataformaOrigemId: redeReferenciaId ?? null, origemManual: true };
+  }
+  const kind = publicacao.publicationKind ?? "post";
+  if (kind === "teste") {
+    return { classificacao: "teste", plataformaOrigemId: publicacao.platformId, origemManual: false };
+  }
+  const ciclo = cicloDaPublicacao(publicacao);
+  if (kind === "repost" || ciclo > 1) {
+    return { classificacao: "republicacao", plataformaOrigemId: redeReferenciaId ?? null, origemManual: false };
+  }
+  const contaPorId = new Map(contas.map((c) => [c.id, c]));
+  const ativosCiclo1 = (content.plataformas ?? []).filter((p) => {
+    if (!publicacaoElegivel(p)) return false;
+    if ((p.publicationKind ?? "post") === "teste") return false;
+    if ((p.publicationKind ?? "post") === "repost" || cicloDaPublicacao(p) > 1) return false;
+    const rede = redeDaConta(contaPorId.get(p.platformId) ?? null);
+    const fmt = formatoDaPublicacao2(
+      { formatoVisual: content.formatoVisual ?? null, writingMode: content.writingMode },
+      rede,
+      p
+    );
+    return fmt !== "stories";
+  });
+  const plataformasUnicas = [...new Set(ativosCiclo1.map((p) => p.platformId))];
+  if (plataformasUnicas.length <= 1) {
+    return {
+      classificacao: "exclusivo",
+      plataformaOrigemId: publicacao.platformId,
+      origemManual: false
+    };
+  }
+  const temRef = Boolean(redeReferenciaId && plataformasUnicas.includes(redeReferenciaId));
+  const ehYoutubeLongo = ativosCiclo1.some((p) => {
+    const rede = redeDaConta(contaPorId.get(p.platformId) ?? null);
+    return formatoDaPublicacao2(
+      { formatoVisual: content.formatoVisual ?? null, writingMode: content.writingMode },
+      rede,
+      p
+    ) === "video-longo";
+  });
+  let plataformaOrigemId;
+  if (temRef && !ehYoutubeLongo) {
+    plataformaOrigemId = redeReferenciaId;
+  } else {
+    const ordenados = [...ativosCiclo1].sort((a, b) => {
+      const da = diaIso4(a.realizadaManualEm ?? a.realizadaApiEm ?? a.publishDate) ?? "9999-99-99";
+      const db = diaIso4(b.realizadaManualEm ?? b.realizadaApiEm ?? b.publishDate) ?? "9999-99-99";
+      return da.localeCompare(db);
+    });
+    plataformaOrigemId = ordenados[0]?.platformId ?? publicacao.platformId;
+  }
+  return {
+    classificacao: publicacao.platformId === plataformaOrigemId ? "original-multidestino" : "republicacao",
+    plataformaOrigemId,
+    origemManual: false
+  };
+}
+function resumoProducaoEDistribuicao(input) {
+  const { periodo, redeReferenciaId } = input;
+  const contasAtivas = input.contas.filter((c) => c.ativo !== false);
+  const contaPorId = new Map(contasAtivas.map((c) => [c.id, c]));
+  const prodPorFormato = /* @__PURE__ */ new Map();
+  const conteudosOriginaisVistos = /* @__PURE__ */ new Set();
+  const conteudosRealizados = /* @__PURE__ */ new Set();
+  const conteudosTesteApenas = /* @__PURE__ */ new Set();
+  const porPlat = /* @__PURE__ */ new Map();
+  for (const c of contasAtivas) {
+    porPlat.set(c.id, {
+      total: 0,
+      realizadas: 0,
+      previstas: 0,
+      exclusivas: 0,
+      originaisMultiplataforma: 0,
+      republicacoes: 0,
+      testes: 0,
+      porFormato: /* @__PURE__ */ new Map()
+    });
+  }
+  for (const content of input.contents) {
+    if (content.deletedAt || content.archivedAt) continue;
+    if (content.versaoVigente === false) continue;
+    const plats = (content.plataformas ?? []).filter(publicacaoElegivel);
+    let entrouRegularNoPeriodo = false;
+    let entrouTesteNoPeriodo = false;
+    let algumaRealizada = false;
+    for (const pub of plats) {
+      const st = normalizePublicacaoStatus(pub.status);
+      const realizada = st === "publicada";
+      const dataPub = realizada ? diaIso4(pub.realizadaManualEm) ?? diaIso4(pub.realizadaApiEm) ?? diaIso4(pub.publishDate) ?? diaIso4(content.postedAt) ?? diaIso4(content.publishDate) : diaIso4(pub.publishDate) ?? diaIso4(content.publishDate);
+      if (!dataPub || dataPub < periodo.inicio || dataPub > periodo.fim) continue;
+      const conta = contaPorId.get(pub.platformId);
+      const rede = redeDaConta(conta ?? null);
+      const fmt = formatoDaPublicacao2(
+        { formatoVisual: content.formatoVisual ?? null, writingMode: content.writingMode },
+        rede,
+        pub
+      );
+      if (fmt === "stories") continue;
+      const { classificacao } = classificarOrigemPublicacao({
+        content,
+        publicacao: pub,
+        redeReferenciaId,
+        contas: contasAtivas
+      });
+      const acc = porPlat.get(pub.platformId);
+      if (classificacao === "teste") {
+        entrouTesteNoPeriodo = true;
+        if (acc) acc.testes += 1;
+        continue;
+      }
+      if (pub.contaNaGrade === false || content.contaNaGrade === false) continue;
+      entrouRegularNoPeriodo = true;
+      if (realizada) algumaRealizada = true;
+      if (acc) {
+        acc.total += 1;
+        if (realizada) acc.realizadas += 1;
+        else acc.previstas += 1;
+        if (classificacao === "exclusivo") acc.exclusivas += 1;
+        else if (classificacao === "original-multidestino") acc.originaisMultiplataforma += 1;
+        else if (classificacao === "republicacao") acc.republicacoes += 1;
+        const fAcc = acc.porFormato.get(fmt) ?? { total: 0, exclusivas: 0, republicacoes: 0 };
+        fAcc.total += 1;
+        if (classificacao === "exclusivo") fAcc.exclusivas += 1;
+        else if (classificacao === "republicacao") fAcc.republicacoes += 1;
+        acc.porFormato.set(fmt, fAcc);
+      }
+    }
+    if (!entrouRegularNoPeriodo && !entrouTesteNoPeriodo && plats.length === 0 && content.contaNaGrade !== false) {
+      const d = diaIso4(content.postedAt ?? content.publishDate);
+      if (d && d >= periodo.inicio && d <= periodo.fim) {
+        entrouRegularNoPeriodo = true;
+        if (content.postedAt) algumaRealizada = true;
+      }
+    }
+    if (entrouRegularNoPeriodo && !conteudosOriginaisVistos.has(content.id)) {
+      conteudosOriginaisVistos.add(content.id);
+      if (algumaRealizada) conteudosRealizados.add(content.id);
+      const fmtBase = formatoDaPublicacao2(
+        { formatoVisual: content.formatoVisual ?? null, writingMode: content.writingMode },
+        null,
+        null
+      );
+      prodPorFormato.set(fmtBase, (prodPorFormato.get(fmtBase) ?? 0) + 1);
+    } else if (entrouTesteNoPeriodo && !entrouRegularNoPeriodo) {
+      conteudosTesteApenas.add(content.id);
+    }
+  }
+  const diasNoPeriodo = Math.max(
+    1,
+    Math.round(((/* @__PURE__ */ new Date(`${periodo.fim}T12:00:00Z`)).getTime() - (/* @__PURE__ */ new Date(`${periodo.inicio}T12:00:00Z`)).getTime()) / 864e5) + 1
+  );
+  const fatorSemanas = diasNoPeriodo / 7;
+  const porPlataforma = contasAtivas.map((conta) => {
+    const acc = porPlat.get(conta.id);
+    const rede = redeDaConta(conta);
+    const linhasPlat = (input.metasConta ?? []).filter((m) => m.platformId === conta.id).sort((a, b) => a.vigenteDesde.localeCompare(b.vigenteDesde));
+    const metaLinha = linhaDaContaEm(linhasPlat, periodo.inicio);
+    const metaTotal = metaLinha?.limiteSemanal != null ? Math.round(metaLinha.limiteSemanal * fatorSemanas) : null;
+    const escalarOrigem = (o) => o ? {
+      minimo: o.minimo != null ? Math.round(o.minimo * fatorSemanas) : null,
+      meta: o.meta != null ? Math.round(o.meta * fatorSemanas) : null,
+      maximo: o.maximo != null ? Math.round(o.maximo * fatorSemanas) : null
+    } : null;
+    return {
+      platformId: conta.id,
+      nome: conta.nome ?? conta.id,
+      total: acc.total,
+      realizadas: acc.realizadas,
+      previstas: acc.previstas,
+      exclusivas: acc.exclusivas,
+      originaisMultiplataforma: acc.originaisMultiplataforma,
+      republicacoes: acc.republicacoes,
+      testes: acc.testes,
+      metaTotal,
+      metaExclusivos: escalarOrigem(metaLinha?.metasOrigem?.exclusivo),
+      metaRepublicacoes: escalarOrigem(metaLinha?.metasOrigem?.republicacao),
+      porFormato: [...acc.porFormato.entries()].map(([formato, stats]) => ({
+        formato,
+        rotulo: rotuloDoFormato(formato, rede),
+        ...stats
+      }))
+    };
+  });
+  const temAlgumaMeta = porPlataforma.some((p) => p.metaTotal != null);
+  return {
+    periodo,
+    producoesOriginais: {
+      total: conteudosOriginaisVistos.size,
+      realizadas: conteudosRealizados.size,
+      previstas: conteudosOriginaisVistos.size - conteudosRealizados.size,
+      porFormato: [...prodPorFormato.entries()].map(([formato, total]) => ({
+        formato,
+        rotulo: rotuloDoFormato(formato, null),
+        total
+      })),
+      testesIndependentes: conteudosTesteApenas.size
+    },
+    distribuicao: {
+      totalPublicacoes: porPlataforma.reduce((s, p) => s + p.total, 0),
+      totalRealizadas: porPlataforma.reduce((s, p) => s + p.realizadas, 0),
+      totalPrevistas: porPlataforma.reduce((s, p) => s + p.previstas, 0),
+      totalExclusivas: porPlataforma.reduce((s, p) => s + p.exclusivas, 0),
+      totalRepublicacoes: porPlataforma.reduce((s, p) => s + p.republicacoes, 0),
+      totalTestes: porPlataforma.reduce((s, p) => s + p.testes, 0),
+      metaTotalPublicacoes: temAlgumaMeta ? porPlataforma.reduce((s, p) => s + (p.metaTotal ?? 0), 0) : null,
+      porPlataforma
+    }
+  };
 }
 
 // src/tools/diagnostico.ts
@@ -10934,9 +11684,11 @@ var BLOCOS = [
   "oticas",
   "focos",
   "compromissos",
-  "continuidade_tematica"
+  "continuidade_tematica",
+  "producao_vs_distribuicao",
+  "ciclo_28d"
 ];
-var DISPONIBILIDADES = ["normal", "reduzida", "ampliada", "pausa-gravacao"];
+var DISPONIBILIDADES = ["recuperacao", "normal", "reduzida", "ampliada", "pausa-gravacao"];
 function addDaysIso(date, days) {
   const value = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
@@ -11009,6 +11761,18 @@ async function carregarContextoEditorial(session, dataReferencia) {
     lerOpcional("content_obras", "content_id, biblioteca_item_id, relevancia", (cols) => client.from("content_obras").select(cols)),
     lerOpcional("biblioteca_items", "id, titulo, autor_diretor, nome_da_serie, serie_colecao", (cols) => client.from("biblioteca_items").select(cols).eq("user_id", userId).is("deleted_at", null).limit(3e3)),
     lerOpcional("continuidade_tematica", "*", (cols) => client.from("continuidade_tematica").select(cols).eq("user_id", userId))
+  ]);
+  const [metasContaRows, cicloRows] = await Promise.all([
+    lerOpcional(
+      "editorial_conta_meta",
+      "platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato, metas_origem, regras_dias_semana",
+      (cols) => client.from("editorial_conta_meta").select(cols).eq("user_id", userId).order("vigente_desde", { ascending: true })
+    ),
+    lerOpcional(
+      "editorial_distribuicao_ciclo",
+      "*",
+      (cols) => client.from("editorial_distribuicao_ciclo").select(cols).eq("user_id", userId)
+    )
   ]);
   const serieOticasMap = /* @__PURE__ */ new Map();
   for (const r of serieOticasRows) {
@@ -11130,6 +11894,8 @@ async function carregarContextoEditorial(session, dataReferencia) {
       publishDate: typeof p.publish_date === "string" ? p.publish_date : null,
       publishTime: typeof p.publish_time === "string" ? p.publish_time : null,
       status: typeof p.status === "string" ? p.status : void 0,
+      publicationKind: typeof p.publication_kind === "string" ? p.publication_kind : void 0,
+      formatoPublicacao: typeof p.formato_publicacao === "string" ? p.formato_publicacao : null,
       legenda: typeof p.legenda === "string" ? p.legenda : "",
       hashtags: typeof p.hashtags === "string" ? p.hashtags : "",
       contaNaGrade: p.conta_na_grade !== false
@@ -11220,6 +11986,8 @@ async function carregarContextoEditorial(session, dataReferencia) {
     frequenciaUnidade: c.frequencia_unidade ?? "semana",
     dataReferencia: typeof c.data_referencia === "string" ? c.data_referencia.slice(0, 10) : null,
     obrigatoriedade: c.obrigatoriedade ?? "obrigatorio",
+    tipoVaga: c.tipo_vaga === "adicional" ? "adicional" : "regular",
+    ocupaVagaFamilia: c.ocupa_vaga_familia !== false,
     ativo: c.ativo !== false
   }));
   const temasGrafo = temasRows.map((t) => ({
@@ -11270,6 +12038,9 @@ async function carregarContextoEditorial(session, dataReferencia) {
     pausas: pausasMapeadas,
     excecoesConcentracao: excecoes,
     vigenciaAtiva,
+    vigencias,
+    metasConta: metasContaRows,
+    distribuicaoCiclo: cicloRows,
     agenda,
     settings: settingsMapeadas
   };
@@ -11397,14 +12168,23 @@ function registerDiagnostico(server) {
         };
       }
       if (want.has("compromissos")) {
-        const itensNaGrade = ctx.contents.filter((c) => c.publishDate && c.publishDate.slice(0, 10) >= inicio && c.publishDate.slice(0, 10) <= fim).map((c) => ({
-          id: c.id,
-          contentId: c.id,
-          data: c.publishDate.slice(0, 10),
-          serieId: c.seriesId,
-          pilarId: c.pilarId,
-          formatos: c.formatoVisual ? [c.formatoVisual] : []
-        }));
+        const itensNaGrade = ctx.contents.filter((c) => {
+          const d = c.publishDate?.slice(0, 10);
+          if (d && d >= inicio && d <= fim) return true;
+          return c.plataformas.some((p) => p.publishDate && p.publishDate.slice(0, 10) >= inicio && p.publishDate.slice(0, 10) <= fim);
+        }).map((c) => {
+          const dataRefItem = c.publishDate?.slice(0, 10) ?? c.plataformas.find((p) => p.publishDate && p.publishDate.slice(0, 10) >= inicio && p.publishDate.slice(0, 10) <= fim)?.publishDate?.slice(0, 10) ?? inicio;
+          return montarItemParaCompromisso({
+            id: c.id,
+            contentId: c.id,
+            data: dataRefItem,
+            serieId: c.seriesId,
+            pilarId: c.pilarId,
+            formatoVisual: c.formatoVisual,
+            series: ctx.series,
+            plataformas: c.plataformas
+          });
+        });
         result.compromissos = {
           ativos: ctx.compromissosFixos.filter((c) => c.ativo !== false),
           vagas_abertas: projetarVagasCompromissos({
@@ -11432,7 +12212,7 @@ function registerDiagnostico(server) {
         result.continuidade_tematica = avaliarContinuidadeTematica({
           regras: ctx.regrasContinuidadeTematica,
           ultimaAparicaoPorAlvo: ultimaPorAlvo,
-          hoje
+          hoje: fim
         });
       }
       if (want.has("capacidade")) {
@@ -11453,7 +12233,7 @@ function registerDiagnostico(server) {
           ctx.series,
           void 0,
           ctx.temporadas,
-          hoje
+          inicio
         );
         result.capacidade = {
           producao_semana: capacidadeSemana,
@@ -11465,7 +12245,7 @@ function registerDiagnostico(server) {
           contents: ctx.contents,
           series: ctx.series,
           settings: ctx.settings,
-          hoje
+          hoje: fim
         });
       }
       if (want.has("conflitos")) {
@@ -11476,7 +12256,7 @@ function registerDiagnostico(server) {
           ctx.temporadas,
           ctx.pausas,
           intervalo,
-          hoje
+          inicio
         );
       }
       if (want.has("frequencias_compartilhadas") || want.has("continuidade")) {
@@ -11530,6 +12310,78 @@ function registerDiagnostico(server) {
           };
         }
       }
+      if (want.has("producao_vs_distribuicao")) {
+        result.producao_vs_distribuicao = resumoProducaoEDistribuicao({
+          contents: ctx.contents,
+          contas: ctx.lookups.platforms.map((p) => ({
+            id: String(p.id),
+            nome: String(p.nome ?? p.id),
+            ativo: p.ativo !== false
+          })),
+          periodo: intervalo,
+          redeReferenciaId: ctx.settings.redeReferenciaId,
+          metasConta: ctx.metasConta.map((m) => ({
+            platformId: String(m.platform_id),
+            vigenteDesde: String(m.vigente_desde).slice(0, 10),
+            limiteSemanal: typeof m.limite_semanal === "number" ? m.limite_semanal : null,
+            proporcaoFuncoes: null,
+            parcelasFormato: m.parcelas_formato && typeof m.parcelas_formato === "object" ? m.parcelas_formato : null,
+            minimoSemanal: typeof m.minimo_semanal === "number" ? m.minimo_semanal : null,
+            maximoSemanal: typeof m.maximo_semanal === "number" ? m.maximo_semanal : null,
+            metasOrigem: m.metas_origem && typeof m.metas_origem === "object" ? m.metas_origem : null,
+            regrasDiasSemana: m.regras_dias_semana && typeof m.regras_dias_semana === "object" ? m.regras_dias_semana : null
+          }))
+        });
+      }
+      if (want.has("ciclo_28d")) {
+        const regrasCiclo = ctx.distribuicaoCiclo.map((r) => ({
+          id: String(r.id),
+          nome: String(r.nome ?? ""),
+          ativo: r.ativo !== false,
+          modoCiclo: r.modo_ciclo === "movel" ? "movel" : "encadeado",
+          periodoDias: typeof r.periodo_dias === "number" ? r.periodo_dias : 28,
+          dataAncora: typeof r.data_ancora === "string" ? r.data_ancora.slice(0, 10) : "2026-12-28",
+          vigenteDesde: typeof r.vigente_desde === "string" ? r.vigente_desde.slice(0, 10) : null,
+          vigenteAte: typeof r.vigente_ate === "string" ? r.vigente_ate.slice(0, 10) : null,
+          platformId: typeof r.platform_id === "string" ? r.platform_id : null,
+          formato: typeof r.formato === "string" ? r.formato : null,
+          origemPublicacao: r.origem_publicacao === "exclusivo" || r.origem_publicacao === "republicacao" ? r.origem_publicacao : "todos",
+          alvoTipo: r.alvo_tipo,
+          alvoId: typeof r.alvo_id === "string" ? r.alvo_id : null,
+          excluirSeriesIds: Array.isArray(r.excluir_series_ids) ? r.excluir_series_ids : [],
+          incluirSeriesIds: Array.isArray(r.incluir_series_ids) ? r.incluir_series_ids : [],
+          minimo: typeof r.minimo === "number" ? r.minimo : null,
+          desejado: typeof r.desejado === "number" ? r.desejado : null,
+          maximo: typeof r.maximo === "number" ? r.maximo : null,
+          tipoVaga: r.tipo_vaga === "adicional" || r.tipo_vaga === "transversal" ? r.tipo_vaga : "regular",
+          rotacaoFilhos: r.rotacao_filhos !== false
+        }));
+        const itensCiclo = ctx.contents.filter((c) => c.publishDate || c.postedAt).map((c) => ({
+          id: c.id,
+          contentId: c.id,
+          data: String(c.postedAt ?? c.publishDate).slice(0, 10),
+          serieId: c.seriesId,
+          pilarId: c.pilarId,
+          formatoVisual: c.formatoVisual,
+          oticaIds: c.oticaIds,
+          temaIds: c.temaIds,
+          platformIds: c.plataformas.map((p) => p.platformId),
+          destinos: c.plataformas.map((p) => ({
+            platformId: p.platformId,
+            formato: p.formatoPublicacao ?? c.formatoVisual ?? null,
+            publicationKind: p.publicationKind ?? null
+          })),
+          estado: c.postedAt ? "publicado" : "confirmado"
+        }));
+        result.ciclo_28d = avaliarDistribuicaoCiclo({
+          regras: regrasCiclo,
+          itens: itensCiclo,
+          dataReferencia: inicio,
+          series: ctx.series,
+          temas: ctx.temasGrafo,
+          relacoesTemas: ctx.relacoesTemas
+        });
+      }
       return json(result);
     })
   );
@@ -11537,6 +12389,96 @@ function registerDiagnostico(server) {
 
 // src/tools/estrutura.ts
 import { z as z8 } from "zod";
+
+// ../src/features/editorial/lib/cenariosCapacidade.ts
+var POLITICA_RECUPERACAO_PADRAO = {
+  preservarObrigatorios: true,
+  preservarSomenteConfirmados: false,
+  apenasEstoquePronto: true,
+  suspenderCobrancas: true
+};
+var CENARIOS_CAPACIDADE_PADRAO = {
+  recuperacao: {
+    id: "recuperacao",
+    nome: "Recupera\xE7\xE3o",
+    descricao: "Para doen\xE7a, viagem, imprevistos ou indisponibilidade tempor\xE1ria. N\xE3o gera d\xEDvida nas semanas seguintes.",
+    disponibilidade: "recuperacao",
+    reelsRegularesMin: 3,
+    reelsRegularesMeta: 4,
+    reelsRegularesMax: 5,
+    adicionaisAtivos: "suspenso",
+    tiktokExclusivosMin: 0,
+    tiktokExclusivosMeta: 2,
+    tiktokExclusivosMax: 3,
+    fatorEnergia: 0.45,
+    politicaRecuperacao: POLITICA_RECUPERACAO_PADRAO
+  },
+  minimo: {
+    id: "minimo",
+    nome: "M\xEDnimo",
+    descricao: "Mant\xE9m const\xE2ncia essencial com carga reduzida.",
+    disponibilidade: "reduzida",
+    reelsRegularesMin: 6,
+    reelsRegularesMeta: 6,
+    reelsRegularesMax: 7,
+    adicionaisAtivos: "opcional",
+    tiktokExclusivosMin: 6,
+    tiktokExclusivosMeta: 6,
+    tiktokExclusivosMax: 7,
+    fatorEnergia: 0.7
+  },
+  desejado: {
+    id: "desejado",
+    nome: "Desejado",
+    descricao: "Opera\xE7\xE3o habitual do ciclo editorial.",
+    disponibilidade: "normal",
+    reelsRegularesMin: 8,
+    reelsRegularesMeta: 9,
+    reelsRegularesMax: 10,
+    adicionaisAtivos: "ativo",
+    tiktokExclusivosMin: 6,
+    tiktokExclusivosMeta: 7,
+    tiktokExclusivosMax: 14,
+    fatorEnergia: 1
+  },
+  ampliado: {
+    id: "ampliado",
+    nome: "Ampliado",
+    descricao: "Para campanhas, lan\xE7amentos ou semanas de maior disponibilidade.",
+    disponibilidade: "ampliada",
+    reelsRegularesMin: 10,
+    reelsRegularesMeta: 12,
+    reelsRegularesMax: 14,
+    adicionaisAtivos: "ativo",
+    tiktokExclusivosMin: 7,
+    tiktokExclusivosMeta: 10,
+    tiktokExclusivosMax: 14,
+    fatorEnergia: 1.3
+  }
+};
+function lerCenariosCapacidade(raw) {
+  const base = {
+    recuperacao: { ...CENARIOS_CAPACIDADE_PADRAO.recuperacao },
+    minimo: { ...CENARIOS_CAPACIDADE_PADRAO.minimo },
+    desejado: { ...CENARIOS_CAPACIDADE_PADRAO.desejado },
+    ampliado: { ...CENARIOS_CAPACIDADE_PADRAO.ampliado }
+  };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+  const obj = raw;
+  for (const id of ["recuperacao", "minimo", "desejado", "ampliado"]) {
+    const item = obj[id];
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      base[id] = {
+        ...base[id],
+        ...item,
+        id
+      };
+    }
+  }
+  return base;
+}
+
+// src/tools/estrutura.ts
 var DIAS2 = ["dom", "seg", "ter", "qua", "qui", "sex", "s\xE1b"];
 function today2() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(/* @__PURE__ */ new Date());
@@ -11578,7 +12520,9 @@ function descreverFaixas(vigente, metas, lookups, hoje) {
       meta: numeroDaFaixa(row, "limite_semanal"),
       maximo: numeroDaFaixa(row, "maximo_semanal"),
       formatos: row.parcelas_formato ?? null,
-      faixas_formato: row.faixas_formato ?? null
+      faixas_formato: row.faixas_formato ?? null,
+      metas_origem: row.metas_origem ?? null,
+      regras_dias_semana: row.regras_dias_semana ?? null
     }))
   };
 }
@@ -11649,7 +12593,7 @@ function registerEstrutura(server) {
       title: "Ver estrutura editorial",
       description: "Mostra o DNA da voz, os pilares, as s\xE9ries (com estrutura de roteiro, fun\xE7\xE3o padr\xE3o, formato, motivos e pilar principal; tipo fam\xEDlia/s\xE9rie/quadro, pai, \xE1rvore de quadros, temporadas, frequ\xEAncia detalhada, continuidade e legenda), os temas, as op\xE7\xF5es fechadas (formatos, janelas, energia), as fun\xE7\xF5es editoriais (antigo funil) com a distribui\xE7\xE3o desejada, as plataformas, as regras de ouro e os ajustes (rede de refer\xEAncia, destinos padr\xE3o, distribui\xE7\xE3o, estoque e faixas). Faixa geral: esfor\xE7o por roteiro. Conta e formato: por publica\xE7\xE3o. Grava\xE7\xE3o (reels, short, v\xEDdeo longo, v\xEDdeo do TikTok) e produ\xE7\xE3o (carrossel, imagem) saem do formato. Stories ficam fora. Meta de grava\xE7\xE3o vazia esconde a faixa. M\xE1ximo vazio avisa acima da meta. Nada bloqueia. Leia antes de escrever roteiros para manter a voz e o formato do perfil.",
       inputSchema: {
-        secoes: z8.array(z8.enum(["voz", "pilares", "series", "temas", "oticas", "focos", "compromissos", "opcoes", "funcoes", "plataformas", "regras", "ajustes"])).optional().describe("Vazio = tudo"),
+        secoes: z8.array(z8.enum(["voz", "pilares", "series", "temas", "oticas", "focos", "compromissos", "distribuicao_ciclo", "cenarios", "opcoes", "funcoes", "plataformas", "regras", "ajustes"])).optional().describe("Vazio = tudo"),
         data_referencia: z8.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD").optional().describe("Data para resolver vig\xEAncias, pausas e focos efetivos (padr\xE3o: hoje)"),
         incluir_inativos: z8.boolean().default(false).describe("Mostra tamb\xE9m pilares desligados e s\xE9ries arquivadas"),
         incluir_pausadas: z8.boolean().default(true).describe("Inclui s\xE9ries pausadas (padr\xE3o: true)"),
@@ -11658,7 +12602,7 @@ function registerEstrutura(server) {
       annotations: { readOnlyHint: true }
     },
     tool(async (args, session) => {
-      const want = new Set(args.secoes?.length ? args.secoes : ["voz", "pilares", "series", "temas", "oticas", "focos", "compromissos", "opcoes", "funcoes", "plataformas", "regras", "ajustes"]);
+      const want = new Set(args.secoes?.length ? args.secoes : ["voz", "pilares", "series", "temas", "oticas", "focos", "compromissos", "distribuicao_ciclo", "cenarios", "opcoes", "funcoes", "plataformas", "regras", "ajustes"]);
       const lookups = await loadLookups(session);
       const { client, userId } = session;
       const dataRef = args.data_referencia ?? today2();
@@ -11683,7 +12627,6 @@ function registerEstrutura(server) {
         }));
       }
       if (want.has("series")) {
-        const hoje = today2();
         const incluirPausadas = args.incluir_pausadas ?? true;
         const incluirArquivadas = args.incluir_arquivadas ?? args.incluir_inativos;
         const arvoreSeries = lookups.series.map(serieDaLinha);
@@ -11715,7 +12658,7 @@ function registerEstrutura(server) {
             hashtags: sp.hashtags,
             legenda: typeof sp.legenda === "string" && sp.legenda.trim() ? sp.legenda : null
           })),
-          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups, hoje)
+          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups, dataRef)
         }));
       }
       if (want.has("temas")) {
@@ -11735,7 +12678,7 @@ function registerEstrutura(server) {
       if (want.has("funcoes")) {
         result.funcoes = {
           opcoes: FUNCOES.map((f) => ({ funcao: f, rotulo: FUNCAO_LABELS[f], etapa_funil: FUNIL_DA_FUNCAO[f] ?? "fora" })),
-          ...await distribuicaoView(session)
+          ...await distribuicaoView(session, dataRef)
         };
       }
       if (want.has("plataformas")) {
@@ -11752,105 +12695,112 @@ function registerEstrutura(server) {
           valor: r.valor
         }));
       }
-      if (want.has("ajustes")) {
+      if (want.has("ajustes") || want.has("cenarios")) {
         const faixasColunas = "limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal";
         const contaLida = await readCompat(
           "ajustes editoriais",
-          `rede_referencia_id, reserva_prontos, reserva_fora_series_semanal, publico_linguagem, hashtags_fora_series, perfil_editorial, concentracao, avisos, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, ${faixasColunas}`,
+          `rede_referencia_id, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, cenarios_capacidade, publico_linguagem, hashtags_fora_series, perfil_editorial, concentracao, avisos, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, ${faixasColunas}`,
           (columns) => client.from("editorial_conta").select(columns).eq("user_id", userId).maybeSingle()
         );
         const conta = contaLida.data ?? null;
-        const [vigencias, metas, pausas, excecoes, periodos, destinosResult] = await Promise.all([
-          lerComColunasOpcionais("vig\xEAncias editoriais", `vigente_desde, proporcao_funcoes, ${faixasColunas}`, (columns) => client.from("editorial_vigencia").select(columns).eq("user_id", userId).order("vigente_desde")),
-          lerComColunasOpcionais(
-            "metas das contas",
-            "platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato",
-            (columns) => client.from("editorial_conta_meta").select(columns).eq("user_id", userId).order("vigente_desde")
-          ),
-          lerComColunasOpcionais(
-            "pausas editoriais",
-            "id, inicio, fim, escopo, platform_id, serie_id, nota",
-            (columns) => client.from("editorial_pausa").select(columns).eq("user_id", userId).order("inicio")
-          ),
-          lerComColunasOpcionais(
-            "exce\xE7\xF5es de concentra\xE7\xE3o",
-            "id, tipo, alvo_id, platform_id, inicio, fim, nota",
-            (columns) => client.from("concentracao_excecao").select(columns).eq("user_id", userId).order("inicio")
-          ),
-          lerComColunasOpcionais(
-            "per\xEDodos editoriais",
-            "id, inicio, fim, limite_semanal, nota",
-            (columns) => client.from("decisao_periodo").select(columns).eq("user_id", userId).order("inicio")
-          ),
-          client.from("editorial_destino_padrao").select("platform_id").eq("user_id", userId)
-        ]);
-        const destinos = check("destinos padr\xE3o", destinosResult) ?? [];
-        const hoje = today2();
-        const vigente = (vigencias.linhas ?? []).filter((row) => typeof row.vigente_desde === "string" && row.vigente_desde <= hoje).at(-1) ?? conta;
-        const omitidas = [
-          ...contaLida.omitidas,
-          ...vigencias.omitidas,
-          ...metas.omitidas,
-          ...pausas.omitidas,
-          ...excecoes.omitidas,
-          ...periodos.omitidas
-        ];
-        result.ajustes = {
-          rede_de_referencia: typeof conta?.rede_referencia_id === "string" && conta.rede_referencia_id ? lookups.platformName(conta.rede_referencia_id) : null,
-          destinos_padrao: destinos.map((row) => lookups.platformName(row.platform_id)),
-          distribuicao_funcoes: (await distribuicaoView(session)).distribuicao,
-          estoque_desejado: typeof conta?.reserva_prontos === "number" ? conta.reserva_prontos : null,
-          reserva_fora_series_semanal: typeof conta?.reserva_fora_series_semanal === "number" ? conta.reserva_fora_series_semanal : null,
-          publico_linguagem: typeof conta?.publico_linguagem === "string" && conta.publico_linguagem.trim() ? conta.publico_linguagem.trim() : null,
-          hashtags_fora_series: typeof conta?.hashtags_fora_series === "string" && conta.hashtags_fora_series.trim() ? conta.hashtags_fora_series.trim() : null,
-          perfil_editorial: conta?.perfil_editorial ?? null,
-          gravacao: {
-            dias_gravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
-            limite_gravacoes_dia: typeof conta?.limite_gravacoes_dia === "number" ? conta.limite_gravacoes_dia : null,
-            antecedencia_postagem_dias: typeof conta?.antecedencia_postagem_dias === "number" ? conta.antecedencia_postagem_dias : null
-          },
-          concentracao: {
-            regras: conta?.concentracao ?? null,
-            excecoes: (excecoes.linhas ?? []).map((row) => ({
+        if (want.has("cenarios")) {
+          result.cenarios_capacidade = lerCenariosCapacidade(conta?.cenarios_capacidade);
+        }
+        if (want.has("ajustes")) {
+          const [vigencias, metas, pausas, excecoes, periodos, destinosResult] = await Promise.all([
+            lerComColunasOpcionais("vig\xEAncias editoriais", `vigente_desde, proporcao_funcoes, ${faixasColunas}`, (columns) => client.from("editorial_vigencia").select(columns).eq("user_id", userId).order("vigente_desde")),
+            lerComColunasOpcionais(
+              "metas das contas",
+              "platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato, metas_origem, regras_dias_semana",
+              (columns) => client.from("editorial_conta_meta").select(columns).eq("user_id", userId).order("vigente_desde")
+            ),
+            lerComColunasOpcionais(
+              "pausas editoriais",
+              "id, inicio, fim, escopo, platform_id, serie_id, nota",
+              (columns) => client.from("editorial_pausa").select(columns).eq("user_id", userId).order("inicio")
+            ),
+            lerComColunasOpcionais(
+              "exce\xE7\xF5es de concentra\xE7\xE3o",
+              "id, tipo, alvo_id, platform_id, inicio, fim, nota",
+              (columns) => client.from("concentracao_excecao").select(columns).eq("user_id", userId).order("inicio")
+            ),
+            lerComColunasOpcionais(
+              "per\xEDodos editoriais",
+              "id, inicio, fim, limite_semanal, nota",
+              (columns) => client.from("decisao_periodo").select(columns).eq("user_id", userId).order("inicio")
+            ),
+            client.from("editorial_destino_padrao").select("platform_id").eq("user_id", userId)
+          ]);
+          const destinos = check("destinos padr\xE3o", destinosResult) ?? [];
+          const vigente = (vigencias.linhas ?? []).filter((row) => typeof row.vigente_desde === "string" && row.vigente_desde.slice(0, 10) <= dataRef).at(-1) ?? conta;
+          const omitidas = [
+            ...contaLida.omitidas,
+            ...vigencias.omitidas,
+            ...metas.omitidas,
+            ...pausas.omitidas,
+            ...excecoes.omitidas,
+            ...periodos.omitidas
+          ];
+          result.ajustes = {
+            vigencia_aplicada: typeof vigente?.vigente_desde === "string" ? vigente.vigente_desde.slice(0, 10) : null,
+            rede_de_referencia: typeof conta?.rede_referencia_id === "string" && conta.rede_referencia_id ? lookups.platformName(conta.rede_referencia_id) : null,
+            destinos_padrao: destinos.map((row) => lookups.platformName(row.platform_id)),
+            distribuicao_funcoes: (await distribuicaoView(session, dataRef)).distribuicao,
+            estoque_desejado: typeof conta?.reserva_prontos === "number" ? conta.reserva_prontos : null,
+            reserva_fora_series_semanal: typeof conta?.reserva_fora_series_semanal === "number" ? conta.reserva_fora_series_semanal : null,
+            publico_linguagem: typeof conta?.publico_linguagem === "string" && conta.publico_linguagem.trim() ? conta.publico_linguagem.trim() : null,
+            hashtags_fora_series: typeof conta?.hashtags_fora_series === "string" && conta.hashtags_fora_series.trim() ? conta.hashtags_fora_series.trim() : null,
+            perfil_editorial: conta?.perfil_editorial ?? null,
+            gravacao: {
+              dias_gravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
+              limite_gravacoes_dia: typeof conta?.limite_gravacoes_dia === "number" ? conta.limite_gravacoes_dia : null,
+              antecedencia_postagem_dias: typeof conta?.antecedencia_postagem_dias === "number" ? conta.antecedencia_postagem_dias : null
+            },
+            concentracao: {
+              regras: conta?.concentracao ?? null,
+              excecoes: (excecoes.linhas ?? []).map((row) => ({
+                id: row.id,
+                tipo: row.tipo,
+                alvo_id: row.alvo_id ?? null,
+                plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
+                inicio: row.inicio,
+                fim: row.fim,
+                nota: row.nota ?? null
+              }))
+            },
+            avisos: conta?.avisos ?? null,
+            pausas: (pausas.linhas ?? []).map((row) => ({
               id: row.id,
-              tipo: row.tipo,
-              alvo_id: row.alvo_id ?? null,
-              plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
               inicio: row.inicio,
               fim: row.fim,
+              escopo: row.escopo,
+              plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
+              serie: row.serie_id ? lookups.serieName(String(row.serie_id)) : null,
               nota: row.nota ?? null
-            }))
-          },
-          avisos: conta?.avisos ?? null,
-          pausas: (pausas.linhas ?? []).map((row) => ({
-            id: row.id,
-            inicio: row.inicio,
-            fim: row.fim,
-            escopo: row.escopo,
-            plataforma: row.platform_id ? lookups.platformName(String(row.platform_id)) : null,
-            serie: row.serie_id ? lookups.serieName(String(row.serie_id)) : null,
-            nota: row.nota ?? null
-          })),
-          vigencias: (vigencias.linhas ?? []).map((row) => ({
-            vigente_desde: row.vigente_desde,
-            minimo_semanal: numeroDaFaixa(row, "minimo_semanal"),
-            limite_semanal: numeroDaFaixa(row, "limite_semanal"),
-            maximo_semanal: numeroDaFaixa(row, "maximo_semanal"),
-            gravacao_minimo_semanal: numeroDaFaixa(row, "gravacao_minimo_semanal"),
-            gravacao_meta_semanal: numeroDaFaixa(row, "gravacao_meta_semanal"),
-            gravacao_maximo_semanal: numeroDaFaixa(row, "gravacao_maximo_semanal"),
-            proporcao_funcoes: row.proporcao_funcoes ?? null
-          })),
-          periodos: (periodos.linhas ?? []).map((row) => ({
-            id: row.id,
-            inicio: row.inicio ?? null,
-            fim: row.fim ?? null,
-            limite_semanal: numeroDaFaixa(row, "limite_semanal"),
-            nota: row.nota ?? null
-          })),
-          faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, dataRef),
-          ...omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}
-        };
+            })),
+            vigencias: (vigencias.linhas ?? []).map((row) => ({
+              vigente_desde: row.vigente_desde,
+              minimo_semanal: numeroDaFaixa(row, "minimo_semanal"),
+              limite_semanal: numeroDaFaixa(row, "limite_semanal"),
+              maximo_semanal: numeroDaFaixa(row, "maximo_semanal"),
+              gravacao_minimo_semanal: numeroDaFaixa(row, "gravacao_minimo_semanal"),
+              gravacao_meta_semanal: numeroDaFaixa(row, "gravacao_meta_semanal"),
+              gravacao_maximo_semanal: numeroDaFaixa(row, "gravacao_maximo_semanal"),
+              proporcao_funcoes: row.proporcao_funcoes ?? null
+            })),
+            periodos: (periodos.linhas ?? []).map((row) => ({
+              id: row.id,
+              inicio: row.inicio ?? null,
+              fim: row.fim ?? null,
+              limite_semanal: numeroDaFaixa(row, "limite_semanal"),
+              nota: row.nota ?? null
+            })),
+            faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, dataRef),
+            regras_dias_semana: conta?.regras_dias_semana ?? null,
+            reserva_oportunidades_semanal: typeof conta?.reserva_oportunidades_semanal === "number" ? conta.reserva_oportunidades_semanal : 0,
+            ...omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}
+          };
+        }
       }
       if (want.has("oticas")) {
         const oticasRes = await lerComColunasOpcionais(
@@ -11876,10 +12826,28 @@ function registerEstrutura(server) {
       if (want.has("compromissos")) {
         const compRes = await lerComColunasOpcionais(
           "compromissos_editoriais",
-          "id, nome, serie_id, pilar_id, platform_id, formato, dias_semana, frequencia_minimo, frequencia_vezes, frequencia_maximo, frequencia_unidade, data_referencia, obrigatoriedade, ativo, observacoes",
+          "id, nome, serie_id, pilar_id, platform_id, formato, dias_semana, frequencia_minimo, frequencia_vezes, frequencia_maximo, frequencia_unidade, data_referencia, obrigatoriedade, tipo_vaga, ocupa_vaga_familia, ativo, observacoes",
           (cols) => client.from("compromissos_editoriais").select(cols).eq("user_id", userId)
         );
         result.compromissos = (compRes.linhas ?? []).filter((c) => args.incluir_inativos || c.ativo !== false);
+      }
+      if (want.has("distribuicao_ciclo")) {
+        const cicloRes = await lerComColunasOpcionais(
+          "editorial_distribuicao_ciclo",
+          "id, nome, ativo, modo_ciclo, periodo_dias, data_ancora, vigente_desde, vigente_ate, platform_id, formato, origem_publicacao, alvo_tipo, alvo_id, excluir_series_ids, incluir_series_ids, minimo, desejado, maximo, tipo_vaga, rotacao_filhos, observacoes",
+          (cols) => client.from("editorial_distribuicao_ciclo").select(cols).eq("user_id", userId)
+        );
+        const lista = cicloRes.linhas ?? [];
+        result.distribuicao_ciclo = lista.filter((r) => {
+          if (!args.incluir_inativos && r.ativo === false) return false;
+          if (!args.incluir_inativos) {
+            const de = typeof r.vigente_desde === "string" ? r.vigente_desde.slice(0, 10) : null;
+            const ate = typeof r.vigente_ate === "string" ? r.vigente_ate.slice(0, 10) : null;
+            if (de && dataRef < de) return false;
+            if (ate && dataRef > ate) return false;
+          }
+          return true;
+        });
       }
       return json(result);
     })
@@ -11894,7 +12862,7 @@ function registerEstrutura(server) {
     },
     tool(async (_args, session) => {
       const lookups = await loadLookups(session);
-      const rows = check("conte\xFAdos", await session.client.from("contents").select("id, title, status, publish_date, publish_time, recording_date, posted_at, pilar_id, series_id, funcao, funcao_origem, classificacao_congelada_em").eq("user_id", session.userId).is("deleted_at", null).is("archived_at", null).limit(2e3)) ?? [];
+      const rows = check("conte\xFAdos", await session.client.from("contents").select("id, title, status, formato_visual, writing_mode, publish_date, publish_time, recording_date, posted_at, pilar_id, series_id, funcao, funcao_origem, classificacao_congelada_em, conta_na_grade, content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, formato_publicacao, status, conta_na_grade)").eq("user_id", session.userId).is("deleted_at", null).is("archived_at", null).limit(2e3)) ?? [];
       const hoje = today2();
       const limite = /* @__PURE__ */ new Date(`${hoje}T12:00:00Z`);
       limite.setUTCDate(limite.getUTCDate() + 7);
@@ -11928,6 +12896,33 @@ function registerEstrutura(server) {
       const naoPostados = rows.filter(naoPostado);
       const producaoComprometida = naoPostados.filter((row) => Boolean(row.publish_date || row.recording_date));
       const acervoCriativo = naoPostados.filter((row) => !row.publish_date && !row.recording_date);
+      const producaoDistribuicao7d = resumoProducaoEDistribuicao({
+        contents: rows.map((r) => ({
+          id: String(r.id),
+          title: typeof r.title === "string" ? r.title : "",
+          status: normalizeStatus(r.status),
+          contaNaGrade: r.conta_na_grade !== false,
+          formatoVisual: typeof r.formato_visual === "string" ? r.formato_visual : null,
+          writingMode: typeof r.writing_mode === "string" ? r.writing_mode : null,
+          publishDate: typeof r.publish_date === "string" ? r.publish_date : null,
+          postedAt: typeof r.posted_at === "string" ? r.posted_at : null,
+          plataformas: Array.isArray(r.content_plataformas) ? r.content_plataformas.map((p) => ({
+            id: String(p.id ?? ""),
+            contentId: String(r.id),
+            platformId: String(p.platform_id ?? ""),
+            legenda: "",
+            hashtags: "",
+            publishDate: typeof p.publish_date === "string" ? p.publish_date : null,
+            publishTime: typeof p.publish_time === "string" ? p.publish_time : null,
+            publicationKind: p.publication_kind === "repost" || p.publication_kind === "teste" ? p.publication_kind : "post",
+            formatoPublicacao: typeof p.formato_publicacao === "string" ? p.formato_publicacao : null,
+            status: typeof p.status === "string" ? p.status : void 0,
+            contaNaGrade: p.conta_na_grade !== false
+          })) : []
+        })),
+        contas: lookups.platforms.map((p) => ({ id: String(p.id), nome: String(p.nome ?? p.id), ativo: p.ativo !== false })),
+        periodo: { inicio: hoje, fim: fimSemana }
+      });
       return json({
         hoje,
         por_etapa: porEtapa,
@@ -11935,6 +12930,7 @@ function registerEstrutura(server) {
           acervo_criativo: acervoCriativo.length,
           producao_comprometida: producaoComprometida.length
         },
+        producao_vs_distribuicao_7d: producaoDistribuicao7d,
         postados_por_funcao_28_dias: porFuncao,
         proximos_7_dias: rows.filter((row) => row.publish_date && row.publish_date >= hoje && row.publish_date <= fimSemana).sort((a, b) => String(a.publish_date).localeCompare(String(b.publish_date))).map(brief),
         gravacoes_proximos_7_dias: rows.filter((row) => row.recording_date && row.recording_date >= hoje && row.recording_date <= fimSemana).map((row) => ({ id: row.id, titulo: row.title, data: row.recording_date })),
@@ -12188,7 +13184,7 @@ function planejarReversaoSegura({
 
 // ../src/features/planejamento/lib/sugerirGradeSemana.ts
 var DIAS_ALERTA_ALTERNANCIA = 21;
-function diaIso4(value) {
+function diaIso5(value) {
   if (!value) return null;
   const match2 = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
   return match2?.[1] ?? null;
@@ -12230,8 +13226,8 @@ function resolverFormato2(content, series) {
 function dataConfirmadaDoConteudo(content, redeReferenciaId) {
   const ref = referenciaPublicacao(content, { redeReferenciaId });
   if (ref.data) return ref.data;
-  if (content.publishDate) return diaIso4(content.publishDate);
-  const platConfirmada = (content.plataformas ?? []).filter((p) => publicacaoAtiva(p) && (Boolean(p.publishDate) || normalizePublicacaoStatus(p.status) === "programada")).map((p) => diaIso4(p.publishDate)).filter((d) => Boolean(d)).sort()[0];
+  if (content.publishDate) return diaIso5(content.publishDate);
+  const platConfirmada = (content.plataformas ?? []).filter((p) => publicacaoAtiva(p) && (Boolean(p.publishDate) || normalizePublicacaoStatus(p.status) === "programada")).map((p) => diaIso5(p.publishDate)).filter((d) => Boolean(d)).sort()[0];
   return platConfirmada ?? null;
 }
 function dataPublicacaoRealizada(content, redeReferenciaId) {
@@ -12239,7 +13235,7 @@ function dataPublicacaoRealizada(content, redeReferenciaId) {
   const publicado = status === CONTENT_STATUS.POSTADO || Boolean(content.postedAt);
   if (!publicado) return null;
   const ref = referenciaPublicacao(content, { redeReferenciaId });
-  return diaIso4(ref.publicacao?.realizadaManualEm) ?? diaIso4(ref.publicacao?.realizadaApiEm) ?? diaIso4(content.postedAt) ?? ref.data ?? diaIso4(content.publishDate);
+  return diaIso5(ref.publicacao?.realizadaManualEm) ?? diaIso5(ref.publicacao?.realizadaApiEm) ?? diaIso5(content.postedAt) ?? ref.data ?? diaIso5(content.publishDate);
 }
 function metaSemanalDaSerie2(serie) {
   const freq = lerFrequencia({
@@ -12343,8 +13339,12 @@ function sugerirGradeSemana(input) {
   const series = input.series ?? [];
   const postIts = input.postIts ?? [];
   const compromissosComerciais = input.compromissosComerciais ?? [];
-  const compromissosFixos = input.compromissosFixos ?? [];
+  const disponibilidade = input.disponibilidade ?? "normal";
+  const compromissosFixosTodos = input.compromissosFixos ?? [];
+  const politicaRec = input.politicaRecuperacao ?? null;
+  const compromissosFixos = disponibilidade === "recuperacao" && politicaRec?.preservarObrigatorios !== false ? compromissosFixosTodos.filter((c) => (c.obrigatoriedade ?? "obrigatorio") === "obrigatorio") : compromissosFixosTodos;
   const focosVigentes = focosVigentesNaJanela(input.focos ?? [], semana);
+  const regrasCiclo = input.regrasCiclo ?? [];
   const regrasDiasSemana = input.regrasDiasSemana ?? {};
   const temasGrafo = input.temasGrafo ?? [];
   const relacoesTemas = input.relacoesTemas ?? [];
@@ -12352,8 +13352,7 @@ function sugerirGradeSemana(input) {
   const excecoesConcentracao = input.excecoesConcentracao ?? [];
   const settings = input.settings ?? {};
   const pausas = input.pausas ?? settings.pausas ?? [];
-  const disponibilidade = input.disponibilidade ?? "normal";
-  const hoje = diaIso4(input.hoje) ?? semana.inicio;
+  const hoje = diaIso5(input.hoje) ?? semana.inicio;
   const redeReferenciaId = settings.preferencias?.redeReferenciaId ?? settings.redeReferenciaId ?? null;
   const limiteSemanalConfig = settings.preferencias?.limiteSemanal ?? settings.limiteSemanal ?? null;
   const seriePorId2 = new Map(series.map((s) => [s.id, s]));
@@ -12434,7 +13433,7 @@ function sugerirGradeSemana(input) {
     });
   }
   for (const comp of compromissosComerciais) {
-    const d = diaIso4(comp.date);
+    const d = diaIso5(comp.date);
     if (!d || d < semana.inicio || d > semana.fim) continue;
     if (comp.contentId && usadosContentIds.has(comp.contentId)) continue;
     registrarPreservado({
@@ -12454,7 +13453,7 @@ function sugerirGradeSemana(input) {
     const ehFixado = postIt.fixado === true;
     const ehManual = postIt.origem !== "sugestao";
     if (!ehFixado && !(preservarManuais && ehManual)) continue;
-    const d = diaIso4(postIt.date);
+    const d = diaIso5(postIt.date);
     if (!d || d < semana.inicio || d > semana.fim) continue;
     if (postIt.contentId && usadosContentIds.has(postIt.contentId)) continue;
     const contentLigado = postIt.contentId ? ativoPorId.get(postIt.contentId) ?? null : null;
@@ -12470,6 +13469,7 @@ function sugerirGradeSemana(input) {
       titulo: contentLigado?.title?.trim() || postIt.texto?.trim() || (ehFixado ? "Post-it fixado" : "Post-it manual")
     });
   }
+  const itensPreservadosParaFuncao = itensPreservados.filter((p) => !p.contentId).map((p) => ({ data: p.data, funcao: p.funcao, publicado: false }));
   const janela28d = distribuicaoJanelaMovel({
     contents: ativos,
     series,
@@ -12478,7 +13478,8 @@ function sugerirGradeSemana(input) {
       redeReferenciaId
     },
     hoje,
-    dias: 28
+    dias: 28,
+    itensExtras: [...input.itensExtrasFuncao ?? [], ...itensPreservadosParaFuncao]
   });
   const deficitPorFuncao = /* @__PURE__ */ new Map();
   for (const t of janela28d.tendencia28d) {
@@ -12532,6 +13533,17 @@ function sugerirGradeSemana(input) {
     const falta = Math.max(0, meta - jaTem);
     if (falta > 0) demandaSeries.set(serie.id, falta);
   }
+  const seriesNaoOcupamFamilia = /* @__PURE__ */ new Set();
+  for (const comp of compromissosFixosTodos) {
+    if (comp.ativo !== false && comp.ocupaVagaFamilia === false && comp.serieId) {
+      seriesNaoOcupamFamilia.add(comp.serieId);
+    }
+  }
+  for (const foco of focosVigentes) {
+    if (foco.ocupaVagaSeriePai === false && foco.alvoId) {
+      seriesNaoOcupamFamilia.add(foco.alvoId);
+    }
+  }
   const demandaFamilias = /* @__PURE__ */ new Map();
   for (const fam of series) {
     if (tipoNaArvore(fam.id, series) !== "familia") continue;
@@ -12541,11 +13553,82 @@ function sugerirGradeSemana(input) {
     let jaNaFamilia = 0;
     for (const pres of itensPreservados) {
       if (!pres.serieId) continue;
+      if (seriesNaoOcupamFamilia.has(pres.serieId)) continue;
       if (caminhoDaSerie(pres.serieId, series).some((no) => no.id === fam.id)) jaNaFamilia += 1;
     }
     const faltaFam = Math.max(0, metaFam - jaNaFamilia);
     if (faltaFam > 0) demandaFamilias.set(fam.id, faltaFam);
   }
+  const itensBaseCiclo = [
+    ...input.itensCicloAcumulados ?? [],
+    ...itensPreservados.map((p) => {
+      const c = p.contentId ? ativoPorId.get(p.contentId) : null;
+      return {
+        id: p.id,
+        contentId: p.contentId,
+        data: p.data,
+        serieId: p.serieId,
+        pilarId: p.pilarId,
+        formatoVisual: p.formatoVisual,
+        oticaIds: c ? oticasDoConteudo(c, series) : [],
+        temaIds: c?.temaIds ?? [],
+        platformIds: (c?.plataformas ?? []).map((pl) => pl.platformId),
+        destinos: (c?.plataformas ?? []).map((pl) => ({
+          platformId: pl.platformId,
+          formato: pl.formatoPublicacao ?? p.formatoVisual ?? null,
+          publicationKind: pl.publicationKind ?? null,
+          origem: pl.origemPublicacao ?? null
+        })),
+        estado: p.tipo === "publicacao-confirmada" ? "confirmado" : "planejado"
+      };
+    })
+  ];
+  const avaliacaoCicloInicial = regrasCiclo.length > 0 ? avaliarDistribuicaoCiclo({
+    regras: regrasCiclo,
+    itens: itensBaseCiclo,
+    dataReferencia: semana.inicio,
+    series,
+    temas: temasGrafo,
+    relacoesTemas,
+    fatorDisponibilidadeCiclo: input.fatorDisponibilidadeCiclo
+  }) : null;
+  const saldoSemanalCiclo = /* @__PURE__ */ new Map();
+  const cumpridoCicloAtual = /* @__PURE__ */ new Map();
+  const cumpridoSemanaCiclo = /* @__PURE__ */ new Map();
+  for (const av of avaliacaoCicloInicial?.regras ?? []) {
+    saldoSemanalCiclo.set(av.regraId, av.alvoSemanaAtual);
+    cumpridoCicloAtual.set(av.regraId, av.cumprido);
+    cumpridoSemanaCiclo.set(av.regraId, av.cumpridoNaSemana);
+  }
+  const temRegraIndependentesNoCiclo = (avaliacaoCicloInicial?.regras ?? []).some(
+    (r) => r.alvoTipo === "independentes"
+  );
+  const itensPreservadosComp = itensPreservados.map((p) => {
+    const c = p.contentId ? ativoPorId.get(p.contentId) : null;
+    return montarItemParaCompromisso({
+      id: p.id,
+      contentId: p.contentId,
+      data: p.data,
+      serieId: p.serieId,
+      pilarId: p.pilarId,
+      formatoVisual: p.formatoVisual,
+      series,
+      plataformas: c?.plataformas ?? []
+    });
+  });
+  const vagasCompAbertasInicial = compromissosFixos.length > 0 ? projetarVagasCompromissos({
+    compromissos: compromissosFixos,
+    itensNaGrade: itensPreservadosComp,
+    inicio: semana.inicio,
+    fim: semana.fim
+  }) : [];
+  const vagasAbertasPorCompId = /* @__PURE__ */ new Map();
+  for (const v of vagasCompAbertasInicial) {
+    vagasAbertasPorCompId.set(v.compromissoId, (vagasAbertasPorCompId.get(v.compromissoId) ?? 0) + 1);
+  }
+  const seriesComCompromissoAtivo = new Set(
+    compromissosFixos.filter((c) => c.ativo !== false && c.serieId && compromissoAtivoNaJanela(c, semana.inicio, semana.fim)).map((c) => c.serieId)
+  );
   const demandaQuadrosFoco = /* @__PURE__ */ new Map();
   for (const foco of focosVigentes) {
     const freqFoco = Math.ceil(frequenciaSemanalDoFoco(foco));
@@ -12594,9 +13677,9 @@ function sugerirGradeSemana(input) {
       });
       continue;
     }
-    if (modo === "organizar-estoque") continue;
+    if (modo === "organizar-estoque" || disponibilidade === "recuperacao" && politicaRec?.apenasEstoquePronto) continue;
     if (status === CONTENT_STATUS.ROTEIRO || status === CONTENT_STATUS.REVISADO || status === CONTENT_STATUS.PRODUCAO || status === CONTENT_STATUS.EDICAO || fluxo === "simplificado" && status === CONTENT_STATUS.IDEIA && Boolean(content.title?.trim())) {
-      const energia = resolverEnergia3(content, series);
+      const est = estimarEsforcoProducao(content, series);
       const precisaProduzir = !(!formatoDispensaGravacao(content) && content.recordedAt);
       candidatos.push({
         content,
@@ -12606,8 +13689,8 @@ function sugerirGradeSemana(input) {
         funcao: objetivoDoConteudo(content, series),
         formatoVisual: resolverFormato2(content, series),
         oticaIds,
-        energia,
-        pontosEnergia: precisaProduzir ? pontosDeEnergia(energia) ?? 2 : 0,
+        energia: est.energia,
+        pontosEnergia: precisaProduzir ? est.pontos : 0,
         precisaProduzir
       });
     }
@@ -12648,14 +13731,33 @@ function sugerirGradeSemana(input) {
     0,
     settings.reservaOportunidadesSemanal ?? settings.preferencias?.reservaOportunidadesSemanal ?? 0
   );
+  const vagasAdicionaisPorAlvo = /* @__PURE__ */ new Map();
+  for (const v of vagasCompAbertasInicial) {
+    if (v.tipoVaga !== "adicional") continue;
+    const chave = v.serieId ? `serie:${v.serieId}` : `comp:${v.compromissoId}`;
+    vagasAdicionaisPorAlvo.set(chave, (vagasAdicionaisPorAlvo.get(chave) ?? 0) + 1);
+  }
+  for (const r of avaliacaoCicloInicial?.regras ?? []) {
+    if (r.tipoVaga !== "adicional" || r.alvoSemanaAtual <= 0) continue;
+    const chave = r.alvoId ? `serie:${r.alvoId}` : `ciclo:${r.regraId}`;
+    const ja = vagasAdicionaisPorAlvo.get(chave) ?? 0;
+    vagasAdicionaisPorAlvo.set(chave, Math.max(ja, r.alvoSemanaAtual));
+  }
+  const vagasAdicionaisSemana = disponibilidade === "recuperacao" ? 0 : [...vagasAdicionaisPorAlvo.values()].reduce((acc, n) => acc + n, 0);
+  const reservaForaEfetiva = temRegraIndependentesNoCiclo ? 0 : reservaForaSeries;
+  const preservadosAdicionais = itensPreservados.filter((p) => Boolean(p.serieId && seriesNaoOcupamFamilia.has(p.serieId))).length;
+  const preservadosRegulares = Math.max(0, itensPreservados.length - preservadosAdicionais);
   let vagasMaximas;
-  if (limiteSemanalConfig != null) {
+  if (disponibilidade === "recuperacao" && politicaRec?.preservarSomenteConfirmados) {
+    vagasMaximas = 0;
+  } else if (limiteSemanalConfig != null) {
     const proporcaoDias = diasDisponiveisPub.length / Math.max(1, diasSemana.length);
     const metaAjustadaPausa = Math.round(limiteSemanalConfig * proporcaoDias);
     const metaComOportunidades = Math.max(0, metaAjustadaPausa - reservaOportunidades);
-    vagasMaximas = Math.max(0, metaComOportunidades - itensPreservados.length);
+    const vagasRegulares = Math.max(0, metaComOportunidades - preservadosRegulares);
+    vagasMaximas = vagasRegulares + vagasAdicionaisSemana;
   } else {
-    vagasMaximas = modo === "organizar-estoque" ? Math.min(slotsDisponiveis.length, candidatos.length) : Math.min(slotsDisponiveis.length, totalDemandaContinuidade + reservaForaSeries);
+    vagasMaximas = modo === "organizar-estoque" ? Math.min(slotsDisponiveis.length, candidatos.length) : Math.min(slotsDisponiveis.length, totalDemandaContinuidade + reservaForaEfetiva + vagasAdicionaisSemana);
   }
   vagasMaximas = Math.min(vagasMaximas, Math.max(0, slotsDisponiveis.length - reservaOportunidades));
   const diasLivres = slotsDisponiveis;
@@ -12766,40 +13868,89 @@ function sugerirGradeSemana(input) {
         }
       }
       const dowSlot = parseISO(dataSlot).getDay();
+      let atendeuCompromissoNesteSlot = false;
+      const itemCandComp = montarItemParaCompromisso({
+        id: cand.content.id,
+        contentId: cand.content.id,
+        data: dataSlot,
+        serieId: cand.content.seriesId ?? null,
+        pilarId: cand.pilarId,
+        formatoVisual: cand.formatoVisual,
+        series,
+        plataformas: cand.content.plataformas ?? []
+      });
       for (const comp of compromissosFixos) {
         if (comp.ativo === false) continue;
+        if (!compromissoAtivoNaJanela(comp, semana.inicio, semana.fim)) continue;
+        if ((vagasAbertasPorCompId.get(comp.id) ?? 0) <= 0) continue;
         if (comp.diasSemana?.length && !comp.diasSemana.includes(dowSlot)) continue;
-        const itemCand = {
+        if (itemSatisfazCompromisso(itemCandComp, comp)) {
+          pontuacao += comp.obrigatoriedade === "obrigatorio" ? 65 : 48;
+          atendeuCompromissoNesteSlot = true;
+          motivos.push(`Atende ao compromisso "${comp.nome}".`);
+        }
+      }
+      if (regrasCiclo.length > 0 && avaliacaoCicloInicial) {
+        const itemCicloCand = {
           id: cand.content.id,
           contentId: cand.content.id,
           data: dataSlot,
           serieId: cand.content.seriesId ?? null,
-          seriePaiId: cand.serie?.id ?? null,
           pilarId: cand.pilarId,
-          formatos: cand.formatoVisual ? [cand.formatoVisual] : [],
-          destinos: (cand.content.plataformas ?? []).map((p) => ({ platformId: p.platformId, formato: p.formatoPublicacao ?? null }))
+          formatoVisual: cand.formatoVisual,
+          oticaIds: cand.oticaIds,
+          temaIds: cand.content.temaIds ?? [],
+          platformIds: (cand.content.plataformas ?? []).map((pl) => pl.platformId),
+          destinos: (cand.content.plataformas ?? []).map((pl) => ({
+            platformId: pl.platformId,
+            formato: pl.formatoPublicacao ?? cand.formatoVisual ?? null,
+            publicationKind: pl.publicationKind ?? null,
+            origem: pl.origemPublicacao ?? null
+          })),
+          estado: "sugerido"
         };
-        if (itemSatisfazCompromisso(itemCand, comp)) {
-          pontuacao += 60;
-          motivos.push(`Atende ao compromisso fixo "${comp.nome}".`);
+        for (const av of avaliacaoCicloInicial.regras) {
+          const regraObj = regrasCiclo.find((r) => r.id === av.regraId);
+          if (!regraObj) continue;
+          if (!itemAtendeRegraCiclo(itemCicloCand, regraObj, { series, temas: temasGrafo, relacoesTemas })) continue;
+          const cumpridoAgora = cumpridoCicloAtual.get(av.regraId) ?? av.cumprido;
+          const saldoSem = saldoSemanalCiclo.get(av.regraId) ?? 0;
+          const maxCiclo = av.maximo;
+          if (av.transversal) {
+            const naSem = cumpridoSemanaCiclo.get(av.regraId) ?? av.cumpridoNaSemana;
+            const atingiuSem = av.limiteSemanal != null && naSem >= av.limiteSemanal;
+            if (saldoSem > 0 && !atingiuSem) {
+              pontuacao += 20;
+              motivos.push(`Atende presen\xE7a transversal "${av.nome}" (sem vaga adicional).`);
+            }
+          } else if (maxCiclo != null && cumpridoAgora >= maxCiclo) {
+            pontuacao -= 40;
+          } else if (saldoSem > 0) {
+            pontuacao += av.tipoVaga === "adicional" ? 42 : 36;
+            motivos.push(`Contribui para a meta do ciclo "${av.nome}" (${cumpridoAgora + 1}/${av.desejadoAjustado ?? av.minimo ?? "?"}).`);
+          }
         }
       }
       const cadeiaSerie = cand.content.seriesId ? caminhoDaSerie(cand.content.seriesId, series) : [];
       for (const foco of focosVigentes) {
+        if (atendeuCompromissoNesteSlot && foco.alvoId && seriesComCompromissoAtivo.has(foco.alvoId)) continue;
         const bateFoco = foco.alvoTipo === "pilar" && foco.alvoId === cand.pilarId || foco.alvoTipo === "quadro" && foco.alvoId === cand.content.seriesId || foco.alvoTipo === "serie" && (foco.alvoId === cand.serie?.id || foco.alvoId === cand.content.seriesId) || foco.alvoTipo === "familia" && cadeiaSerie.some((no) => no.id === foco.alvoId) || foco.alvoTipo === "tema" && Boolean(foco.alvoId) && (cand.content.temaIds ?? []).includes(foco.alvoId) || foco.alvoTipo === "livro" && Boolean(foco.alvoId) && (cand.content.bibliotecaItemId === foco.alvoId || (cand.content.livroIds ?? []).includes(foco.alvoId));
         if (bateFoco) {
           pontuacao += bonusPrioridadeDoFoco(foco.prioridade);
           motivos.push(`Priorizado pelo foco tempor\xE1rio "${foco.nome}".`);
         }
       }
-      for (const no of cadeiaSerie) {
-        if ((demandaFamilias.get(no.id) ?? 0) > 0) {
-          pontuacao += 25;
-          motivos.push(`Contribui para a frequ\xEAncia coletiva da fam\xEDlia ${no.name ?? no.id}.`);
-          break;
+      const ocupaFamilia = !cand.content.seriesId || !seriesNaoOcupamFamilia.has(cand.content.seriesId);
+      if (ocupaFamilia) {
+        for (const no of cadeiaSerie) {
+          if ((demandaFamilias.get(no.id) ?? 0) > 0) {
+            pontuacao += 25;
+            motivos.push(`Contribui para a frequ\xEAncia coletiva da fam\xEDlia ${no.name ?? no.id}.`);
+            break;
+          }
         }
       }
-      if (!cand.content.seriesId && avulsosAlocados < reservaForaSeries) {
+      if (!temRegraIndependentesNoCiclo && !cand.content.seriesId && avulsosAlocados < reservaForaSeries) {
         pontuacao += 18;
         motivos.push("Preenche espa\xE7o reservado para conte\xFAdo avulso.");
       }
@@ -12855,10 +14006,55 @@ function sugerirGradeSemana(input) {
         const restante = demandaSeries.get(candidato.serie.id) ?? 0;
         if (restante > 0) demandaSeries.set(candidato.serie.id, restante - 1);
       }
-      if (candidato.content.seriesId) {
+      if (candidato.content.seriesId && !seriesNaoOcupamFamilia.has(candidato.content.seriesId)) {
         for (const no of caminhoDaSerie(candidato.content.seriesId, series)) {
           const restFam = demandaFamilias.get(no.id) ?? 0;
           if (restFam > 0) demandaFamilias.set(no.id, restFam - 1);
+        }
+      }
+      const itemEscolhidoComp = montarItemParaCompromisso({
+        id: candidato.content.id,
+        contentId: candidato.content.id,
+        data: dataSlot,
+        serieId: candidato.content.seriesId ?? null,
+        pilarId: candidato.pilarId,
+        formatoVisual: candidato.formatoVisual,
+        series,
+        plataformas: candidato.content.plataformas ?? []
+      });
+      for (const comp of compromissosFixos) {
+        if ((vagasAbertasPorCompId.get(comp.id) ?? 0) > 0 && itemSatisfazCompromisso(itemEscolhidoComp, comp)) {
+          vagasAbertasPorCompId.set(comp.id, Math.max(0, (vagasAbertasPorCompId.get(comp.id) ?? 1) - 1));
+        }
+      }
+      if (regrasCiclo.length > 0 && avaliacaoCicloInicial) {
+        const itemEscolhidoCiclo = {
+          id: candidato.content.id,
+          contentId: candidato.content.id,
+          data: dataSlot,
+          serieId: candidato.content.seriesId ?? null,
+          pilarId: candidato.pilarId,
+          formatoVisual: candidato.formatoVisual,
+          oticaIds: candidato.oticaIds,
+          temaIds: candidato.content.temaIds ?? [],
+          platformIds: (candidato.content.plataformas ?? []).map((pl) => pl.platformId),
+          destinos: (candidato.content.plataformas ?? []).map((pl) => ({
+            platformId: pl.platformId,
+            formato: pl.formatoPublicacao ?? candidato.formatoVisual ?? null,
+            publicationKind: pl.publicationKind ?? null,
+            origem: pl.origemPublicacao ?? null
+          })),
+          estado: "sugerido"
+        };
+        for (const av of avaliacaoCicloInicial.regras) {
+          const regraObj = regrasCiclo.find((r) => r.id === av.regraId);
+          if (!regraObj) continue;
+          if (itemAtendeRegraCiclo(itemEscolhidoCiclo, regraObj, { series, temas: temasGrafo, relacoesTemas })) {
+            cumpridoCicloAtual.set(av.regraId, (cumpridoCicloAtual.get(av.regraId) ?? av.cumprido) + 1);
+            cumpridoSemanaCiclo.set(av.regraId, (cumpridoSemanaCiclo.get(av.regraId) ?? av.cumpridoNaSemana) + 1);
+            const restSem = saldoSemanalCiclo.get(av.regraId) ?? 0;
+            if (restSem > 0) saldoSemanalCiclo.set(av.regraId, restSem - 1);
+          }
         }
       }
       if (temasGrafo.length > 0 || obrasBiblioteca.length > 0) {
@@ -12974,33 +14170,66 @@ function sugerirGradeSemana(input) {
     pausas
   });
   const itensParaCompromisso = [
-    ...itensPreservados.map((p) => ({
+    ...itensPreservados.map((p) => montarItemParaCompromisso({
       id: p.id,
       contentId: p.contentId,
       data: p.data,
       serieId: p.serieId,
-      seriePaiId: p.serieId ? seriePrincipalDoConteudo(p.serieId, series)?.id ?? null : null,
       pilarId: p.pilarId,
-      formatos: p.formatoVisual ? [p.formatoVisual] : [],
-      destinos: (p.contentId ? ativoPorId.get(p.contentId)?.plataformas ?? [] : []).map((pl) => ({
-        platformId: pl.platformId,
-        formato: pl.formatoPublicacao ?? null
-      }))
+      formatoVisual: p.formatoVisual,
+      series,
+      plataformas: p.contentId ? ativoPorId.get(p.contentId)?.plataformas ?? [] : []
     })),
-    ...itensSugeridos.map((s) => ({
+    ...itensSugeridos.map((s) => montarItemParaCompromisso({
       id: s.contentId ?? `${s.data}:${s.titulo}`,
       contentId: s.contentId,
       data: s.data,
       serieId: s.serieId,
-      seriePaiId: s.serieId ? seriePrincipalDoConteudo(s.serieId, series)?.id ?? null : null,
       pilarId: s.pilarId,
-      formatos: s.formatoVisual ? [s.formatoVisual] : [],
-      destinos: (s.contentId ? ativoPorId.get(s.contentId)?.plataformas ?? [] : []).map((pl) => ({
-        platformId: pl.platformId,
-        formato: pl.formatoPublicacao ?? null
-      }))
+      formatoVisual: s.formatoVisual,
+      series,
+      plataformas: s.contentId ? ativoPorId.get(s.contentId)?.plataformas ?? [] : []
     }))
   ];
+  const avaliacaoCicloFinal = regrasCiclo.length > 0 ? avaliarDistribuicaoCiclo({
+    regras: regrasCiclo,
+    itens: [
+      ...itensBaseCiclo,
+      ...itensSugeridos.map((s) => {
+        const c = s.contentId ? ativoPorId.get(s.contentId) : null;
+        return {
+          id: s.contentId ?? `${s.data}:${s.titulo}`,
+          contentId: s.contentId,
+          data: s.data,
+          serieId: s.serieId,
+          pilarId: s.pilarId,
+          formatoVisual: s.formatoVisual,
+          oticaIds: s.oticaIds ?? [],
+          temaIds: c?.temaIds ?? [],
+          platformIds: (c?.plataformas ?? []).map((pl) => pl.platformId),
+          destinos: (c?.plataformas ?? []).map((pl) => ({
+            platformId: pl.platformId,
+            formato: pl.formatoPublicacao ?? s.formatoVisual ?? null,
+            publicationKind: pl.publicationKind ?? null,
+            origem: pl.origemPublicacao ?? null
+          })),
+          estado: "sugerido"
+        };
+      })
+    ],
+    dataReferencia: semana.inicio,
+    series,
+    temas: temasGrafo,
+    relacoesTemas,
+    fatorDisponibilidadeCiclo: input.fatorDisponibilidadeCiclo
+  }) : void 0;
+  const gargaloPrincipal = itensSugeridos.length < vagasMaximas ? producaoItensRestantes <= 0 || producaoPontosRestantes <= 0 ? "capacidade" : "estoque" : "nenhum";
+  const sugeridosAdicionais = itensSugeridos.filter((s) => Boolean(s.serieId && seriesNaoOcupamFamilia.has(s.serieId))).length;
+  const vagasResumo = {
+    regularesPlanejadas: preservadosRegulares + (itensSugeridos.length - sugeridosAdicionais),
+    adicionaisPlanejadas: preservadosAdicionais + sugeridosAdicionais,
+    livresRestantes: Math.max(0, vagasMaximas - itensSugeridos.length)
+  };
   const vagasCompromissos = compromissosFixos.length > 0 ? projetarVagasCompromissos({
     compromissos: compromissosFixos,
     itensNaGrade: itensParaCompromisso,
@@ -13056,7 +14285,10 @@ function sugerirGradeSemana(input) {
       (s) => s.situacao === "priorizar" || s.situacao === "oportunidade-retomada"
     ),
     conflitos,
-    resumoCapacidade
+    resumoCapacidade,
+    ...avaliacaoCicloFinal ? { avaliacaoCiclo: avaliacaoCicloFinal } : {},
+    vagasResumo,
+    gargaloPrincipal
   };
 }
 
@@ -13071,11 +14303,25 @@ function sugerirGradeMultiSemana(input) {
   const focos = input.focos ?? [];
   const conteudosJaAlocados = /* @__PURE__ */ new Set();
   const postItsAcumulados = [...input.postIts ?? []];
+  const itensCicloAcumulados = [];
+  const itensExtrasFuncao = [];
+  const contentPorId = new Map(input.contents.map((c) => [c.id, c]));
   const semanasSimuladas = [];
+  const regrasCiclo = input.regrasCiclo ?? [];
   for (let i = 0; i < totalSemanas; i += 1) {
     const inicio = addDaysIso2(input.semanaInicio, i * 7);
     const fim = addDaysIso2(inicio, 6);
     const semana = { inicio, fim };
+    const vigenciaSemana = resolverVigenciaNaData(input.vigencias, inicio);
+    const settingsSemana = vigenciaSemana ? {
+      ...input.settings ?? {},
+      limiteSemanal: vigenciaSemana.limiteSemanal ?? input.settings?.limiteSemanal ?? null,
+      proporcaoFuncoes: vigenciaSemana.proporcaoFuncoes ?? input.settings?.proporcaoFuncoes ?? null,
+      gravacaoMetaSemanal: vigenciaSemana.gravacaoMetaSemanal ?? input.settings?.gravacaoMetaSemanal ?? null,
+      gravacaoMaximoSemanal: vigenciaSemana.gravacaoMaximoSemanal ?? input.settings?.gravacaoMaximoSemanal ?? null
+    } : input.settings ?? {};
+    const dispSemana = input.disponibilidadePorSemana?.[i] ?? input.disponibilidade ?? "normal";
+    const fatorCiclo = dispSemana === "recuperacao" ? 0.85 : 1;
     const focosVigentes = focosVigentesNaJanela(focos, semana);
     const conflitosFocos = detectarConflitosFocos({
       focos,
@@ -13088,7 +14334,7 @@ function sugerirGradeMultiSemana(input) {
         frequenciaVezes: s.frequenciaVezes ?? null,
         frequenciaUnidade: s.frequenciaUnidade ?? null
       })),
-      capacidadeSemanal: input.settings?.limiteSemanal ?? null,
+      capacidadeSemanal: settingsSemana.limiteSemanal ?? null,
       pausas: input.pausas
     });
     const conteudosDisponiveis = input.contents.filter((c) => !conteudosJaAlocados.has(c.id));
@@ -13102,6 +14348,11 @@ function sugerirGradeMultiSemana(input) {
       compromissosAgenda: input.compromissosAgenda,
       compromissosFixos,
       focos: focosVigentes,
+      regrasCiclo,
+      itensCicloAcumulados,
+      itensExtrasFuncao,
+      fatorDisponibilidadeCiclo: fatorCiclo,
+      politicaRecuperacao: input.politicaRecuperacao,
       regrasDiasSemana: input.regrasDiasSemana,
       temasGrafo: input.temasGrafo,
       relacoesTemas: input.relacoesTemas,
@@ -13109,13 +14360,14 @@ function sugerirGradeMultiSemana(input) {
       excecoesConcentracao: input.excecoesConcentracao,
       regrasContinuidadeTematica: input.regrasContinuidadeTematica,
       ultimaAparicaoPorAlvo: input.ultimaAparicaoPorAlvo,
-      settings: input.settings,
+      settings: settingsSemana,
       pausas: input.pausas,
-      disponibilidade: input.disponibilidade,
-      hoje: input.hoje ?? inicio
+      disponibilidade: dispSemana,
+      hoje: fim
     });
     for (const item of resultado.itensSugeridos) {
       if (item.contentId) conteudosJaAlocados.add(item.contentId);
+      const orig = item.contentId ? contentPorId.get(item.contentId) : null;
       postItsAcumulados.push({
         id: `sim:${i}:${item.data}:${item.contentId ?? item.titulo}`,
         date: item.data,
@@ -13126,23 +14378,50 @@ function sugerirGradeMultiSemana(input) {
         objetivo: item.funcao,
         origem: "sugestao"
       });
+      itensExtrasFuncao.push({
+        data: item.data,
+        funcao: item.funcao,
+        publicado: false
+      });
+      itensCicloAcumulados.push({
+        id: item.contentId ?? `sim:${i}:${item.data}:${item.titulo}`,
+        contentId: item.contentId,
+        data: item.data,
+        serieId: item.serieId,
+        pilarId: item.pilarId,
+        formatoVisual: item.formatoVisual,
+        oticaIds: item.oticaIds ?? [],
+        temaIds: orig?.temaIds ?? [],
+        platformIds: (orig?.plataformas ?? []).map((pl) => pl.platformId),
+        destinos: (orig?.plataformas ?? []).map((pl) => ({
+          platformId: pl.platformId,
+          formato: pl.formatoPublicacao ?? item.formatoVisual ?? null,
+          publicationKind: pl.publicationKind ?? null,
+          origem: pl.origemPublicacao ?? null
+        })),
+        estado: "sugerido"
+      });
     }
     const itensParaCompromisso = [
-      ...resultado.itensPreservados.map((p) => ({
+      ...resultado.itensPreservados.map((p) => montarItemParaCompromisso({
         id: p.id,
         contentId: p.contentId,
         data: p.data,
         serieId: p.serieId,
         pilarId: p.pilarId,
-        formatos: p.formatoVisual ? [p.formatoVisual] : []
+        formatoVisual: p.formatoVisual,
+        series,
+        plataformas: p.contentId ? contentPorId.get(p.contentId)?.plataformas ?? [] : []
       })),
-      ...resultado.itensSugeridos.map((s) => ({
+      ...resultado.itensSugeridos.map((s) => montarItemParaCompromisso({
         id: s.contentId ?? `${s.data}:${s.titulo}`,
         contentId: s.contentId,
         data: s.data,
         serieId: s.serieId,
         pilarId: s.pilarId,
-        formatos: s.formatoVisual ? [s.formatoVisual] : []
+        formatoVisual: s.formatoVisual,
+        series,
+        plataformas: s.contentId ? contentPorId.get(s.contentId)?.plataformas ?? [] : []
       }))
     ];
     const vagasCompromissos = projetarVagasCompromissos({
@@ -13154,6 +14433,8 @@ function sugerirGradeMultiSemana(input) {
     semanasSimuladas.push({
       indice: i + 1,
       semana,
+      vigenciaAplicada: vigenciaSemana?.vigenteDesde ?? null,
+      disponibilidadeAplicada: dispSemana,
       resultado,
       vagasCompromissos,
       focosVigentes,
@@ -13187,7 +14468,10 @@ function simularCenarios(input) {
     let limiteSemanal = cenario.limiteSemanal ?? input.base.settings?.limiteSemanal ?? null;
     let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? "normal";
     const focos = cenario.focos ?? input.base.focos ?? [];
-    if (cenario.tipo === "minima" && input.metas?.minima != null) {
+    if (cenario.tipo === "recuperacao") {
+      disponibilidade = "recuperacao";
+      limiteSemanal = cenario.limiteSemanal ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
+    } else if (cenario.tipo === "minima" && input.metas?.minima != null) {
       limiteSemanal = input.metas.minima;
     } else if (cenario.tipo === "desejada" && input.metas?.desejada != null) {
       limiteSemanal = input.metas.desejada;
@@ -13508,9 +14792,15 @@ function registerOperacoes(server) {
       inputSchema: {
         semana_inicio: dateSchema7.describe("Segunda-feira (ou primeiro dia) da semana inicial (AAAA-MM-DD)"),
         semanas: z9.number().int().min(1).max(8).default(1).describe("Horizonte em semanas (1 a 8). >1 executa simula\xE7\xE3o multi-semana sem persistir"),
-        cenarios: z9.array(z9.enum(["minima", "desejada", "ampliada", "disponibilidade-reduzida"])).optional().describe("Se informado, compara cen\xE1rios lado a lado sem alterar dados"),
+        cenarios: z9.array(z9.enum(["recuperacao", "minima", "desejada", "ampliada", "disponibilidade-reduzida"])).optional().describe("Se informado, compara cen\xE1rios lado a lado sem alterar dados"),
         modo: z9.enum(["organizar-estoque", "planejar-semana", "reorganizar", "reorganizar-sugestoes", "reorganizar-tudo"]).default("planejar-semana"),
-        disponibilidade: z9.enum(["normal", "reduzida", "ampliada", "pausa-gravacao"]).default("normal"),
+        disponibilidade: z9.enum(["recuperacao", "normal", "reduzida", "ampliada", "pausa-gravacao"]).default("normal"),
+        politica_recuperacao: z9.object({
+          preservarObrigatorios: z9.boolean().default(true),
+          preservarSomenteConfirmados: z9.boolean().default(false),
+          apenasEstoquePronto: z9.boolean().default(true),
+          suspenderCobrancas: z9.boolean().default(true)
+        }).optional(),
         aplicar: z9.boolean().default(false).describe("false = s\xF3 pr\xE9via explicada; true = grava post-its preliminares (requer semanas=1 e sem cenarios)")
       }
     },
@@ -13526,6 +14816,38 @@ function registerOperacoes(server) {
         date: String(a.date).slice(0, 10),
         titulo: typeof a.title === "string" ? a.title : null
       }));
+      const vigenciasMapeadas = (ctx.vigencias ?? []).map((v) => ({
+        vigenteDesde: String(v.vigente_desde).slice(0, 10),
+        limiteSemanal: typeof v.limite_semanal === "number" ? v.limite_semanal : null,
+        minimoSemanal: typeof v.minimo_semanal === "number" ? v.minimo_semanal : null,
+        maximoSemanal: typeof v.maximo_semanal === "number" ? v.maximo_semanal : null,
+        gravacaoMinimoSemanal: typeof v.gravacao_minimo_semanal === "number" ? v.gravacao_minimo_semanal : null,
+        gravacaoMetaSemanal: typeof v.gravacao_meta_semanal === "number" ? v.gravacao_meta_semanal : null,
+        gravacaoMaximoSemanal: typeof v.gravacao_maximo_semanal === "number" ? v.gravacao_maximo_semanal : null,
+        proporcaoFuncoes: v.proporcao_funcoes && typeof v.proporcao_funcoes === "object" ? v.proporcao_funcoes : null
+      }));
+      const regrasCicloMapeadas = (ctx.distribuicaoCiclo ?? []).map((r) => ({
+        id: String(r.id),
+        nome: String(r.nome ?? ""),
+        ativo: r.ativo !== false,
+        modoCiclo: r.modo_ciclo === "movel" ? "movel" : "encadeado",
+        periodoDias: typeof r.periodo_dias === "number" ? r.periodo_dias : 28,
+        dataAncora: typeof r.data_ancora === "string" ? r.data_ancora.slice(0, 10) : "2026-12-28",
+        vigenteDesde: typeof r.vigente_desde === "string" ? r.vigente_desde.slice(0, 10) : null,
+        vigenteAte: typeof r.vigente_ate === "string" ? r.vigente_ate.slice(0, 10) : null,
+        platformId: typeof r.platform_id === "string" ? r.platform_id : null,
+        formato: typeof r.formato === "string" ? r.formato : null,
+        origemPublicacao: r.origem_publicacao === "exclusivo" || r.origem_publicacao === "republicacao" ? r.origem_publicacao : "todos",
+        alvoTipo: r.alvo_tipo,
+        alvoId: typeof r.alvo_id === "string" ? r.alvo_id : null,
+        excluirSeriesIds: Array.isArray(r.excluir_series_ids) ? r.excluir_series_ids : [],
+        incluirSeriesIds: Array.isArray(r.incluir_series_ids) ? r.incluir_series_ids : [],
+        minimo: typeof r.minimo === "number" ? r.minimo : null,
+        desejado: typeof r.desejado === "number" ? r.desejado : null,
+        maximo: typeof r.maximo === "number" ? r.maximo : null,
+        tipoVaga: r.tipo_vaga === "adicional" || r.tipo_vaga === "transversal" ? r.tipo_vaga : "regular",
+        rotacaoFilhos: r.rotacao_filhos !== false
+      }));
       const baseMulti = {
         semanaInicio: args.semana_inicio,
         semanas: args.semanas,
@@ -13536,6 +14858,9 @@ function registerOperacoes(server) {
         compromissosAgenda,
         compromissosFixos: ctx.compromissosFixos,
         focos: ctx.focos,
+        regrasCiclo: regrasCicloMapeadas,
+        vigencias: vigenciasMapeadas,
+        politicaRecuperacao: args.politica_recuperacao ?? null,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -13584,6 +14909,8 @@ function registerOperacoes(server) {
         compromissosAgenda,
         compromissosFixos: ctx.compromissosFixos,
         focos: ctx.focos,
+        regrasCiclo: regrasCicloMapeadas,
+        politicaRecuperacao: args.politica_recuperacao ?? null,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -13592,18 +14919,25 @@ function registerOperacoes(server) {
         settings: ctx.settings,
         pausas: ctx.pausas,
         disponibilidade: args.disponibilidade,
-        hoje
+        hoje: semana.fim
       });
       if (!args.aplicar) {
         return json({
           aplicado: false,
           semana,
+          vigencia_aplicada: ctx.vigenciaAtiva?.vigente_desde ?? null,
           modo: args.modo,
           disponibilidade: args.disponibilidade,
           itensPreservados: proposta.itensPreservados,
           itensSugeridos: proposta.itensSugeridos,
           lacunas: proposta.lacunas,
+          vagasCompromissos: proposta.vagasCompromissos ?? [],
+          vagasResumo: proposta.vagasResumo ?? null,
+          gargaloPrincipal: proposta.gargaloPrincipal ?? "nenhum",
+          avaliacaoCiclo: proposta.avaliacaoCiclo ?? null,
           alertasAlternancia: proposta.alertasAlternancia,
+          alertasConcentracao: proposta.alertasConcentracao ?? [],
+          oportunidadesContinuidade: proposta.oportunidadesContinuidade ?? [],
           conflitos: proposta.conflitos,
           resumoCapacidade: proposta.resumoCapacidade
         });

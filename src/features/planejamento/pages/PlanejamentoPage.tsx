@@ -65,7 +65,13 @@ import {PlanejamentoMobileView} from '../components/PlanejamentoMobileView';
 import {SemDataPanel} from '../components/SemDataPanel';
 import {EstoqueECapacidadePanel} from '../components/EstoqueECapacidadePanel';
 import {SugerirGradeDialog, type SugestaoParaAplicar} from '../components/SugerirGradeDialog';
-import type {ModoDisponibilidadeSemana} from '../lib/capacidadeProducao';
+import {calcularCapacidadeProducao, type ModoDisponibilidadeSemana} from '../lib/capacidadeProducao';
+import type {ResumoCicloDrawerData} from '../components/ResumoCicloEditorialPanel';
+import {resumoProducaoEDistribuicao} from '../../editorial/lib/exclusividadeProducao';
+import {avaliarDistribuicaoCiclo, type ItemParaCiclo, type RegraDistribuicaoCiclo} from '../../editorial/lib/distribuicaoCiclo';
+import {montarItemParaCompromisso, projetarVagasCompromissos, type CompromissoEditorial} from '../../editorial/lib/compromissosFixos';
+import {resolverCenarioPorDisponibilidade} from '../../editorial/lib/cenariosCapacidade';
+import {listCompromissosEditoriais, listDistribuicaoCiclo} from '../../../lib/db/editorialAvancado';
 import {createEmptyPostIt} from '../lib/postIt';
 import {PlatformIcons} from '../../../components/ui/PlatformIcons';
 import {RedeChips} from '../components/RedeChips';
@@ -146,11 +152,99 @@ export function PlanejamentoPage() {
   const [salvarCalendarioIds, setSalvarCalendarioIds] = useState<string[] | null>(null);
   const [disponibilidadeSemana, setDisponibilidadeSemana] = useState<ModoDisponibilidadeSemana>('normal');
   const [sugerirGradeOpen, setSugerirGradeOpen] = useState(false);
+  const [compromissosEditoriais, setCompromissosEditoriais] = useState<CompromissoEditorial[]>([]);
+  const [regrasCiclo, setRegrasCiclo] = useState<RegraDistribuicaoCiclo[]>([]);
+
+  useEffect(() => {
+    let ativo = true;
+    void Promise.all([listCompromissosEditoriais(), listDistribuicaoCiclo()]).then(([comps, ciclos]) => {
+      if (!ativo) return;
+      setCompromissosEditoriais(comps);
+      setRegrasCiclo(ciclos);
+    }).catch(() => {});
+    return () => { ativo = false; };
+  }, []);
 
   const semanaEmFoco = useMemo(() => ({
     inicio: format(startOfWeek(month, {weekStartsOn: INICIO_DA_SEMANA}), 'yyyy-MM-dd'),
     fim: format(endOfWeek(month, {weekStartsOn: INICIO_DA_SEMANA}), 'yyyy-MM-dd'),
   }), [month]);
+
+  const resumoCiclo = useMemo<ResumoCicloDrawerData>(() => {
+    const producaoDistribuicao = resumoProducaoEDistribuicao({
+      contents: state.contents,
+      contas: state.platforms,
+      periodo: semanaEmFoco,
+      redeReferenciaId: state.editorial.preferencias?.redeReferenciaId ?? null,
+      metasConta: state.editorial.metasDasContas ?? [],
+    });
+    const itensComp = state.contents
+      .filter(c => !c.deletedAt && !c.archivedAt && (
+        (c.publishDate && c.publishDate.slice(0, 10) >= semanaEmFoco.inicio && c.publishDate.slice(0, 10) <= semanaEmFoco.fim)
+        || (c.plataformas ?? []).some(p => p.publishDate && p.publishDate.slice(0, 10) >= semanaEmFoco.inicio && p.publishDate.slice(0, 10) <= semanaEmFoco.fim)
+      ))
+      .map(c => montarItemParaCompromisso({
+        id: c.id,
+        contentId: c.id,
+        data: (c.publishDate ?? (c.plataformas ?? []).find(p => p.publishDate)?.publishDate ?? semanaEmFoco.inicio).slice(0, 10),
+        serieId: c.seriesId,
+        pilarId: c.pilarId,
+        formatoVisual: c.formatoVisual,
+        series: state.series,
+        plataformas: c.plataformas ?? [],
+      }));
+    const compromissosAtivos = compromissosEditoriais.filter(c => c.ativo !== false);
+    const compromissosPendentes = projetarVagasCompromissos({
+      compromissos: compromissosAtivos,
+      itensNaGrade: itensComp,
+      inicio: semanaEmFoco.inicio,
+      fim: semanaEmFoco.fim,
+    });
+    const itensCiclo: ItemParaCiclo[] = state.contents
+      .filter(c => !c.deletedAt && !c.archivedAt && (c.publishDate || c.postedAt))
+      .map(c => ({
+        id: c.id,
+        contentId: c.id,
+        data: String(c.postedAt ?? c.publishDate).slice(0, 10),
+        serieId: c.seriesId,
+        pilarId: c.pilarId,
+        formatoVisual: c.formatoVisual,
+        temaIds: c.temaIds ?? [],
+        platformIds: (c.plataformas ?? []).map(p => p.platformId),
+        destinos: (c.plataformas ?? []).map(p => ({
+          platformId: p.platformId,
+          formato: p.formatoPublicacao ?? c.formatoVisual ?? null,
+          publicationKind: p.publicationKind ?? null,
+          origem: p.origemPublicacao ?? null,
+        })),
+        estado: c.postedAt ? 'publicado' : 'confirmado',
+      }));
+    const avaliacaoCiclo = regrasCiclo.length > 0
+      ? avaliarDistribuicaoCiclo({
+        regras: regrasCiclo,
+        itens: itensCiclo,
+        dataReferencia: semanaEmFoco.inicio,
+        series: state.series,
+      })
+      : null;
+    const capacidade = calcularCapacidadeProducao({
+      semana: semanaEmFoco,
+      contents: state.contents,
+      series: state.series,
+      settings: state.editorial,
+      disponibilidade: disponibilidadeSemana,
+      pausas: state.editorial.pausas ?? [],
+    });
+    const cenario = resolverCenarioPorDisponibilidade(disponibilidadeSemana);
+    return {
+      producaoDistribuicao,
+      avaliacaoCiclo,
+      compromissosTotal: compromissosAtivos.length,
+      compromissosPendentes,
+      capacidade,
+      cenario,
+    };
+  }, [state.contents, state.platforms, state.editorial, state.series, semanaEmFoco, compromissosEditoriais, regrasCiclo, disponibilidadeSemana]);
 
   const toggleFixadoPostIt = (postIt: PlanejamentoPostIt) => {
     void dispatch({
@@ -900,6 +994,7 @@ export function PlanejamentoPage() {
                 dataReady={dataReady}
                 focusDateKey={focusDateKey}
                 continuidade={monthHealth.continuidade}
+                resumoCiclo={resumoCiclo}
                 pausedDateKeys={pausedDateKeys}
               />
             </div>
@@ -917,6 +1012,7 @@ export function PlanejamentoPage() {
               onQueroFazerAMais={queroFazerAMais}
               onLimparDestaque={limparDestaque}
               continuidade={monthHealth.continuidade}
+              resumoCiclo={resumoCiclo}
               vista={vista}
               trecho={trecho}
               onTrechoChange={setTrecho}

@@ -34,6 +34,13 @@ export type MetaDaContaVigencia = {
   maximoSemanal?: number | null;
   /** Por formato: mínimo e máximo. A meta continua em `parcelasFormato`. */
   faixasFormato?: Record<string, { minimo: number | null; maximo: number | null }> | null;
+  /** Metas por origem de publicação (exclusivo vs republicação) na conta. */
+  metasOrigem?: {
+    exclusivo?: { minimo?: number | null; meta?: number | null; maximo?: number | null } | null;
+    republicacao?: { minimo?: number | null; meta?: number | null; maximo?: number | null } | null;
+  } | null;
+  /** Regras diárias específicas desta conta (opcionalmente segmentadas por formato/origem). */
+  regrasDiasSemana?: Record<string, unknown> | null;
 };
 
 export type ParcelaDeFormato = {
@@ -181,9 +188,16 @@ export function metaDaConta(input: {
   const hoje = input.hoje ?? new Date().toISOString().slice(0, 10);
   const vigente = periodoVigente(input.periodo, hoje);
   const estaSemana = semanaDe(hoje).inicio;
+  const inicioPeriodoSemana = semanaDe(input.periodo.inicio).inicio;
   const atual = linhaDaContaEm(linhas, estaSemana);
-  // A linha que manda na proporção e nas parcelas: a de hoje no período vigente, a do início no encerrado.
-  const referencia = vigente ? atual : linhaDaContaEm(linhas, semanaDe(input.periodo.inicio).inicio);
+  // A linha que manda na proporção e nas parcelas:
+  // - Período encerrado: vigência do início do período.
+  // - Período futuro (início após esta semana): vigência agendada para o início do período (se houver).
+  // - Período corrente: vigência de hoje.
+  const agendadaNoInicio = inicioPeriodoSemana > estaSemana ? linhaDaContaEm(linhas, inicioPeriodoSemana) : null;
+  const referencia = !vigente
+    ? linhaDaContaEm(linhas, inicioPeriodoSemana)
+    : (agendadaNoInicio && agendadaNoInicio.vigenteDesde > estaSemana ? agendadaNoInicio : atual);
 
   const absoluta = input.decisao?.metasPorConta?.[input.platformId]?.publicacao;
   const meta = metaDoPeriodo({

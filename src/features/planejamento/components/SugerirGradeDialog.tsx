@@ -27,9 +27,11 @@ import {
 import { simularCenarios, sugerirGradeMultiSemana } from '../lib/sugerirGradeMultiSemana';
 import {
   listCompromissosEditoriais,
+  listDistribuicaoCiclo,
   listFocosEditoriais,
   loadRegrasDiasEReservas,
 } from '../../../lib/db/editorialAvancado';
+import type { RegraDistribuicaoCiclo } from '../../editorial/lib/distribuicaoCiclo';
 import type { FocoEditorial } from '../../editorial/lib/focosEditoriais';
 import type { CompromissoEditorial, RegrasDiasSemana } from '../../editorial/lib/compromissosFixos';
 import { DISPONIBILIDADE_OPTIONS } from './EstoqueECapacidadePanel';
@@ -106,6 +108,7 @@ export function SugerirGradeDialog({
   const [horizonte, setHorizonte] = useState<'1sem' | '4sem' | 'cenarios'>('1sem');
   const [focos, setFocos] = useState<FocoEditorial[]>([]);
   const [compromissosFixos, setCompromissosFixos] = useState<CompromissoEditorial[]>([]);
+  const [regrasCiclo, setRegrasCiclo] = useState<RegraDistribuicaoCiclo[]>([]);
   const [regrasDiasSemana, setRegrasDiasSemana] = useState<RegrasDiasSemana>({});
   const [reservaOportunidades, setReservaOportunidades] = useState<number>(0);
   const [recalcTick, setRecalcTick] = useState(0);
@@ -115,13 +118,15 @@ export function SugerirGradeDialog({
   useEffect(() => {
     if (!open) return;
     void (async () => {
-      const [f, c, cfg] = await Promise.all([
+      const [f, c, rCiclo, cfg] = await Promise.all([
         listFocosEditoriais(),
         listCompromissosEditoriais(),
+        listDistribuicaoCiclo(),
         loadRegrasDiasEReservas(),
       ]);
       setFocos(f);
       setCompromissosFixos(c);
+      setRegrasCiclo(rCiclo);
       setRegrasDiasSemana(cfg.regrasDiasSemana);
       setReservaOportunidades(cfg.reservaOportunidadesSemanal);
     })();
@@ -146,10 +151,11 @@ export function SugerirGradeDialog({
       compromissosAgenda,
       compromissosFixos,
       focos,
+      regrasCiclo,
       regrasDiasSemana,
       disponibilidade,
     });
-  }, [modo, semana, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasDiasSemana, disponibilidade, recalcTick]);
+  }, [modo, semana, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasCiclo, regrasDiasSemana, disponibilidade, recalcTick]);
 
   const simulacao4Semanas = useMemo(() => {
     if (horizonte !== '4sem') return null;
@@ -167,10 +173,11 @@ export function SugerirGradeDialog({
       compromissosAgenda,
       compromissosFixos,
       focos,
+      regrasCiclo,
       regrasDiasSemana,
       disponibilidade,
     });
-  }, [horizonte, semana.inicio, modo, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasDiasSemana, disponibilidade, recalcTick]);
+  }, [horizonte, semana.inicio, modo, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasCiclo, regrasDiasSemana, disponibilidade, recalcTick]);
 
   const comparacaoCenarios = useMemo(() => {
     if (horizonte !== 'cenarios') return null;
@@ -190,6 +197,7 @@ export function SugerirGradeDialog({
         compromissosAgenda,
         compromissosFixos,
         focos,
+        regrasCiclo,
         regrasDiasSemana,
         disponibilidade,
       },
@@ -199,13 +207,13 @@ export function SugerirGradeDialog({
         ampliada: Math.round(baseLim * 1.35),
       },
       cenarios: [
-        { id: 'min', nome: 'Mínima', tipo: 'minima' },
-        { id: 'des', nome: 'Desejada', tipo: 'desejada' },
-        { id: 'amp', nome: 'Ampliada', tipo: 'ampliada' },
-        { id: 'red', nome: 'Disponibilidade reduzida', tipo: 'disponibilidade-reduzida' },
+        { id: 'rec', nome: 'Recuperação', tipo: 'recuperacao' },
+        { id: 'min', nome: 'Mínimo', tipo: 'minima' },
+        { id: 'des', nome: 'Desejado', tipo: 'desejada' },
+        { id: 'amp', nome: 'Ampliado', tipo: 'ampliada' },
       ],
     });
-  }, [horizonte, semana.inicio, modo, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasDiasSemana, disponibilidade, recalcTick]);
+  }, [horizonte, semana.inicio, modo, contents, series, postIts, settingsComReservas, pausas, compromissosComerciais, compromissosAgenda, compromissosFixos, focos, regrasCiclo, regrasDiasSemana, disponibilidade, recalcTick]);
 
   const itemKey = (item: ItemSugeridoSemana, index: number) =>
     `item:${item.data}:${item.contentId ?? index}`;

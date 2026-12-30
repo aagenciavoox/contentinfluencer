@@ -37,6 +37,7 @@ import {pontosParaRevisar, type AvisoOrientacao} from '../lib/orientacaoEditoria
 import {classeDiaPausaPublicacao} from '../lib/reguaFrequencia';
 import type {Continuidade} from '../lib/saudeIndicadores';
 import {PlanejamentoSaudeDrawer, type AbaSaudeDrawer} from './PlanejamentoSaudeDrawer';
+import type {ResumoCicloDrawerData} from './ResumoCicloEditorialPanel';
 
 /** Convite do período sem pauta (celular). */
 export const CONVITE_PERIODO_VAZIO = 'Período livre por aqui. Que tal criar um post-it ou puxar algo da Criação?';
@@ -77,6 +78,7 @@ interface PlanejamentoMobileViewProps {
   focusDateKey?: string | null;
   /** Régua de frequência (3.4): faixa "Ritmo", fechada por padrão. */
   continuidade?: Continuidade<unknown> | null;
+  resumoCiclo?: ResumoCicloDrawerData | null;
   /** Dias com pausa de publicação no período (hachura, como no computador). */
   pausedDateKeys?: ReadonlySet<string> | readonly string[];
 }
@@ -241,6 +243,7 @@ export function PlanejamentoMobileView({
   dataReady = true,
   focusDateKey = null,
   continuidade = null,
+  resumoCiclo = null,
   pausedDateKeys,
 }: PlanejamentoMobileViewProps) {
   const today = new Date();
@@ -742,6 +745,7 @@ export function PlanejamentoMobileView({
         onQueroFazerAMais={onQueroFazerAMais}
         onLimparDestaque={onLimparDestaque}
         continuidade={continuidade}
+        resumoCiclo={resumoCiclo}
         onVerAnalise={() => onVerAnalise?.()}
       />
     </div>

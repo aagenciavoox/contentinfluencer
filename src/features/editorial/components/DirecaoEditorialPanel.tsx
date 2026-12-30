@@ -31,6 +31,7 @@ import { HashtagsGeraisCard } from './plano/HashtagsGeraisCard';
 import { PilarEditDrawer } from './plano/PilarEditDrawer';
 import { RegraDeOuroCard } from './plano/RegraDeOuroCard';
 import { RitmoECapacidadeCard } from './plano/RitmoECapacidadeCard';
+import { CiclosECenariosCard } from './plano/CiclosECenariosCard';
 import { TemasCatalogoCard } from './plano/TemasCatalogoCard';
 import { OticasEditorialCard } from './plano/OticasEditorialCard';
 import { FocosTemporariosCard } from './plano/FocosTemporariosCard';
@@ -261,6 +262,7 @@ export function DirecaoEditorialPanel({
 
             <DistribuicaoObjetivosCard />
             <RitmoECapacidadeCard />
+            <CiclosECenariosCard />
             <FocosTemporariosCard />
             <CompromissosERegrasCard />
             {familiasColetivas.length > 0 ? (

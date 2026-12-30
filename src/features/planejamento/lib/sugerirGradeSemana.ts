@@ -30,13 +30,23 @@ import {
   type FocoEditorial,
 } from '../../editorial/lib/focosEditoriais.ts';
 import {
+  compromissoAtivoNaJanela,
   itemSatisfazCompromisso,
+  montarItemParaCompromisso,
   projetarVagasCompromissos,
   type CompromissoEditorial,
   type ItemNaGradeParaCompromisso,
   type RegrasDiasSemana,
   type VagaVirtualCompromisso,
 } from '../../editorial/lib/compromissosFixos.ts';
+import {
+  avaliarDistribuicaoCiclo,
+  itemAtendeRegraCiclo,
+  type ItemParaCiclo,
+  type RegraDistribuicaoCiclo,
+  type ResumoDistribuicaoCiclo,
+} from '../../editorial/lib/distribuicaoCiclo.ts';
+import type { PoliticaRecuperacao } from '../../editorial/lib/cenariosCapacidade.ts';
 import {
   analisarConcentracaoTematica,
   avaliarContinuidadeTematica,
@@ -60,7 +70,7 @@ import { tipoNaArvore } from '../../editorial/lib/regraDeOuro.ts';
 import { caminhoDaSerie } from '../../editorial/lib/serieArvore.ts';
 import {
   calcularCapacidadeProducao,
-  pontosDeEnergia,
+  estimarEsforcoProducao,
   type CapacidadeSettings,
   type CompromissoAgendaCapacidade,
   type ModoDisponibilidadeSemana,
@@ -256,6 +266,13 @@ export type ResultadoSugestaoSemana = {
   oportunidadesContinuidade?: StatusContinuidadeTematica[];
   conflitos: ConflitoPlanejamento[];
   resumoCapacidade: ResultadoCapacidadeProducao;
+  avaliacaoCiclo?: ResumoDistribuicaoCiclo;
+  vagasResumo?: {
+    regularesPlanejadas: number;
+    adicionaisPlanejadas: number;
+    livresRestantes: number;
+  };
+  gargaloPrincipal?: 'estoque' | 'capacidade' | 'nenhum';
 };
 
 const DIAS_ALERTA_ALTERNANCIA = 21;
@@ -500,6 +517,11 @@ export function sugerirGradeSemana(input: {
   compromissosAgenda?: readonly CompromissoAgendaCapacidade[];
   compromissosFixos?: readonly CompromissoEditorial[];
   focos?: readonly FocoEditorial[];
+  regrasCiclo?: readonly RegraDistribuicaoCiclo[];
+  itensCicloAcumulados?: readonly ItemParaCiclo[];
+  itensExtrasFuncao?: ReadonlyArray<{ data: string; funcao: FuncaoEditorial | null; publicado?: boolean }>;
+  fatorDisponibilidadeCiclo?: number;
+  politicaRecuperacao?: PoliticaRecuperacao | null;
   regrasDiasSemana?: RegrasDiasSemana;
   temasGrafo?: readonly TemaNoGrafo[];
   relacoesTemas?: readonly RelacaoTema[];
@@ -516,8 +538,14 @@ export function sugerirGradeSemana(input: {
   const series = input.series ?? [];
   const postIts = input.postIts ?? [];
   const compromissosComerciais = input.compromissosComerciais ?? [];
-  const compromissosFixos = input.compromissosFixos ?? [];
+  const disponibilidade: ModoDisponibilidadeSemana = input.disponibilidade ?? 'normal';
+  const compromissosFixosTodos = input.compromissosFixos ?? [];
+  const politicaRec = input.politicaRecuperacao ?? null;
+  const compromissosFixos = disponibilidade === 'recuperacao' && politicaRec?.preservarObrigatorios !== false
+    ? compromissosFixosTodos.filter(c => (c.obrigatoriedade ?? 'obrigatorio') === 'obrigatorio')
+    : compromissosFixosTodos;
   const focosVigentes = focosVigentesNaJanela(input.focos ?? [], semana);
+  const regrasCiclo = input.regrasCiclo ?? [];
   const regrasDiasSemana = input.regrasDiasSemana ?? {};
   const temasGrafo = input.temasGrafo ?? [];
   const relacoesTemas = input.relacoesTemas ?? [];
@@ -525,7 +553,6 @@ export function sugerirGradeSemana(input: {
   const excecoesConcentracao = input.excecoesConcentracao ?? [];
   const settings = input.settings ?? {};
   const pausas = input.pausas ?? settings.pausas ?? [];
-  const disponibilidade: ModoDisponibilidadeSemana = input.disponibilidade ?? 'normal';
   const hoje = diaIso(input.hoje) ?? semana.inicio;
 
   const redeReferenciaId =
@@ -667,6 +694,9 @@ export function sugerirGradeSemana(input: {
   }
 
   // 3. Janela móvel de 28 dias + Alternância inteligente
+  const itensPreservadosParaFuncao = itensPreservados
+    .filter(p => !p.contentId)
+    .map(p => ({ data: p.data, funcao: p.funcao, publicado: false }));
   const janela28d = distribuicaoJanelaMovel({
     contents: ativos,
     series,
@@ -676,6 +706,7 @@ export function sugerirGradeSemana(input: {
     },
     hoje,
     dias: 28,
+    itensExtras: [...(input.itensExtrasFuncao ?? []), ...itensPreservadosParaFuncao],
   });
 
   const deficitPorFuncao = new Map<FuncaoEditorial, number>();
@@ -751,7 +782,20 @@ export function sugerirGradeSemana(input: {
     if (falta > 0) demandaSeries.set(serie.id, falta);
   }
 
-  // 5b. Demanda coletiva de famílias, focos temporários e continuidade temática
+  // 5b. Séries que NÃO ocupam vaga da família pai (ex.: Descomplicando Branbran IG adicional)
+  const seriesNaoOcupamFamilia = new Set<string>();
+  for (const comp of compromissosFixosTodos) {
+    if (comp.ativo !== false && comp.ocupaVagaFamilia === false && comp.serieId) {
+      seriesNaoOcupamFamilia.add(comp.serieId);
+    }
+  }
+  for (const foco of focosVigentes) {
+    if (foco.ocupaVagaSeriePai === false && foco.alvoId) {
+      seriesNaoOcupamFamilia.add(foco.alvoId);
+    }
+  }
+
+  // Demanda coletiva de famílias, distribuição permanente de ciclo, focos temporários e continuidade temática
   const demandaFamilias = new Map<string, number>();
   for (const fam of series) {
     if (tipoNaArvore(fam.id, series) !== 'familia') continue;
@@ -761,11 +805,92 @@ export function sugerirGradeSemana(input: {
     let jaNaFamilia = 0;
     for (const pres of itensPreservados) {
       if (!pres.serieId) continue;
+      if (seriesNaoOcupamFamilia.has(pres.serieId)) continue;
       if (caminhoDaSerie(pres.serieId, series).some(no => no.id === fam.id)) jaNaFamilia += 1;
     }
     const faltaFam = Math.max(0, metaFam - jaNaFamilia);
     if (faltaFam > 0) demandaFamilias.set(fam.id, faltaFam);
   }
+
+  // Avaliação inicial da distribuição permanente por ciclo (28 dias encadeados ou móvel)
+  const itensBaseCiclo: ItemParaCiclo[] = [
+    ...(input.itensCicloAcumulados ?? []),
+    ...itensPreservados.map(p => {
+      const c = p.contentId ? ativoPorId.get(p.contentId) : null;
+      return {
+        id: p.id,
+        contentId: p.contentId,
+        data: p.data,
+        serieId: p.serieId,
+        pilarId: p.pilarId,
+        formatoVisual: p.formatoVisual,
+        oticaIds: c ? oticasDoConteudo(c, series) : [],
+        temaIds: c?.temaIds ?? [],
+        platformIds: (c?.plataformas ?? []).map(pl => pl.platformId),
+        destinos: (c?.plataformas ?? []).map(pl => ({
+          platformId: pl.platformId,
+          formato: pl.formatoPublicacao ?? p.formatoVisual ?? null,
+          publicationKind: pl.publicationKind ?? null,
+          origem: pl.origemPublicacao ?? null,
+        })),
+        estado: (p.tipo === 'publicacao-confirmada' ? 'confirmado' : 'planejado') as ItemParaCiclo['estado'],
+      };
+    }),
+  ];
+  const avaliacaoCicloInicial = regrasCiclo.length > 0
+    ? avaliarDistribuicaoCiclo({
+      regras: regrasCiclo,
+      itens: itensBaseCiclo,
+      dataReferencia: semana.inicio,
+      series,
+      temas: temasGrafo,
+      relacoesTemas,
+      fatorDisponibilidadeCiclo: input.fatorDisponibilidadeCiclo,
+    })
+    : null;
+  const saldoSemanalCiclo = new Map<string, number>();
+  const cumpridoCicloAtual = new Map<string, number>();
+  const cumpridoSemanaCiclo = new Map<string, number>();
+  for (const av of avaliacaoCicloInicial?.regras ?? []) {
+    saldoSemanalCiclo.set(av.regraId, av.alvoSemanaAtual);
+    cumpridoCicloAtual.set(av.regraId, av.cumprido);
+    cumpridoSemanaCiclo.set(av.regraId, av.cumpridoNaSemana);
+  }
+  const temRegraIndependentesNoCiclo = (avaliacaoCicloInicial?.regras ?? []).some(
+    r => r.alvoTipo === 'independentes',
+  );
+
+  // Vagas abertas de compromissos fixos antes de sugerir (evita dar bônus para compromisso já cumprido)
+  const itensPreservadosComp = itensPreservados.map(p => {
+    const c = p.contentId ? ativoPorId.get(p.contentId) : null;
+    return montarItemParaCompromisso({
+      id: p.id,
+      contentId: p.contentId,
+      data: p.data,
+      serieId: p.serieId,
+      pilarId: p.pilarId,
+      formatoVisual: p.formatoVisual,
+      series,
+      plataformas: c?.plataformas ?? [],
+    });
+  });
+  const vagasCompAbertasInicial = compromissosFixos.length > 0
+    ? projetarVagasCompromissos({
+      compromissos: compromissosFixos,
+      itensNaGrade: itensPreservadosComp,
+      inicio: semana.inicio,
+      fim: semana.fim,
+    })
+    : [];
+  const vagasAbertasPorCompId = new Map<string, number>();
+  for (const v of vagasCompAbertasInicial) {
+    vagasAbertasPorCompId.set(v.compromissoId, (vagasAbertasPorCompId.get(v.compromissoId) ?? 0) + 1);
+  }
+  const seriesComCompromissoAtivo = new Set(
+    compromissosFixos
+      .filter(c => c.ativo !== false && c.serieId && compromissoAtivoNaJanela(c, semana.inicio, semana.fim))
+      .map(c => c.serieId!),
+  );
 
   const demandaQuadrosFoco = new Map<string, number>();
   for (const foco of focosVigentes) {
@@ -838,8 +963,8 @@ export function sugerirGradeSemana(input: {
       continue;
     }
 
-    // No modo organizar-estoque, só aloca estoque pronto!
-    if (modo === 'organizar-estoque') continue;
+    // No modo organizar-estoque (ou recuperação com apenasEstoquePronto), só aloca estoque pronto!
+    if (modo === 'organizar-estoque' || (disponibilidade === 'recuperacao' && politicaRec?.apenasEstoquePronto)) continue;
 
     // Roteiro / Revisado / Produção / Edição — ou Ideia em fluxo simplificado com título
     if (
@@ -849,7 +974,7 @@ export function sugerirGradeSemana(input: {
       || status === CONTENT_STATUS.EDICAO
       || (fluxo === 'simplificado' && status === CONTENT_STATUS.IDEIA && Boolean(content.title?.trim()))
     ) {
-      const energia = resolverEnergia(content, series);
+      const est = estimarEsforcoProducao(content, series);
       const precisaProduzir = !(!formatoDispensaGravacao(content) && content.recordedAt);
       candidatos.push({
         content,
@@ -859,8 +984,8 @@ export function sugerirGradeSemana(input: {
         funcao: objetivoDoConteudo(content, series),
         formatoVisual: resolverFormato(content, series),
         oticaIds,
-        energia,
-        pontosEnergia: precisaProduzir ? (pontosDeEnergia(energia) ?? 2) : 0,
+        energia: est.energia,
+        pontosEnergia: precisaProduzir ? est.pontos : 0,
         precisaProduzir,
       });
     }
@@ -907,18 +1032,43 @@ export function sugerirGradeSemana(input: {
     settings.reservaOportunidadesSemanal ?? settings.preferencias?.reservaOportunidadesSemanal ?? 0,
   );
 
+  // Vagas adicionais (ex.: Branbran IG adicional) somam ACIMA do teto regular, sem roubar vagas regulares
+  // e deduplicadas por alvo (compromisso + regra de ciclo sobre a mesma série contam 1 única vaga adicional).
+  const vagasAdicionaisPorAlvo = new Map<string, number>();
+  for (const v of vagasCompAbertasInicial) {
+    if (v.tipoVaga !== 'adicional') continue;
+    const chave = v.serieId ? `serie:${v.serieId}` : `comp:${v.compromissoId}`;
+    vagasAdicionaisPorAlvo.set(chave, (vagasAdicionaisPorAlvo.get(chave) ?? 0) + 1);
+  }
+  for (const r of avaliacaoCicloInicial?.regras ?? []) {
+    if (r.tipoVaga !== 'adicional' || r.alvoSemanaAtual <= 0) continue;
+    const chave = r.alvoId ? `serie:${r.alvoId}` : `ciclo:${r.regraId}`;
+    const ja = vagasAdicionaisPorAlvo.get(chave) ?? 0;
+    vagasAdicionaisPorAlvo.set(chave, Math.max(ja, r.alvoSemanaAtual));
+  }
+  const vagasAdicionaisSemana = disponibilidade === 'recuperacao'
+    ? 0
+    : [...vagasAdicionaisPorAlvo.values()].reduce((acc, n) => acc + n, 0);
+
+  const reservaForaEfetiva = temRegraIndependentesNoCiclo ? 0 : reservaForaSeries;
+  const preservadosAdicionais = itensPreservados.filter(p => Boolean(p.serieId && seriesNaoOcupamFamilia.has(p.serieId))).length;
+  const preservadosRegulares = Math.max(0, itensPreservados.length - preservadosAdicionais);
+
   let vagasMaximas: number;
-  if (limiteSemanalConfig != null) {
+  if (disponibilidade === 'recuperacao' && politicaRec?.preservarSomenteConfirmados) {
+    vagasMaximas = 0;
+  } else if (limiteSemanalConfig != null) {
     const proporcaoDias = diasDisponiveisPub.length / Math.max(1, diasSemana.length);
     const metaAjustadaPausa = Math.round(limiteSemanalConfig * proporcaoDias);
     // Reserva de oportunidades permanece intencionalmente livre (não vira lacuna automática).
     const metaComOportunidades = Math.max(0, metaAjustadaPausa - reservaOportunidades);
-    vagasMaximas = Math.max(0, metaComOportunidades - itensPreservados.length);
+    const vagasRegulares = Math.max(0, metaComOportunidades - preservadosRegulares);
+    vagasMaximas = vagasRegulares + vagasAdicionaisSemana;
   } else {
     // Sem limite semanal configurado: não inventa semana cheia! Usa apenas demanda real.
     vagasMaximas = modo === 'organizar-estoque'
       ? Math.min(slotsDisponiveis.length, candidatos.length)
-      : Math.min(slotsDisponiveis.length, totalDemandaContinuidade + reservaForaSeries);
+      : Math.min(slotsDisponiveis.length, totalDemandaContinuidade + reservaForaEfetiva + vagasAdicionaisSemana);
   }
   vagasMaximas = Math.min(vagasMaximas, Math.max(0, slotsDisponiveis.length - reservaOportunidades));
 
@@ -1059,30 +1209,79 @@ export function sugerirGradeSemana(input: {
         }
       }
 
-      // 7. Compromissos fixos no dia (ex.: série fixa às terças)
+      // 7. Compromissos fixos no dia (apenas se ativo na janela e ainda com vaga aberta)
       const dowSlot = parseISO(dataSlot).getDay();
+      let atendeuCompromissoNesteSlot = false;
+      const itemCandComp = montarItemParaCompromisso({
+        id: cand.content.id,
+        contentId: cand.content.id,
+        data: dataSlot,
+        serieId: cand.content.seriesId ?? null,
+        pilarId: cand.pilarId,
+        formatoVisual: cand.formatoVisual,
+        series,
+        plataformas: cand.content.plataformas ?? [],
+      });
       for (const comp of compromissosFixos) {
         if (comp.ativo === false) continue;
+        if (!compromissoAtivoNaJanela(comp, semana.inicio, semana.fim)) continue;
+        if ((vagasAbertasPorCompId.get(comp.id) ?? 0) <= 0) continue;
         if (comp.diasSemana?.length && !comp.diasSemana.includes(dowSlot)) continue;
-        const itemCand: ItemNaGradeParaCompromisso = {
+        if (itemSatisfazCompromisso(itemCandComp, comp)) {
+          pontuacao += comp.obrigatoriedade === 'obrigatorio' ? 65 : 48;
+          atendeuCompromissoNesteSlot = true;
+          motivos.push(`Atende ao compromisso "${comp.nome}".`);
+        }
+      }
+
+      // 8. Distribuição editorial permanente por ciclo (regular, adicional e presenças transversais)
+      if (regrasCiclo.length > 0 && avaliacaoCicloInicial) {
+        const itemCicloCand: ItemParaCiclo = {
           id: cand.content.id,
           contentId: cand.content.id,
           data: dataSlot,
           serieId: cand.content.seriesId ?? null,
-          seriePaiId: cand.serie?.id ?? null,
           pilarId: cand.pilarId,
-          formatos: cand.formatoVisual ? [cand.formatoVisual] : [],
-          destinos: (cand.content.plataformas ?? []).map(p => ({ platformId: p.platformId, formato: p.formatoPublicacao ?? null })),
+          formatoVisual: cand.formatoVisual,
+          oticaIds: cand.oticaIds,
+          temaIds: cand.content.temaIds ?? [],
+          platformIds: (cand.content.plataformas ?? []).map(pl => pl.platformId),
+          destinos: (cand.content.plataformas ?? []).map(pl => ({
+            platformId: pl.platformId,
+            formato: pl.formatoPublicacao ?? cand.formatoVisual ?? null,
+            publicationKind: pl.publicationKind ?? null,
+            origem: pl.origemPublicacao ?? null,
+          })),
+          estado: 'sugerido',
         };
-        if (itemSatisfazCompromisso(itemCand, comp)) {
-          pontuacao += 60;
-          motivos.push(`Atende ao compromisso fixo "${comp.nome}".`);
+        for (const av of avaliacaoCicloInicial.regras) {
+          const regraObj = regrasCiclo.find(r => r.id === av.regraId);
+          if (!regraObj) continue;
+          if (!itemAtendeRegraCiclo(itemCicloCand, regraObj, { series, temas: temasGrafo, relacoesTemas })) continue;
+          const cumpridoAgora = cumpridoCicloAtual.get(av.regraId) ?? av.cumprido;
+          const saldoSem = saldoSemanalCiclo.get(av.regraId) ?? 0;
+          const maxCiclo = av.maximo;
+
+          if (av.transversal) {
+            const naSem = cumpridoSemanaCiclo.get(av.regraId) ?? av.cumpridoNaSemana;
+            const atingiuSem = av.limiteSemanal != null && naSem >= av.limiteSemanal;
+            if (saldoSem > 0 && !atingiuSem) {
+              pontuacao += 20;
+              motivos.push(`Atende presença transversal "${av.nome}" (sem vaga adicional).`);
+            }
+          } else if (maxCiclo != null && cumpridoAgora >= maxCiclo) {
+            pontuacao -= 40;
+          } else if (saldoSem > 0) {
+            pontuacao += av.tipoVaga === 'adicional' ? 42 : 36;
+            motivos.push(`Contribui para a meta do ciclo "${av.nome}" (${cumpridoAgora + 1}/${av.desejadoAjustado ?? av.minimo ?? '?'}).`);
+          }
         }
       }
 
-      // 8. Focos editoriais temporários vigentes
+      // 8b. Focos editoriais temporários vigentes (sem duplicar bônus se já coberto por compromisso no mesmo alvo)
       const cadeiaSerie = cand.content.seriesId ? caminhoDaSerie(cand.content.seriesId, series) : [];
       for (const foco of focosVigentes) {
+        if (atendeuCompromissoNesteSlot && foco.alvoId && seriesComCompromissoAtivo.has(foco.alvoId)) continue;
         const bateFoco = (foco.alvoTipo === 'pilar' && foco.alvoId === cand.pilarId)
           || (foco.alvoTipo === 'quadro' && foco.alvoId === cand.content.seriesId)
           || (foco.alvoTipo === 'serie' && (foco.alvoId === cand.serie?.id || foco.alvoId === cand.content.seriesId))
@@ -1095,17 +1294,20 @@ export function sugerirGradeSemana(input: {
         }
       }
 
-      // 9. Frequência coletiva de família
-      for (const no of cadeiaSerie) {
-        if ((demandaFamilias.get(no.id) ?? 0) > 0) {
-          pontuacao += 25;
-          motivos.push(`Contribui para a frequência coletiva da família ${no.name ?? no.id}.`);
-          break;
+      // 9. Frequência coletiva de família (ignora séries que não ocupam vaga da família pai)
+      const ocupaFamilia = !cand.content.seriesId || !seriesNaoOcupamFamilia.has(cand.content.seriesId);
+      if (ocupaFamilia) {
+        for (const no of cadeiaSerie) {
+          if ((demandaFamilias.get(no.id) ?? 0) > 0) {
+            pontuacao += 25;
+            motivos.push(`Contribui para a frequência coletiva da família ${no.name ?? no.id}.`);
+            break;
+          }
         }
       }
 
-      // 10. Reserva para conteúdos avulsos
-      if (!cand.content.seriesId && avulsosAlocados < reservaForaSeries) {
+      // 10. Reserva para conteúdos avulsos (evita duplicar bônus se já há regra de independentes no ciclo)
+      if (!temRegraIndependentesNoCiclo && !cand.content.seriesId && avulsosAlocados < reservaForaSeries) {
         pontuacao += 18;
         motivos.push('Preenche espaço reservado para conteúdo avulso.');
       }
@@ -1170,10 +1372,56 @@ export function sugerirGradeSemana(input: {
         const restante = demandaSeries.get(candidato.serie.id) ?? 0;
         if (restante > 0) demandaSeries.set(candidato.serie.id, restante - 1);
       }
-      if (candidato.content.seriesId) {
+      if (candidato.content.seriesId && !seriesNaoOcupamFamilia.has(candidato.content.seriesId)) {
         for (const no of caminhoDaSerie(candidato.content.seriesId, series)) {
           const restFam = demandaFamilias.get(no.id) ?? 0;
           if (restFam > 0) demandaFamilias.set(no.id, restFam - 1);
+        }
+      }
+      // Atualiza vagas abertas de compromissos e saldos de distribuição do ciclo (contagem compartilhada)
+      const itemEscolhidoComp = montarItemParaCompromisso({
+        id: candidato.content.id,
+        contentId: candidato.content.id,
+        data: dataSlot,
+        serieId: candidato.content.seriesId ?? null,
+        pilarId: candidato.pilarId,
+        formatoVisual: candidato.formatoVisual,
+        series,
+        plataformas: candidato.content.plataformas ?? [],
+      });
+      for (const comp of compromissosFixos) {
+        if ((vagasAbertasPorCompId.get(comp.id) ?? 0) > 0 && itemSatisfazCompromisso(itemEscolhidoComp, comp)) {
+          vagasAbertasPorCompId.set(comp.id, Math.max(0, (vagasAbertasPorCompId.get(comp.id) ?? 1) - 1));
+        }
+      }
+      if (regrasCiclo.length > 0 && avaliacaoCicloInicial) {
+        const itemEscolhidoCiclo: ItemParaCiclo = {
+          id: candidato.content.id,
+          contentId: candidato.content.id,
+          data: dataSlot,
+          serieId: candidato.content.seriesId ?? null,
+          pilarId: candidato.pilarId,
+          formatoVisual: candidato.formatoVisual,
+          oticaIds: candidato.oticaIds,
+          temaIds: candidato.content.temaIds ?? [],
+          platformIds: (candidato.content.plataformas ?? []).map(pl => pl.platformId),
+          destinos: (candidato.content.plataformas ?? []).map(pl => ({
+            platformId: pl.platformId,
+            formato: pl.formatoPublicacao ?? candidato.formatoVisual ?? null,
+            publicationKind: pl.publicationKind ?? null,
+            origem: pl.origemPublicacao ?? null,
+          })),
+          estado: 'sugerido',
+        };
+        for (const av of avaliacaoCicloInicial.regras) {
+          const regraObj = regrasCiclo.find(r => r.id === av.regraId);
+          if (!regraObj) continue;
+          if (itemAtendeRegraCiclo(itemEscolhidoCiclo, regraObj, { series, temas: temasGrafo, relacoesTemas })) {
+            cumpridoCicloAtual.set(av.regraId, (cumpridoCicloAtual.get(av.regraId) ?? av.cumprido) + 1);
+            cumpridoSemanaCiclo.set(av.regraId, (cumpridoSemanaCiclo.get(av.regraId) ?? av.cumpridoNaSemana) + 1);
+            const restSem = saldoSemanalCiclo.get(av.regraId) ?? 0;
+            if (restSem > 0) saldoSemanalCiclo.set(av.regraId, restSem - 1);
+          }
         }
       }
       if (temasGrafo.length > 0 || obrasBiblioteca.length > 0) {
@@ -1312,35 +1560,76 @@ export function sugerirGradeSemana(input: {
     pausas,
   });
 
-  // 10b. Vagas virtuais de compromissos fixos ainda em aberto + análise de concentração temática resultante
+  // 10b. Vagas virtuais de compromissos fixos ainda em aberto + avaliação final do ciclo + concentração
   const itensParaCompromisso: ItemNaGradeParaCompromisso[] = [
-    ...itensPreservados.map(p => ({
+    ...itensPreservados.map(p => montarItemParaCompromisso({
       id: p.id,
       contentId: p.contentId,
       data: p.data,
       serieId: p.serieId,
-      seriePaiId: p.serieId ? (seriePrincipalDoConteudo(p.serieId, series)?.id ?? null) : null,
       pilarId: p.pilarId,
-      formatos: p.formatoVisual ? [p.formatoVisual] : [],
-      destinos: (p.contentId ? ativoPorId.get(p.contentId)?.plataformas ?? [] : []).map(pl => ({
-        platformId: pl.platformId,
-        formato: pl.formatoPublicacao ?? null,
-      })),
+      formatoVisual: p.formatoVisual,
+      series,
+      plataformas: p.contentId ? ativoPorId.get(p.contentId)?.plataformas ?? [] : [],
     })),
-    ...itensSugeridos.map(s => ({
+    ...itensSugeridos.map(s => montarItemParaCompromisso({
       id: s.contentId ?? `${s.data}:${s.titulo}`,
       contentId: s.contentId,
       data: s.data,
       serieId: s.serieId,
-      seriePaiId: s.serieId ? (seriePrincipalDoConteudo(s.serieId, series)?.id ?? null) : null,
       pilarId: s.pilarId,
-      formatos: s.formatoVisual ? [s.formatoVisual] : [],
-      destinos: (s.contentId ? ativoPorId.get(s.contentId)?.plataformas ?? [] : []).map(pl => ({
-        platformId: pl.platformId,
-        formato: pl.formatoPublicacao ?? null,
-      })),
+      formatoVisual: s.formatoVisual,
+      series,
+      plataformas: s.contentId ? ativoPorId.get(s.contentId)?.plataformas ?? [] : [],
     })),
   ];
+
+  const avaliacaoCicloFinal = regrasCiclo.length > 0
+    ? avaliarDistribuicaoCiclo({
+      regras: regrasCiclo,
+      itens: [
+        ...itensBaseCiclo,
+        ...itensSugeridos.map(s => {
+          const c = s.contentId ? ativoPorId.get(s.contentId) : null;
+          return {
+            id: s.contentId ?? `${s.data}:${s.titulo}`,
+            contentId: s.contentId,
+            data: s.data,
+            serieId: s.serieId,
+            pilarId: s.pilarId,
+            formatoVisual: s.formatoVisual,
+            oticaIds: s.oticaIds ?? [],
+            temaIds: c?.temaIds ?? [],
+            platformIds: (c?.plataformas ?? []).map(pl => pl.platformId),
+            destinos: (c?.plataformas ?? []).map(pl => ({
+              platformId: pl.platformId,
+              formato: pl.formatoPublicacao ?? s.formatoVisual ?? null,
+              publicationKind: pl.publicationKind ?? null,
+              origem: pl.origemPublicacao ?? null,
+            })),
+            estado: 'sugerido' as const,
+          };
+        }),
+      ],
+      dataReferencia: semana.inicio,
+      series,
+      temas: temasGrafo,
+      relacoesTemas,
+      fatorDisponibilidadeCiclo: input.fatorDisponibilidadeCiclo,
+    })
+    : undefined;
+
+  const gargaloPrincipal: 'estoque' | 'capacidade' | 'nenhum' =
+    itensSugeridos.length < vagasMaximas
+      ? (producaoItensRestantes <= 0 || producaoPontosRestantes <= 0 ? 'capacidade' : 'estoque')
+      : 'nenhum';
+
+  const sugeridosAdicionais = itensSugeridos.filter(s => Boolean(s.serieId && seriesNaoOcupamFamilia.has(s.serieId))).length;
+  const vagasResumo = {
+    regularesPlanejadas: preservadosRegulares + (itensSugeridos.length - sugeridosAdicionais),
+    adicionaisPlanejadas: preservadosAdicionais + sugeridosAdicionais,
+    livresRestantes: Math.max(0, vagasMaximas - itensSugeridos.length),
+  };
 
   const vagasCompromissos = compromissosFixos.length > 0
     ? projetarVagasCompromissos({
@@ -1408,5 +1697,8 @@ export function sugerirGradeSemana(input: {
     ),
     conflitos,
     resumoCapacidade,
+    ...(avaliacaoCicloFinal ? { avaliacaoCiclo: avaliacaoCicloFinal } : {}),
+    vagasResumo,
+    gargaloPrincipal,
   };
 }

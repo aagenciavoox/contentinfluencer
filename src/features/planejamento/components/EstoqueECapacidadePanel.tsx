@@ -19,9 +19,10 @@ export const DISPONIBILIDADE_OPTIONS: Array<{
   value: ModoDisponibilidadeSemana;
   label: string;
 }> = [
-  { value: 'normal', label: 'Normal (100%)' },
-  { value: 'reduzida', label: 'Reduzida (60%)' },
-  { value: 'ampliada', label: 'Ampliada (130%)' },
+  { value: 'normal', label: 'Desejado (100%)' },
+  { value: 'reduzida', label: 'Mínimo / Reduzida (60%)' },
+  { value: 'recuperacao', label: 'Recuperação (45%)' },
+  { value: 'ampliada', label: 'Ampliado (130%)' },
   { value: 'pausa-gravacao', label: 'Pausa de gravação' },
 ];
 

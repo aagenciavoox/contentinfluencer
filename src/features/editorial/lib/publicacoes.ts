@@ -100,6 +100,8 @@ export type PublicacaoNaAgenda = {
   platformId: string;
   rede: RedeSocial | null;
   ciclo: number;
+  /** post | repost | teste (teste sempre fica fora da meta regular). */
+  publicationKind?: 'post' | 'repost' | 'teste';
   formato: FormatoPublicacao;
   /** yyyy-MM-dd no fuso do perfil. Null em sem-data. */
   data: string | null;
@@ -307,6 +309,12 @@ export function publicacoesDaAgenda(input: {
 
       const etapa: Etapa = realizada ? 'postado' : etapaDoConteudo;
       const formato = formatoDaPublicacao(content, rede, publicacao);
+      const publicationKind: 'post' | 'repost' | 'teste' =
+        publicacao.publicationKind === 'teste'
+          ? 'teste'
+          : publicacao.publicationKind === 'repost'
+            ? 'repost'
+            : 'post';
       lista.push({
         id: publicacao.id,
         contentId: content.id,
@@ -314,12 +322,14 @@ export function publicacoesDaAgenda(input: {
         platformId: publicacao.platformId,
         rede,
         ciclo: cicloDaPublicacao(publicacao),
+        publicationKind,
         formato,
         data,
         hora,
         situacao,
         programado: publicacaoProgramada({ situacao, etapa, data, hora, agora }),
-        contaNaMeta: publicacao.contaNaGrade !== false
+        contaNaMeta: publicationKind !== 'teste'
+          && publicacao.contaNaGrade !== false
           && !desligadoAMao
           && formatoContaNaMeta(formato, content.contaNaGradeOrigem === 'manual' && content.contaNaGrade !== false),
         etapa,

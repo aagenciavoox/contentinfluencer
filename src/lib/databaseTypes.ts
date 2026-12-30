@@ -580,7 +580,8 @@ export interface CarouselSlide {
   comments?: ScriptNote[];
 }
 
-export type PublicationKind = 'post' | 'repost';
+export type PublicationKind = 'post' | 'repost' | 'teste';
+export type OrigemPublicacao = 'exclusivo' | 'republicacao' | 'teste';
 
 /**
  * Situação da publicação na conta.
@@ -608,8 +609,10 @@ export interface ContentPlataforma {
   publishDate: string | null;
   publishTime?: string | null;
   publishDateEnabled?: boolean;
-  /** post = publicação original, repost = republicação */
+  /** post = publicação original, repost = republicação, teste = Reel/publicação de teste (fora da meta regular) */
   publicationKind?: PublicationKind;
+  /** Override manual opcional de origem (exclusivo | republicacao | teste). Null = derivado automaticamente. */
+  origemPublicacao?: OrigemPublicacao | null;
   /** Ciclo de publicação. 1 = original; 2+ = reaproveitamento. Ausente no banco antigo = 1. */
   ciclo?: number;
   status?: PublicacaoStatus;

@@ -54,11 +54,18 @@ import {
   type FocoEditorial,
 } from '../../../src/features/editorial/lib/focosEditoriais.ts';
 import {
+  montarItemParaCompromisso,
   projetarVagasCompromissos,
   type CompromissoEditorial,
   type RegrasDiasSemana,
 } from '../../../src/features/editorial/lib/compromissosFixos.ts';
-import type {PublicacaoStatus} from '../../../src/lib/databaseTypes.ts';
+import {
+  avaliarDistribuicaoCiclo,
+  type ItemParaCiclo,
+  type RegraDistribuicaoCiclo,
+} from '../../../src/features/editorial/lib/distribuicaoCiclo.ts';
+import {resumoProducaoEDistribuicao} from '../../../src/features/editorial/lib/exclusividadeProducao.ts';
+import type {FormatoEscolhidoNaPublicacao, PublicacaoStatus} from '../../../src/lib/databaseTypes.ts';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
 
@@ -78,9 +85,11 @@ const BLOCOS = [
   'focos',
   'compromissos',
   'continuidade_tematica',
+  'producao_vs_distribuicao',
+  'ciclo_28d',
 ] as const;
 
-const DISPONIBILIDADES = ['normal', 'reduzida', 'ampliada', 'pausa-gravacao'] as const;
+const DISPONIBILIDADES = ['recuperacao', 'normal', 'reduzida', 'ampliada', 'pausa-gravacao'] as const;
 
 function addDaysIso(date: string, days: number): string {
   const value = new Date(`${date}T12:00:00Z`);
@@ -161,6 +170,19 @@ export async function carregarContextoEditorial(session: Session, dataReferencia
     lerOpcional('content_obras', 'content_id, biblioteca_item_id, relevancia', cols => client.from('content_obras').select(cols)),
     lerOpcional('biblioteca_items', 'id, titulo, autor_diretor, nome_da_serie, serie_colecao', cols => client.from('biblioteca_items').select(cols).eq('user_id', userId).is('deleted_at', null).limit(3000)),
     lerOpcional('continuidade_tematica', '*', cols => client.from('continuidade_tematica').select(cols).eq('user_id', userId)),
+  ]);
+
+  const [metasContaRows, cicloRows] = await Promise.all([
+    lerOpcional(
+      'editorial_conta_meta',
+      'platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato, metas_origem, regras_dias_semana',
+      cols => client.from('editorial_conta_meta').select(cols).eq('user_id', userId).order('vigente_desde', {ascending: true}),
+    ),
+    lerOpcional(
+      'editorial_distribuicao_ciclo',
+      '*',
+      cols => client.from('editorial_distribuicao_ciclo').select(cols).eq('user_id', userId),
+    ),
   ]);
 
   const serieOticasMap = new Map<string, string[]>();
@@ -290,6 +312,8 @@ export async function carregarContextoEditorial(session: Session, dataReferencia
         publishDate: typeof p.publish_date === 'string' ? p.publish_date : null,
         publishTime: typeof p.publish_time === 'string' ? p.publish_time : null,
         status: typeof p.status === 'string' ? (p.status as PublicacaoStatus) : undefined,
+        publicationKind: typeof p.publication_kind === 'string' ? (p.publication_kind as 'post' | 'repost' | 'teste') : undefined,
+        formatoPublicacao: typeof p.formato_publicacao === 'string' ? (p.formato_publicacao as FormatoEscolhidoNaPublicacao) : null,
         legenda: typeof p.legenda === 'string' ? p.legenda : '',
         hashtags: typeof p.hashtags === 'string' ? p.hashtags : '',
         contaNaGrade: p.conta_na_grade !== false,
@@ -392,6 +416,8 @@ export async function carregarContextoEditorial(session: Session, dataReferencia
     frequenciaUnidade: (c.frequencia_unidade ?? 'semana') as CompromissoEditorial['frequenciaUnidade'],
     dataReferencia: typeof c.data_referencia === 'string' ? c.data_referencia.slice(0, 10) : null,
     obrigatoriedade: (c.obrigatoriedade ?? 'obrigatorio') as CompromissoEditorial['obrigatoriedade'],
+    tipoVaga: (c.tipo_vaga === 'adicional' ? 'adicional' : 'regular') as CompromissoEditorial['tipoVaga'],
+    ocupaVagaFamilia: c.ocupa_vaga_familia !== false,
     ativo: c.ativo !== false,
   }));
   const temasGrafo: TemaNoGrafo[] = temasRows.map(t => ({
@@ -443,6 +469,9 @@ export async function carregarContextoEditorial(session: Session, dataReferencia
     pausas: pausasMapeadas,
     excecoesConcentracao: excecoes,
     vigenciaAtiva,
+    vigencias,
+    metasConta: metasContaRows,
+    distribuicaoCiclo: cicloRows,
     agenda,
     settings: settingsMapeadas,
   };
@@ -589,15 +618,26 @@ export function registerDiagnostico(server: McpServer) {
 
       if (want.has('compromissos')) {
         const itensNaGrade = ctx.contents
-          .filter(c => c.publishDate && c.publishDate.slice(0, 10) >= inicio && c.publishDate.slice(0, 10) <= fim)
-          .map(c => ({
-            id: c.id,
-            contentId: c.id,
-            data: c.publishDate!.slice(0, 10),
-            serieId: c.seriesId,
-            pilarId: c.pilarId,
-            formatos: c.formatoVisual ? [c.formatoVisual] : [],
-          }));
+          .filter(c => {
+            const d = c.publishDate?.slice(0, 10);
+            if (d && d >= inicio && d <= fim) return true;
+            return c.plataformas.some(p => p.publishDate && p.publishDate.slice(0, 10) >= inicio && p.publishDate.slice(0, 10) <= fim);
+          })
+          .map(c => {
+            const dataRefItem = c.publishDate?.slice(0, 10)
+              ?? c.plataformas.find(p => p.publishDate && p.publishDate.slice(0, 10) >= inicio && p.publishDate.slice(0, 10) <= fim)?.publishDate?.slice(0, 10)
+              ?? inicio;
+            return montarItemParaCompromisso({
+              id: c.id,
+              contentId: c.id,
+              data: dataRefItem,
+              serieId: c.seriesId,
+              pilarId: c.pilarId,
+              formatoVisual: c.formatoVisual,
+              series: ctx.series,
+              plataformas: c.plataformas,
+            });
+          });
         result.compromissos = {
           ativos: ctx.compromissosFixos.filter(c => c.ativo !== false),
           vagas_abertas: projetarVagasCompromissos({
@@ -626,7 +666,7 @@ export function registerDiagnostico(server: McpServer) {
         result.continuidade_tematica = avaliarContinuidadeTematica({
           regras: ctx.regrasContinuidadeTematica,
           ultimaAparicaoPorAlvo: ultimaPorAlvo,
-          hoje,
+          hoje: fim,
         });
       }
 
@@ -648,7 +688,7 @@ export function registerDiagnostico(server: McpServer) {
           ctx.series as SerieComFaixaFrequencia[],
           undefined,
           ctx.temporadas,
-          hoje,
+          inicio,
         );
         result.capacidade = {
           producao_semana: capacidadeSemana,
@@ -661,7 +701,7 @@ export function registerDiagnostico(server: McpServer) {
           contents: ctx.contents,
           series: ctx.series,
           settings: ctx.settings,
-          hoje,
+          hoje: fim,
         });
       }
 
@@ -673,7 +713,7 @@ export function registerDiagnostico(server: McpServer) {
           ctx.temporadas,
           ctx.pausas,
           intervalo,
-          hoje,
+          inicio,
         );
       }
 
@@ -727,6 +767,82 @@ export function registerDiagnostico(server: McpServer) {
             })),
           };
         }
+      }
+
+      if (want.has('producao_vs_distribuicao')) {
+        result.producao_vs_distribuicao = resumoProducaoEDistribuicao({
+          contents: ctx.contents,
+          contas: ctx.lookups.platforms.map(p => ({
+            id: String(p.id),
+            nome: String(p.nome ?? p.id),
+            ativo: p.ativo !== false,
+          })),
+          periodo: intervalo,
+          redeReferenciaId: ctx.settings.redeReferenciaId,
+          metasConta: ctx.metasConta.map(m => ({
+            platformId: String(m.platform_id),
+            vigenteDesde: String(m.vigente_desde).slice(0, 10),
+            limiteSemanal: typeof m.limite_semanal === 'number' ? m.limite_semanal : null,
+            proporcaoFuncoes: null,
+            parcelasFormato: (m.parcelas_formato && typeof m.parcelas_formato === 'object' ? m.parcelas_formato : null) as Record<string, number> | null,
+            minimoSemanal: typeof m.minimo_semanal === 'number' ? m.minimo_semanal : null,
+            maximoSemanal: typeof m.maximo_semanal === 'number' ? m.maximo_semanal : null,
+            metasOrigem: (m.metas_origem && typeof m.metas_origem === 'object' ? m.metas_origem : null) as never,
+            regrasDiasSemana: (m.regras_dias_semana && typeof m.regras_dias_semana === 'object' ? m.regras_dias_semana : null) as never,
+          })),
+        });
+      }
+
+      if (want.has('ciclo_28d')) {
+        const regrasCiclo: RegraDistribuicaoCiclo[] = ctx.distribuicaoCiclo.map(r => ({
+          id: String(r.id),
+          nome: String(r.nome ?? ''),
+          ativo: r.ativo !== false,
+          modoCiclo: (r.modo_ciclo === 'movel' ? 'movel' : 'encadeado') as RegraDistribuicaoCiclo['modoCiclo'],
+          periodoDias: typeof r.periodo_dias === 'number' ? r.periodo_dias : 28,
+          dataAncora: typeof r.data_ancora === 'string' ? r.data_ancora.slice(0, 10) : '2026-12-28',
+          vigenteDesde: typeof r.vigente_desde === 'string' ? r.vigente_desde.slice(0, 10) : null,
+          vigenteAte: typeof r.vigente_ate === 'string' ? r.vigente_ate.slice(0, 10) : null,
+          platformId: typeof r.platform_id === 'string' ? r.platform_id : null,
+          formato: typeof r.formato === 'string' ? r.formato : null,
+          origemPublicacao: (r.origem_publicacao === 'exclusivo' || r.origem_publicacao === 'republicacao' ? r.origem_publicacao : 'todos') as RegraDistribuicaoCiclo['origemPublicacao'],
+          alvoTipo: r.alvo_tipo as RegraDistribuicaoCiclo['alvoTipo'],
+          alvoId: typeof r.alvo_id === 'string' ? r.alvo_id : null,
+          excluirSeriesIds: Array.isArray(r.excluir_series_ids) ? (r.excluir_series_ids as string[]) : [],
+          incluirSeriesIds: Array.isArray(r.incluir_series_ids) ? (r.incluir_series_ids as string[]) : [],
+          minimo: typeof r.minimo === 'number' ? r.minimo : null,
+          desejado: typeof r.desejado === 'number' ? r.desejado : null,
+          maximo: typeof r.maximo === 'number' ? r.maximo : null,
+          tipoVaga: (r.tipo_vaga === 'adicional' || r.tipo_vaga === 'transversal' ? r.tipo_vaga : 'regular') as RegraDistribuicaoCiclo['tipoVaga'],
+          rotacaoFilhos: r.rotacao_filhos !== false,
+        }));
+        const itensCiclo: ItemParaCiclo[] = ctx.contents
+          .filter(c => c.publishDate || c.postedAt)
+          .map(c => ({
+            id: c.id,
+            contentId: c.id,
+            data: String(c.postedAt ?? c.publishDate).slice(0, 10),
+            serieId: c.seriesId,
+            pilarId: c.pilarId,
+            formatoVisual: c.formatoVisual,
+            oticaIds: c.oticaIds,
+            temaIds: c.temaIds,
+            platformIds: c.plataformas.map(p => p.platformId),
+            destinos: c.plataformas.map(p => ({
+              platformId: p.platformId,
+              formato: p.formatoPublicacao ?? c.formatoVisual ?? null,
+              publicationKind: p.publicationKind ?? null,
+            })),
+            estado: c.postedAt ? 'publicado' : 'confirmado',
+          }));
+        result.ciclo_28d = avaliarDistribuicaoCiclo({
+          regras: regrasCiclo,
+          itens: itensCiclo,
+          dataReferencia: inicio,
+          series: ctx.series,
+          temas: ctx.temasGrafo,
+          relacoesTemas: ctx.relacoesTemas,
+        });
       }
 
       return json(result);

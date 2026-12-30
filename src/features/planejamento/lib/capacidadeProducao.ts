@@ -8,12 +8,14 @@ import { tipoNaArvore } from '../../editorial/lib/regraDeOuro.ts';
 import { caminhoDaSerie } from '../../editorial/lib/serieArvore.ts';
 
 export type ModoDisponibilidadeSemana =
+  | 'recuperacao'
   | 'reduzida'
   | 'normal'
   | 'ampliada'
   | 'pausa-gravacao';
 
 export const FATOR_DISPONIBILIDADE: Record<ModoDisponibilidadeSemana, number> = {
+  recuperacao: 0.45,
   reduzida: 0.6,
   normal: 1.0,
   ampliada: 1.3,
@@ -57,6 +59,7 @@ export type CapacidadeContent = {
   edicaoDispensada?: boolean | null;
   publishDate?: string | null;
   dataGravacaoPrevista?: string | null;
+  fluxoProducao?: 'completo' | 'simplificado' | null;
   plataformas?: readonly ContentPlataforma[] | null;
 };
 
@@ -65,6 +68,7 @@ export type CapacidadeSerie = {
   parentId?: string | null;
   tipoAgrupamento?: SerieTipoAgrupamento | null;
   energiaPadrao?: EnergiaNivel | null;
+  fluxoProducaoPadrao?: 'completo' | 'simplificado' | null;
 };
 
 export type CompromissoAgendaCapacidade = {
@@ -166,6 +170,74 @@ function resolverEnergia(
     if (s.energiaPadrao) return s.energiaPadrao;
   }
   return null;
+}
+
+function resolverFluxo(
+  content: CapacidadeContent,
+  series: readonly CapacidadeSerie[],
+): 'completo' | 'simplificado' {
+  if (content.fluxoProducao === 'simplificado' || content.fluxoProducao === 'completo') {
+    return content.fluxoProducao;
+  }
+  if (!content.seriesId) return 'completo';
+  const porId = new Map(series.map(s => [s.id, s]));
+  for (const no of caminhoDaSerie(content.seriesId, series).reverse()) {
+    const s = porId.get(no.id);
+    if (!s || tipoNaArvore(s.id, series) === 'familia') continue;
+    if (s.fluxoProducaoPadrao === 'simplificado' || s.fluxoProducaoPadrao === 'completo') {
+      return s.fluxoProducaoPadrao;
+    }
+  }
+  return 'completo';
+}
+
+function ehVideoLongo(content: CapacidadeContent): boolean {
+  const fmt = (content.formatoVisual ?? '').trim().toLowerCase();
+  if (fmt === 'video longo' || fmt === 'vídeo longo' || fmt === 'video-longo' || fmt === 'youtube longo') {
+    return true;
+  }
+  if (content.writingMode === 'youtube') return true;
+  return (content.plataformas ?? []).some(
+    p => publicacaoAtiva(p) && p.formatoPublicacao === 'video-longo',
+  );
+}
+
+/**
+ * Estimativa unificada de esforço de produção (usada em capacidadeProducao e sugerirGradeSemana).
+ * - Nunca trata energia ausente como 0 silencioso: usa fallback conservador por fluxo/formato
+ *   e sinaliza `estimativaConservadora = true` para transparência em `semEstimativa`.
+ * - Fluxo simplificado reduz o esforço base (ex.: TikTok espontâneo = 1 pt).
+ * - Vídeo longo adiciona complexidade (+1.5 pts; sem energia = 3.5 pts).
+ */
+export function estimarEsforcoProducao(
+  content: CapacidadeContent,
+  series: readonly CapacidadeSerie[] = [],
+): {
+  energia: EnergiaNivel | null;
+  pontos: number;
+  estimativaConservadora: boolean;
+  fluxo: 'completo' | 'simplificado';
+  videoLongo: boolean;
+} {
+  const energia = resolverEnergia(content, series);
+  const fluxo = resolverFluxo(content, series);
+  const videoLongo = ehVideoLongo(content);
+  const baseExplicita = pontosDeEnergia(energia);
+
+  if (baseExplicita != null) {
+    let pontos = baseExplicita;
+    if (fluxo === 'simplificado' && !videoLongo) {
+      pontos = Math.max(1, Math.round(pontos * 0.5 * 10) / 10);
+    }
+    if (videoLongo) {
+      pontos = Math.round((pontos + 1.5) * 10) / 10;
+    }
+    return { energia, pontos, estimativaConservadora: false, fluxo, videoLongo };
+  }
+
+  // Fallback conservador (nunca 0!)
+  const fallback = videoLongo ? 3.5 : fluxo === 'simplificado' ? 1 : PONTOS_MEDIOS_POR_ITEM;
+  return { energia: null, pontos: fallback, estimativaConservadora: true, fluxo, videoLongo };
 }
 
 function precisaDeProducao(content: CapacidadeContent): boolean {
@@ -305,18 +377,16 @@ export function calcularCapacidadeProducao(input: {
     const titulo = content.title?.trim() || content.id;
 
     if (precisaDeProducao(content)) {
-      const energia = resolverEnergia(content, series);
-      const pontos = pontosDeEnergia(energia);
-      if (pontos == null) {
+      const est = estimarEsforcoProducao(content, series);
+      if (est.estimativaConservadora) {
         semEstimativaIds.push(content.id);
-      } else {
-        esforcoProducaoPontos += pontos;
       }
+      esforcoProducaoPontos = Math.round((esforcoProducaoPontos + est.pontos) * 10) / 10;
       itensProducao.push({
         contentId: content.id,
         titulo,
-        energia,
-        pontos,
+        energia: est.energia,
+        pontos: est.estimativaConservadora ? null : est.pontos,
         dataReferencia: dataNaSemana,
       });
     } else {

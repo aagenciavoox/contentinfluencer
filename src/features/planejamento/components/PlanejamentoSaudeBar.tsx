@@ -10,6 +10,7 @@ import type {VistaPlanejamento} from '../lib/periodoPlanejamento';
 import {linhasDaRegua} from '../lib/reguaFrequencia';
 import type {Continuidade} from '../lib/saudeIndicadores';
 import {PlanejamentoSaudeDrawer, type AbaSaudeDrawer} from './PlanejamentoSaudeDrawer';
+import type {ResumoCicloDrawerData} from './ResumoCicloEditorialPanel';
 
 export interface PlanejamentoSaudeBarProps {
   avisos: readonly AvisoOrientacao[];
@@ -19,6 +20,7 @@ export interface PlanejamentoSaudeBarProps {
   onQueroFazerAMais?: (aviso: AvisoOrientacao) => void;
   onLimparDestaque?: () => void;
   continuidade: Continuidade<unknown> | null | undefined;
+  resumoCiclo?: ResumoCicloDrawerData | null;
   vista: VistaPlanejamento;
   trecho: 'calendario' | 'intervalo';
   onTrechoChange: (trecho: 'calendario' | 'intervalo') => void;
@@ -42,6 +44,7 @@ export function PlanejamentoSaudeBar({
   onQueroFazerAMais,
   onLimparDestaque,
   continuidade,
+  resumoCiclo = null,
   vista,
   trecho,
   onTrechoChange,
@@ -122,6 +125,29 @@ export function PlanejamentoSaudeBar({
                 </button>
               </>
             ) : null}
+            {resumoCiclo ? (
+              <>
+                <span className="mx-1 h-4 w-px bg-[var(--border-color)]" aria-hidden />
+                <button
+                  type="button"
+                  aria-expanded={drawerAberto && abaAtiva === 'ciclo'}
+                  onClick={() => abrirAba('ciclo')}
+                  className={cn(
+                    triggerBaseClass,
+                    drawerAberto && abaAtiva === 'ciclo' && 'bg-[var(--bg-hover)]',
+                  )}
+                >
+                  <Text variant="label" as="span" className="text-[var(--text-primary)] tabular-nums">
+                    {`${resumoCiclo.producaoDistribuicao.producoesOriginais.total} orig. · ${resumoCiclo.producaoDistribuicao.distribuicao.totalPublicacoes} pub.`}
+                    {resumoCiclo.compromissosTotal > 0
+                      ? ` · ${Math.max(0, resumoCiclo.compromissosTotal - resumoCiclo.compromissosPendentes.length)}/${resumoCiclo.compromissosTotal} comp.`
+                      : ''}
+                    {` · ${resumoCiclo.cenario.nome}`}
+                  </Text>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
+                </button>
+              </>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -176,6 +202,7 @@ export function PlanejamentoSaudeBar({
         onQueroFazerAMais={onQueroFazerAMais}
         onLimparDestaque={onLimparDestaque}
         continuidade={continuidade}
+        resumoCiclo={resumoCiclo}
         onVerAnalise={onVerAnalise}
       />
     </>

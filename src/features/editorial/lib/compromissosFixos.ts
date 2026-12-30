@@ -14,16 +14,31 @@
 export type TipoDiaSemana = 'obrigatorio' | 'preferencial' | 'opcional' | 'indisponivel';
 export type ObrigatoriedadeCompromisso = 'obrigatorio' | 'preferencial' | 'opcional';
 export type UnidadeCompromisso = 'semana' | 'quinzena' | 'mes' | 'bimestre' | 'trimestre' | 'semestre';
+export type TipoVagaCompromisso = 'regular' | 'adicional';
 
 export interface RegraDiaSemana {
   tipo: TipoDiaSemana;
   minimo?: number | null;
   desejado?: number | null;
   maximo?: number | null;
+  /** Espaçamento mínimo opcional em horas entre publicações no mesmo dia. */
+  espacamentoMinHoras?: number | null;
 }
 
 /** Mapa de dia da semana (0 = domingo .. 6 = sábado) para sua regra diária. */
 export type RegrasDiasSemana = Partial<Record<0 | 1 | 2 | 3 | 4 | 5 | 6, RegraDiaSemana>>;
+
+/** Regra diária segmentada por plataforma, formato e origem (exclusivo/republicação). */
+export interface RegraDiariaEscopo {
+  platformId?: string | null;
+  formato?: string | null;
+  origem?: 'todos' | 'exclusivo' | 'republicacao';
+  dias: RegrasDiasSemana;
+  espacamentoMinHoras?: number | null;
+  preferirDiversidadeFuncao?: boolean;
+  preferirDiversidadeTema?: boolean;
+  preferirDiversidadeFormato?: boolean;
+}
 
 export interface CompromissoEditorial {
   id: string;
@@ -41,6 +56,10 @@ export interface CompromissoEditorial {
   /** Data de referência (yyyy-MM-dd) para ciclos quinzenais (14 dias) — mantém alternância na virada do mês. */
   dataReferencia?: string | null;
   obrigatoriedade?: ObrigatoriedadeCompromisso;
+  /** 'regular' ocupa vaga da grade regular; 'adicional' soma acima da grade regular (ex.: Branbran IG). */
+  tipoVaga?: TipoVagaCompromisso;
+  /** Se false, não consome a cota regular da família pai (ex.: Branbran IG não consome Descomplicando). */
+  ocupaVagaFamilia?: boolean;
   ativo?: boolean;
 }
 
@@ -51,12 +70,14 @@ export interface ItemNaGradeParaCompromisso {
   serieId?: string | null;
   /** Série pai caso seja episódio de um quadro (permite abater compromisso da série pai). */
   seriePaiId?: string | null;
+  /** Caminho completo de IDs na árvore (família -> série -> quadro) para contagem compartilhada em 3 níveis. */
+  caminhoSerieIds?: readonly string[];
   pilarId?: string | null;
   platformIds?: readonly string[];
   /** Formatos efetivos normalizados por publicação (ex.: 'video-longo', 'short', 'reels', 'carrossel'). */
   formatos?: readonly string[];
   /** Pares exatos plataforma+formato quando disponíveis. */
-  destinos?: ReadonlyArray<{ platformId: string; formato?: string | null }>;
+  destinos?: ReadonlyArray<{ platformId: string; formato?: string | null; publicationKind?: string | null }>;
 }
 
 export interface VagaVirtualCompromisso {
@@ -72,6 +93,8 @@ export interface VagaVirtualCompromisso {
   platformId: string | null;
   formato: string | null;
   obrigatoriedade: ObrigatoriedadeCompromisso;
+  tipoVaga: TipoVagaCompromisso;
+  ocupaVagaFamilia: boolean;
   virtual: true;
 }
 
@@ -130,13 +153,78 @@ export function diaNaSemanaAtivaQuinzena(dataIso: string, dataReferencia: string
   return ((semanaIndex % 2) + 2) % 2 === 0;
 }
 
+/** Verifica se um compromisso está ativo na janela (respeitando alternância quinzenal). */
+export function compromissoAtivoNaJanela(
+  comp: CompromissoEditorial,
+  inicio: string,
+  fim: string,
+): boolean {
+  if (comp.ativo === false) return false;
+  if (comp.frequenciaUnidade === 'quinzena' && comp.dataReferencia) {
+    const dias = listarDiasNoIntervalo(inicio, fim);
+    return dias.some(d => diaNaSemanaAtivaQuinzena(d, comp.dataReferencia!));
+  }
+  return true;
+}
+
+/** Monta o item normalizado da grade com árvore de séries + destinos/plataformas para checagem de compromissos. */
+export function montarItemParaCompromisso(input: {
+  id: string;
+  contentId?: string | null;
+  data: string;
+  serieId?: string | null;
+  pilarId?: string | null;
+  formatoVisual?: string | null;
+  series?: ReadonlyArray<{ id: string; parentId?: string | null }>;
+  plataformas?: ReadonlyArray<{
+    platformId: string;
+    formatoPublicacao?: string | null;
+    publicationKind?: string | null;
+    status?: string | null;
+    contaNaGrade?: boolean | null;
+  }>;
+}): ItemNaGradeParaCompromisso {
+  const seriePorId = new Map((input.series ?? []).map(s => [s.id, s]));
+  const caminhoSerieIds: string[] = [];
+  let cursor = input.serieId ?? null;
+  const visitados = new Set<string>();
+  while (cursor && !visitados.has(cursor)) {
+    visitados.add(cursor);
+    caminhoSerieIds.push(cursor);
+    cursor = seriePorId.get(cursor)?.parentId ?? null;
+  }
+  const seriePaiId = caminhoSerieIds.length > 1 ? caminhoSerieIds[1] : null;
+  const ativas = (input.plataformas ?? []).filter(
+    p => p.status !== 'nao_publicada' && p.status !== 'removida' && p.publicationKind !== 'teste',
+  );
+  const destinos = ativas.map(p => ({
+    platformId: p.platformId,
+    formato: p.formatoPublicacao ?? input.formatoVisual ?? null,
+    publicationKind: p.publicationKind ?? null,
+  }));
+  return {
+    id: input.id,
+    contentId: input.contentId ?? null,
+    data: input.data.slice(0, 10),
+    serieId: input.serieId ?? null,
+    seriePaiId,
+    caminhoSerieIds,
+    pilarId: input.pilarId ?? null,
+    platformIds: [...new Set(ativas.map(p => p.platformId))],
+    formatos: input.formatoVisual ? [input.formatoVisual] : [],
+    destinos,
+  };
+}
+
 /** Verifica se um item da grade satisfaz os critérios de série/pilar/plataforma/formato de um compromisso. */
 export function itemSatisfazCompromisso(
   item: ItemNaGradeParaCompromisso,
   comp: CompromissoEditorial,
 ): boolean {
   if (comp.serieId) {
-    const bateSerie = item.serieId === comp.serieId || item.seriePaiId === comp.serieId;
+    const bateSerie = item.serieId === comp.serieId
+      || item.seriePaiId === comp.serieId
+      || (item.caminhoSerieIds ?? []).includes(comp.serieId);
     if (!bateSerie) return false;
   }
   if (comp.pilarId && item.pilarId !== comp.pilarId) {
@@ -146,7 +234,11 @@ export function itemSatisfazCompromisso(
 
   if (comp.platformId && formatoAlvo) {
     if (item.destinos && item.destinos.length > 0) {
-      return item.destinos.some(d => d.platformId === comp.platformId && normFormato(d.formato) === formatoAlvo);
+      return item.destinos.some(d =>
+        d.publicationKind !== 'teste'
+        && d.platformId === comp.platformId
+        && normFormato(d.formato) === formatoAlvo,
+      );
     }
     const temPlat = (item.platformIds ?? []).includes(comp.platformId);
     const temFmt = (item.formatos ?? []).map(normFormato).includes(formatoAlvo);
@@ -155,7 +247,7 @@ export function itemSatisfazCompromisso(
 
   if (comp.platformId) {
     if (item.destinos && item.destinos.length > 0) {
-      return item.destinos.some(d => d.platformId === comp.platformId);
+      return item.destinos.some(d => d.publicationKind !== 'teste' && d.platformId === comp.platformId);
     }
     return (item.platformIds ?? []).includes(comp.platformId);
   }
@@ -163,7 +255,7 @@ export function itemSatisfazCompromisso(
   if (formatoAlvo) {
     const formatosItem = [
       ...(item.formatos ?? []),
-      ...(item.destinos ?? []).map(d => d.formato ?? ''),
+      ...(item.destinos ?? []).filter(d => d.publicationKind !== 'teste').map(d => d.formato ?? ''),
     ].map(normFormato);
     return formatosItem.includes(formatoAlvo);
   }
@@ -187,6 +279,8 @@ export function projetarVagasCompromissos(input: {
   for (const comp of input.compromissos) {
     if (comp.ativo === false) continue;
     const obrigatoriedade = comp.obrigatoriedade ?? 'obrigatorio';
+    const tipoVaga: TipoVagaCompromisso = comp.tipoVaga ?? 'regular';
+    const ocupaVagaFamilia = comp.ocupaVagaFamilia !== false;
     const diasFixos = (comp.diasSemana ?? []).filter(d => d >= 0 && d <= 6);
 
     if (diasFixos.length > 0) {
@@ -212,6 +306,8 @@ export function projetarVagasCompromissos(input: {
             platformId: comp.platformId ?? null,
             formato: comp.formato ?? null,
             obrigatoriedade,
+            tipoVaga,
+            ocupaVagaFamilia,
             virtual: true,
           });
         }
@@ -250,6 +346,8 @@ export function projetarVagasCompromissos(input: {
         platformId: comp.platformId ?? null,
         formato: comp.formato ?? null,
         obrigatoriedade,
+        tipoVaga,
+        ocupaVagaFamilia,
         virtual: true,
       });
     }

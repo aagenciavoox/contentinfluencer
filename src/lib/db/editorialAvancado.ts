@@ -3,6 +3,7 @@ import { currentUserId, type Row } from './helpers.ts';
 import type { OticaEditorial, OticaHerancaSerie, OticaOrigemConteudo } from '../../features/editorial/lib/oticas.ts';
 import type { FocoEditorial, StatusFoco } from '../../features/editorial/lib/focosEditoriais.ts';
 import type { CompromissoEditorial, RegrasDiasSemana } from '../../features/editorial/lib/compromissosFixos.ts';
+import type { RegraDistribuicaoCiclo } from '../../features/editorial/lib/distribuicaoCiclo.ts';
 import type {
   CategoriaTema,
   RegraContinuidadeTematica,
@@ -217,6 +218,8 @@ export async function listCompromissosEditoriais(): Promise<CompromissoEditorial
     frequenciaUnidade: (c.frequencia_unidade ?? 'semana') as CompromissoEditorial['frequenciaUnidade'],
     dataReferencia: typeof c.data_referencia === 'string' ? c.data_referencia.slice(0, 10) : null,
     obrigatoriedade: (c.obrigatoriedade ?? 'obrigatorio') as CompromissoEditorial['obrigatoriedade'],
+    tipoVaga: (c.tipo_vaga === 'adicional' ? 'adicional' : 'regular') as CompromissoEditorial['tipoVaga'],
+    ocupaVagaFamilia: c.ocupa_vaga_familia !== false,
     ativo: c.ativo !== false,
   }));
 }
@@ -240,10 +243,168 @@ export async function saveCompromissoEditorial(comp: CompromissoEditorial): Prom
     frequencia_unidade: comp.frequenciaUnidade,
     data_referencia: comp.dataReferencia ?? null,
     obrigatoriedade: comp.obrigatoriedade ?? 'obrigatorio',
+    tipo_vaga: comp.tipoVaga ?? 'regular',
+    ocupa_vaga_familia: comp.ocupaVagaFamilia !== false,
     ativo: comp.ativo !== false,
     updated_at: new Date().toISOString(),
   });
   if (error) throw new Error(`compromissos_editoriais: ${error.message}`);
+}
+
+export async function listDistribuicaoCiclo(): Promise<RegraDistribuicaoCiclo[]> {
+  if (!supabase) return [];
+  const uid = await currentUserId();
+  if (!uid) return [];
+  const { data, error } = await supabase
+    .from('editorial_distribuicao_ciclo')
+    .select('*')
+    .eq('user_id', uid)
+    .order('nome');
+  if (error) {
+    if (isMissingTableOrColumn(error)) return [];
+    throw new Error(`editorial_distribuicao_ciclo: ${error.message}`);
+  }
+  return ((data ?? []) as Row[]).map(r => ({
+    id: String(r.id),
+    nome: String(r.nome ?? ''),
+    ativo: r.ativo !== false,
+    modoCiclo: (r.modo_ciclo === 'movel' ? 'movel' : 'encadeado') as RegraDistribuicaoCiclo['modoCiclo'],
+    periodoDias: typeof r.periodo_dias === 'number' ? r.periodo_dias : 28,
+    dataAncora: typeof r.data_ancora === 'string' ? r.data_ancora.slice(0, 10) : '2026-12-28',
+    vigenteDesde: typeof r.vigente_desde === 'string' ? r.vigente_desde.slice(0, 10) : null,
+    vigenteAte: typeof r.vigente_ate === 'string' ? r.vigente_ate.slice(0, 10) : null,
+    platformId: typeof r.platform_id === 'string' ? r.platform_id : null,
+    formato: typeof r.formato === 'string' ? r.formato : null,
+    origemPublicacao: (r.origem_publicacao === 'exclusivo' || r.origem_publicacao === 'republicacao' ? r.origem_publicacao : 'todos') as RegraDistribuicaoCiclo['origemPublicacao'],
+    alvoTipo: r.alvo_tipo as RegraDistribuicaoCiclo['alvoTipo'],
+    alvoId: typeof r.alvo_id === 'string' ? r.alvo_id : null,
+    excluirSeriesIds: Array.isArray(r.excluir_series_ids) ? (r.excluir_series_ids as string[]) : [],
+    incluirSeriesIds: Array.isArray(r.incluir_series_ids) ? (r.incluir_series_ids as string[]) : [],
+    minimo: typeof r.minimo === 'number' ? r.minimo : null,
+    desejado: typeof r.desejado === 'number' ? r.desejado : null,
+    maximo: typeof r.maximo === 'number' ? r.maximo : null,
+    tipoVaga: (r.tipo_vaga === 'adicional' || r.tipo_vaga === 'transversal' ? r.tipo_vaga : 'regular') as RegraDistribuicaoCiclo['tipoVaga'],
+    rotacaoFilhos: r.rotacao_filhos !== false,
+    observacoes: typeof r.observacoes === 'string' ? r.observacoes : null,
+  }));
+}
+
+export async function saveDistribuicaoCiclo(regra: RegraDistribuicaoCiclo): Promise<void> {
+  if (!supabase) return;
+  const uid = await currentUserId();
+  if (!uid) return;
+  const { error } = await supabase.from('editorial_distribuicao_ciclo').upsert({
+    id: regra.id,
+    user_id: uid,
+    nome: regra.nome.trim(),
+    ativo: regra.ativo !== false,
+    modo_ciclo: regra.modoCiclo,
+    periodo_dias: regra.periodoDias,
+    data_ancora: regra.dataAncora,
+    vigente_desde: regra.vigenteDesde ?? null,
+    vigente_ate: regra.vigenteAte ?? null,
+    platform_id: regra.platformId ?? null,
+    formato: regra.formato ?? null,
+    origem_publicacao: regra.origemPublicacao ?? 'todos',
+    alvo_tipo: regra.alvoTipo,
+    alvo_id: regra.alvoId ?? null,
+    excluir_series_ids: [...(regra.excluirSeriesIds ?? [])],
+    incluir_series_ids: [...(regra.incluirSeriesIds ?? [])],
+    minimo: regra.minimo ?? null,
+    desejado: regra.desejado ?? null,
+    maximo: regra.maximo ?? null,
+    tipo_vaga: regra.tipoVaga,
+    rotacao_filhos: regra.rotacaoFilhos !== false,
+    observacoes: regra.observacoes ?? null,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`editorial_distribuicao_ciclo: ${error.message}`);
+}
+
+export async function deleteDistribuicaoCiclo(id: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('editorial_distribuicao_ciclo').delete().eq('id', id);
+  if (error) throw new Error(`editorial_distribuicao_ciclo: ${error.message}`);
+}
+
+export async function loadCenariosCapacidadeDb(): Promise<Record<string, unknown> | null> {
+  if (!supabase) return null;
+  const uid = await currentUserId();
+  if (!uid) return null;
+  const { data, error } = await supabase
+    .from('editorial_conta')
+    .select('cenarios_capacidade')
+    .eq('user_id', uid)
+    .maybeSingle();
+  if (error || !data) return null;
+  const raw = (data as Row).cenarios_capacidade;
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+}
+
+export async function saveCenariosCapacidadeDb(cenarios: Record<string, unknown>): Promise<void> {
+  if (!supabase) return;
+  const uid = await currentUserId();
+  if (!uid) return;
+  const { error } = await supabase
+    .from('editorial_conta')
+    .upsert({ user_id: uid, cenarios_capacidade: cenarios, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  if (error) throw new Error(`editorial_conta: ${error.message}`);
+}
+
+export async function loadMetaOrigemERegrasConta(platformId: string): Promise<{
+  vigenteDesde: string | null;
+  metasOrigem: {
+    exclusivo?: { minimo?: number | null; meta?: number | null; maximo?: number | null } | null;
+    republicacao?: { minimo?: number | null; meta?: number | null; maximo?: number | null } | null;
+  } | null;
+  regrasDiasSemana: RegrasDiasSemana;
+}> {
+  if (!supabase || !platformId) return { vigenteDesde: null, metasOrigem: null, regrasDiasSemana: {} };
+  const uid = await currentUserId();
+  if (!uid) return { vigenteDesde: null, metasOrigem: null, regrasDiasSemana: {} };
+  const { data, error } = await supabase
+    .from('editorial_conta_meta')
+    .select('vigente_desde, metas_origem, regras_dias_semana')
+    .eq('user_id', uid)
+    .eq('platform_id', platformId)
+    .order('vigente_desde', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) return { vigenteDesde: null, metasOrigem: null, regrasDiasSemana: {} };
+  const r = data as Row;
+  return {
+    vigenteDesde: typeof r.vigente_desde === 'string' ? r.vigente_desde.slice(0, 10) : null,
+    metasOrigem: (r.metas_origem && typeof r.metas_origem === 'object' ? r.metas_origem : null) as never,
+    regrasDiasSemana: (r.regras_dias_semana && typeof r.regras_dias_semana === 'object'
+      ? r.regras_dias_semana : {}) as RegrasDiasSemana,
+  };
+}
+
+export async function saveMetaOrigemERegrasConta(input: {
+  platformId: string;
+  vigenteDesde: string;
+  metasOrigem: {
+    exclusivo?: { minimo?: number | null; meta?: number | null; maximo?: number | null } | null;
+    republicacao?: { minimo?: number | null; meta?: number | null; maximo?: number | null } | null;
+  } | null;
+  regrasDiasSemana: RegrasDiasSemana;
+}): Promise<void> {
+  if (!supabase || !input.platformId) return;
+  const uid = await currentUserId();
+  if (!uid) return;
+  const { error } = await supabase
+    .from('editorial_conta_meta')
+    .upsert(
+      {
+        user_id: uid,
+        platform_id: input.platformId,
+        vigente_desde: input.vigenteDesde,
+        metas_origem: input.metasOrigem,
+        regras_dias_semana: input.regrasDiasSemana,
+      },
+      { onConflict: 'user_id,platform_id,vigente_desde' },
+    );
+  if (error) throw new Error(`editorial_conta_meta: ${error.message}`);
 }
 
 export async function deleteCompromissoEditorial(id: string): Promise<void> {

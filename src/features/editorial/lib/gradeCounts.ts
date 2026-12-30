@@ -669,6 +669,8 @@ export function distribuicaoJanelaMovel(input: {
   settings?: JanelaMovelSettings | null;
   hoje: string;
   dias?: number;
+  /** Itens planejados/sugeridos extras (ex.: post-its ou sugestões de semanas anteriores na simulação). */
+  itensExtras?: ReadonlyArray<{ data: string; funcao: FuncaoEditorial | null; publicado?: boolean }>;
 }): ResultadoJanelaMovel {
   const dias = typeof input.dias === 'number' && Number.isFinite(input.dias) && input.dias >= 1
     ? Math.floor(input.dias)
@@ -729,16 +731,35 @@ export function distribuicaoJanelaMovel(input: {
     }
   }
 
+  for (const extra of input.itensExtras ?? []) {
+    const dataItem = dia(extra.data);
+    if (!noPeriodo(dataItem, periodo)) continue;
+    if (extra.funcao) {
+      contPlanejado[extra.funcao] += 1;
+      totalPlanejado += 1;
+      if (extra.publicado) {
+        contRealizado[extra.funcao] += 1;
+        totalRealizado += 1;
+      }
+    } else {
+      semClassPlanejado += 1;
+      if (extra.publicado) semClassRealizado += 1;
+    }
+  }
+
   const planejado = montarMapaDistribuicao(contPlanejado, totalPlanejado);
   const realizado = montarMapaDistribuicao(contRealizado, totalRealizado);
+  // Em ciclos futuros ou quando ainda não há realizados na janela, orienta o desvio pelo planejado/sugerido acumulado.
+  const usarPlanejadoNoDesvio = totalRealizado === 0 && totalPlanejado > 0;
 
   const tendencia28d: TendenciaFuncao28d[] = FUNCOES.map(funcao => {
     const metaRaw = proporcao?.[funcao];
     const metaPercentual = typeof metaRaw === 'number' && Number.isFinite(metaRaw) ? metaRaw : null;
     const real = realizado.porFuncao[funcao];
     const plan = planejado.porFuncao[funcao];
+    const referenciaPct = usarPlanejadoNoDesvio ? plan.percentual : real.percentual;
     const desvioPercentual = metaPercentual != null
-      ? Math.round((real.percentual - metaPercentual) * 10) / 10
+      ? Math.round((referenciaPct - metaPercentual) * 10) / 10
       : null;
 
     let status: StatusTendencia28d = 'sem-meta';

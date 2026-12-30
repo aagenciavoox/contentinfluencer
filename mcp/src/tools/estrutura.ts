@@ -44,6 +44,8 @@ import {
   situacaoEfetiva,
   type SerieComEstado,
 } from '../../../src/features/editorial/lib/estadoEditorial.ts';
+import {lerCenariosCapacidade} from '../../../src/features/editorial/lib/cenariosCapacidade.ts';
+import {resumoProducaoEDistribuicao} from '../../../src/features/editorial/lib/exclusividadeProducao.ts';
 
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
@@ -97,6 +99,8 @@ function descreverFaixas(vigente: Row | null, metas: readonly Row[], lookups: Lo
       maximo: numeroDaFaixa(row, 'maximo_semanal'),
       formatos: row.parcelas_formato ?? null,
       faixas_formato: row.faixas_formato ?? null,
+      metas_origem: row.metas_origem ?? null,
+      regras_dias_semana: row.regras_dias_semana ?? null,
     })),
   };
 }
@@ -186,7 +190,7 @@ export function registerEstrutura(server: McpServer) {
         'Faixa geral: esforço por roteiro. Conta e formato: por publicação. Gravação (reels, short, vídeo longo, vídeo do TikTok) e produção (carrossel, imagem) saem do formato. Stories ficam fora. Meta de gravação vazia esconde a faixa. Máximo vazio avisa acima da meta. Nada bloqueia. ' +
         'Leia antes de escrever roteiros para manter a voz e o formato do perfil.',
       inputSchema: {
-        secoes: z.array(z.enum(['voz', 'pilares', 'series', 'temas', 'oticas', 'focos', 'compromissos', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes'])).optional().describe('Vazio = tudo'),
+        secoes: z.array(z.enum(['voz', 'pilares', 'series', 'temas', 'oticas', 'focos', 'compromissos', 'distribuicao_ciclo', 'cenarios', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes'])).optional().describe('Vazio = tudo'),
         data_referencia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD').optional().describe('Data para resolver vigências, pausas e focos efetivos (padrão: hoje)'),
         incluir_inativos: z.boolean().default(false).describe('Mostra também pilares desligados e séries arquivadas'),
         incluir_pausadas: z.boolean().default(true).describe('Inclui séries pausadas (padrão: true)'),
@@ -195,7 +199,7 @@ export function registerEstrutura(server: McpServer) {
       annotations: {readOnlyHint: true},
     },
     tool(async (args, session) => {
-      const want = new Set(args.secoes?.length ? args.secoes : ['voz', 'pilares', 'series', 'temas', 'oticas', 'focos', 'compromissos', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes']);
+      const want = new Set(args.secoes?.length ? args.secoes : ['voz', 'pilares', 'series', 'temas', 'oticas', 'focos', 'compromissos', 'distribuicao_ciclo', 'cenarios', 'opcoes', 'funcoes', 'plataformas', 'regras', 'ajustes']);
       const lookups = await loadLookups(session);
       const {client, userId} = session;
       const dataRef = args.data_referencia ?? today();
@@ -223,7 +227,6 @@ export function registerEstrutura(server: McpServer) {
         }));
       }
       if (want.has('series')) {
-        const hoje = today();
         const incluirPausadas = args.incluir_pausadas ?? true;
         const incluirArquivadas = args.incluir_arquivadas ?? args.incluir_inativos;
         const arvoreSeries = lookups.series.map(serieDaLinha);
@@ -255,7 +258,7 @@ export function registerEstrutura(server: McpServer) {
             hashtags: sp.hashtags,
             legenda: typeof sp.legenda === 'string' && sp.legenda.trim() ? sp.legenda : null,
           })),
-          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups, hoje),
+          ...estruturaDaSerieView(s, arvoreSeries, temporadas.itens, lookups, dataRef),
         }));
       }
       if (want.has('temas')) {
@@ -275,7 +278,7 @@ export function registerEstrutura(server: McpServer) {
       if (want.has('funcoes')) {
         result.funcoes = {
           opcoes: FUNCOES.map(f => ({funcao: f, rotulo: FUNCAO_LABELS[f], etapa_funil: FUNIL_DA_FUNCAO[f] ?? 'fora'})),
-          ...(await distribuicaoView(session)),
+          ...(await distribuicaoView(session, dataRef)),
         };
       }
       if (want.has('plataformas')) {
@@ -292,22 +295,26 @@ export function registerEstrutura(server: McpServer) {
           valor: r.valor,
         }));
       }
-      if (want.has('ajustes')) {
+      if (want.has('ajustes') || want.has('cenarios')) {
         const faixasColunas = 'limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal';
         const contaLida = await readCompat(
           'ajustes editoriais',
-          `rede_referencia_id, reserva_prontos, reserva_fora_series_semanal, publico_linguagem, hashtags_fora_series, perfil_editorial, concentracao, avisos, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, ${faixasColunas}`,
+          `rede_referencia_id, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, cenarios_capacidade, publico_linguagem, hashtags_fora_series, perfil_editorial, concentracao, avisos, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, ${faixasColunas}`,
           columns => client.from('editorial_conta').select(columns).eq('user_id', userId).maybeSingle(),
         );
         const conta = (contaLida.data ?? null) as Row | null;
-        const [vigencias, metas, pausas, excecoes, periodos, destinosResult] = await Promise.all([
-          lerComColunasOpcionais('vigências editoriais', `vigente_desde, proporcao_funcoes, ${faixasColunas}`, columns =>
-            client.from('editorial_vigencia').select(columns).eq('user_id', userId).order('vigente_desde')),
-          lerComColunasOpcionais(
-            'metas das contas',
-            'platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato',
-            columns => client.from('editorial_conta_meta').select(columns).eq('user_id', userId).order('vigente_desde'),
-          ),
+        if (want.has('cenarios')) {
+          result.cenarios_capacidade = lerCenariosCapacidade(conta?.cenarios_capacidade);
+        }
+        if (want.has('ajustes')) {
+          const [vigencias, metas, pausas, excecoes, periodos, destinosResult] = await Promise.all([
+            lerComColunasOpcionais('vigências editoriais', `vigente_desde, proporcao_funcoes, ${faixasColunas}`, columns =>
+              client.from('editorial_vigencia').select(columns).eq('user_id', userId).order('vigente_desde')),
+            lerComColunasOpcionais(
+              'metas das contas',
+              'platform_id, vigente_desde, limite_semanal, minimo_semanal, maximo_semanal, parcelas_formato, faixas_formato, metas_origem, regras_dias_semana',
+              columns => client.from('editorial_conta_meta').select(columns).eq('user_id', userId).order('vigente_desde'),
+            ),
           lerComColunasOpcionais(
             'pausas editoriais',
             'id, inicio, fim, escopo, platform_id, serie_id, nota',
@@ -326,9 +333,8 @@ export function registerEstrutura(server: McpServer) {
           client.from('editorial_destino_padrao').select('platform_id').eq('user_id', userId),
         ]);
         const destinos = check('destinos padrão', destinosResult) ?? [];
-        const hoje = today();
         const vigente = (vigencias.linhas ?? [])
-          .filter(row => typeof row.vigente_desde === 'string' && row.vigente_desde <= hoje)
+          .filter(row => typeof row.vigente_desde === 'string' && row.vigente_desde.slice(0, 10) <= dataRef)
           .at(-1) ?? conta;
         const omitidas = [
           ...contaLida.omitidas,
@@ -339,11 +345,12 @@ export function registerEstrutura(server: McpServer) {
           ...periodos.omitidas,
         ];
         result.ajustes = {
+          vigencia_aplicada: typeof vigente?.vigente_desde === 'string' ? vigente.vigente_desde.slice(0, 10) : null,
           rede_de_referencia: typeof conta?.rede_referencia_id === 'string' && conta.rede_referencia_id
             ? lookups.platformName(conta.rede_referencia_id)
             : null,
           destinos_padrao: destinos.map((row: Row) => lookups.platformName(row.platform_id)),
-          distribuicao_funcoes: (await distribuicaoView(session)).distribuicao,
+          distribuicao_funcoes: (await distribuicaoView(session, dataRef)).distribuicao,
           estoque_desejado: typeof conta?.reserva_prontos === 'number' ? conta.reserva_prontos : null,
           reserva_fora_series_semanal: typeof conta?.reserva_fora_series_semanal === 'number' ? conta.reserva_fora_series_semanal : null,
           publico_linguagem: typeof conta?.publico_linguagem === 'string' && conta.publico_linguagem.trim()
@@ -398,8 +405,11 @@ export function registerEstrutura(server: McpServer) {
             nota: row.nota ?? null,
           })),
           faixas: descreverFaixas(vigente, metas.linhas ?? [], lookups, dataRef),
+          regras_dias_semana: conta?.regras_dias_semana ?? null,
+          reserva_oportunidades_semanal: typeof conta?.reserva_oportunidades_semanal === 'number' ? conta.reserva_oportunidades_semanal : 0,
           ...(omitidas.length > 0 ? { faixas_colunas_ausentes: omitidas } : {}),
         };
+        }
       }
       if (want.has('oticas')) {
         const oticasRes = await lerComColunasOpcionais(
@@ -425,10 +435,28 @@ export function registerEstrutura(server: McpServer) {
       if (want.has('compromissos')) {
         const compRes = await lerComColunasOpcionais(
           'compromissos_editoriais',
-          'id, nome, serie_id, pilar_id, platform_id, formato, dias_semana, frequencia_minimo, frequencia_vezes, frequencia_maximo, frequencia_unidade, data_referencia, obrigatoriedade, ativo, observacoes',
+          'id, nome, serie_id, pilar_id, platform_id, formato, dias_semana, frequencia_minimo, frequencia_vezes, frequencia_maximo, frequencia_unidade, data_referencia, obrigatoriedade, tipo_vaga, ocupa_vaga_familia, ativo, observacoes',
           cols => client.from('compromissos_editoriais').select(cols).eq('user_id', userId),
         );
         result.compromissos = (compRes.linhas ?? []).filter(c => args.incluir_inativos || c.ativo !== false);
+      }
+      if (want.has('distribuicao_ciclo')) {
+        const cicloRes = await lerComColunasOpcionais(
+          'editorial_distribuicao_ciclo',
+          'id, nome, ativo, modo_ciclo, periodo_dias, data_ancora, vigente_desde, vigente_ate, platform_id, formato, origem_publicacao, alvo_tipo, alvo_id, excluir_series_ids, incluir_series_ids, minimo, desejado, maximo, tipo_vaga, rotacao_filhos, observacoes',
+          cols => client.from('editorial_distribuicao_ciclo').select(cols).eq('user_id', userId),
+        );
+        const lista = cicloRes.linhas ?? [];
+        result.distribuicao_ciclo = lista.filter(r => {
+          if (!args.incluir_inativos && r.ativo === false) return false;
+          if (!args.incluir_inativos) {
+            const de = typeof r.vigente_desde === 'string' ? r.vigente_desde.slice(0, 10) : null;
+            const ate = typeof r.vigente_ate === 'string' ? r.vigente_ate.slice(0, 10) : null;
+            if (de && dataRef < de) return false;
+            if (ate && dataRef > ate) return false;
+          }
+          return true;
+        });
       }
       return json(result);
     }),
@@ -449,7 +477,7 @@ export function registerEstrutura(server: McpServer) {
       const lookups = await loadLookups(session);
       const rows = check('conteúdos', await session.client
         .from('contents')
-        .select('id, title, status, publish_date, publish_time, recording_date, posted_at, pilar_id, series_id, funcao, funcao_origem, classificacao_congelada_em')
+        .select('id, title, status, formato_visual, writing_mode, publish_date, publish_time, recording_date, posted_at, pilar_id, series_id, funcao, funcao_origem, classificacao_congelada_em, conta_na_grade, content_plataformas(id, platform_id, publish_date, publish_time, publication_kind, formato_publicacao, status, conta_na_grade)')
         .eq('user_id', session.userId)
         .is('deleted_at', null)
         .is('archived_at', null)
@@ -491,6 +519,35 @@ export function registerEstrutura(server: McpServer) {
       const naoPostados = rows.filter(naoPostado);
       const producaoComprometida = naoPostados.filter(row => Boolean(row.publish_date || row.recording_date));
       const acervoCriativo = naoPostados.filter(row => !row.publish_date && !row.recording_date);
+      const producaoDistribuicao7d = resumoProducaoEDistribuicao({
+        contents: rows.map((r: Row) => ({
+          id: String(r.id),
+          title: typeof r.title === 'string' ? r.title : '',
+          status: normalizeStatus(r.status),
+          contaNaGrade: r.conta_na_grade !== false,
+          formatoVisual: typeof r.formato_visual === 'string' ? r.formato_visual : null,
+          writingMode: typeof r.writing_mode === 'string' ? r.writing_mode : null,
+          publishDate: typeof r.publish_date === 'string' ? r.publish_date : null,
+          postedAt: typeof r.posted_at === 'string' ? r.posted_at : null,
+          plataformas: Array.isArray(r.content_plataformas)
+            ? (r.content_plataformas as Row[]).map(p => ({
+              id: String(p.id ?? ''),
+              contentId: String(r.id),
+              platformId: String(p.platform_id ?? ''),
+              legenda: '',
+              hashtags: '',
+              publishDate: typeof p.publish_date === 'string' ? p.publish_date : null,
+              publishTime: typeof p.publish_time === 'string' ? p.publish_time : null,
+              publicationKind: (p.publication_kind === 'repost' || p.publication_kind === 'teste' ? p.publication_kind : 'post') as 'post' | 'repost' | 'teste',
+              formatoPublicacao: typeof p.formato_publicacao === 'string' ? (p.formato_publicacao as never) : null,
+              status: typeof p.status === 'string' ? (p.status as never) : undefined,
+              contaNaGrade: p.conta_na_grade !== false,
+            }))
+            : [],
+        })),
+        contas: lookups.platforms.map(p => ({id: String(p.id), nome: String(p.nome ?? p.id), ativo: p.ativo !== false})),
+        periodo: {inicio: hoje, fim: fimSemana},
+      });
 
       return json({
         hoje,
@@ -499,6 +556,7 @@ export function registerEstrutura(server: McpServer) {
           acervo_criativo: acervoCriativo.length,
           producao_comprometida: producaoComprometida.length,
         },
+        producao_vs_distribuicao_7d: producaoDistribuicao7d,
         postados_por_funcao_28_dias: porFuncao,
         proximos_7_dias: rows
           .filter(row => row.publish_date && row.publish_date >= hoje && row.publish_date <= fimSemana)

@@ -59,6 +59,8 @@ export function CompromissosERegrasCard() {
   const [unidade, setUnidade] = useState<UnidadeCompromisso>('semana');
   const [dataRef, setDataRef] = useState('');
   const [obrigatoriedade, setObrigatoriedade] = useState<ObrigatoriedadeCompromisso>('obrigatorio');
+  const [tipoVaga, setTipoVaga] = useState<'regular' | 'adicional'>('regular');
+  const [ocupaVagaFamilia, setOcupaVagaFamilia] = useState(true);
 
   const carregar = async () => {
     try {
@@ -102,6 +104,8 @@ export function CompromissosERegrasCard() {
         frequenciaUnidade: unidade,
         dataReferencia: dataRef || null,
         obrigatoriedade,
+        tipoVaga,
+        ocupaVagaFamilia,
         ativo: true,
       });
       setCriando(false);
@@ -250,7 +254,27 @@ export function CompromissosERegrasCard() {
                     ]}
                   />
                 </div>
+                <div className="stack-xs">
+                  <label htmlFor="comp-tipovaga" className="t-label">Tipo de vaga</label>
+                  <SelectField
+                    ariaLabel="Tipo de vaga"
+                    value={tipoVaga}
+                    onChange={v => setTipoVaga(v as 'regular' | 'adicional')}
+                    options={[
+                      { value: 'regular', label: 'Regular (dentro da grade)' },
+                      { value: 'adicional', label: 'Adicional (fora da cota regular)' },
+                    ]}
+                  />
+                </div>
               </div>
+              <label className="inline-flex items-center gap-2 t-meta">
+                <input
+                  type="checkbox"
+                  checked={ocupaVagaFamilia}
+                  onChange={e => setOcupaVagaFamilia(e.target.checked)}
+                />
+                Ocupa vaga regular da família pai (desmarque para projetos adicionais como Branbran IG)
+              </label>
               <div className="stack-xs">
                 <Text variant="label" as="span">Dias da semana (vazio = qualquer dia disponível)</Text>
                 <div className="flex flex-wrap gap-1.5">
@@ -285,6 +309,7 @@ export function CompromissosERegrasCard() {
                       <Badge variant="neutral">{c.frequenciaVezes ?? 1}/{c.frequenciaUnidade}</Badge>
                       {c.formato ? <Badge variant="neutral">{c.formato}</Badge> : null}
                       <Badge variant="neutral">{c.obrigatoriedade ?? 'obrigatorio'}</Badge>
+                      {c.tipoVaga === 'adicional' ? <Badge variant="warning">Adicional</Badge> : null}
                     </div>
                     <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
                       {c.diasSemana?.length

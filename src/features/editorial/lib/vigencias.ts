@@ -65,6 +65,25 @@ export function vigenciaNaSemana(
   return vale;
 }
 
+/**
+ * Resolve a vigência efetiva exatamente para `dataRef` (yyyy-MM-dd), incluindo consultas futuras e históricas.
+ * Retorna a última linha com `vigenteDesde <= dataRef`, ou `null` se não houver nenhuma linha iniciada até `dataRef`.
+ */
+export function resolverVigenciaNaData<T extends { vigenteDesde?: string; vigente_desde?: string }>(
+  vigencias: readonly T[] | null | undefined,
+  dataRef: string,
+): T | null {
+  if (!vigencias || vigencias.length === 0) return null;
+  const ref = dataRef.slice(0, 10);
+  const ordenadasLista = [...vigencias]
+    .filter(v => {
+      const d = (v.vigenteDesde ?? v.vigente_desde ?? '').slice(0, 10);
+      return Boolean(d) && d <= ref;
+    })
+    .sort((a, b) => (a.vigenteDesde ?? a.vigente_desde ?? '').localeCompare(b.vigenteDesde ?? b.vigente_desde ?? ''));
+  return ordenadasLista.at(-1) ?? null;
+}
+
 function mesmaProporcao(a: ProporcaoFuncoes | null, b: ProporcaoFuncoes | null): boolean {
   if (!a || !b) return a === b;
   return FUNCOES.every(funcao => (a[funcao] ?? null) === (b[funcao] ?? null));

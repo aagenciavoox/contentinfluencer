@@ -370,10 +370,16 @@ export function registerOperacoes(server: McpServer) {
       inputSchema: {
         semana_inicio: dateSchema.describe('Segunda-feira (ou primeiro dia) da semana inicial (AAAA-MM-DD)'),
         semanas: z.number().int().min(1).max(8).default(1).describe('Horizonte em semanas (1 a 8). >1 executa simulação multi-semana sem persistir'),
-        cenarios: z.array(z.enum(['minima', 'desejada', 'ampliada', 'disponibilidade-reduzida'])).optional()
+        cenarios: z.array(z.enum(['recuperacao', 'minima', 'desejada', 'ampliada', 'disponibilidade-reduzida'])).optional()
           .describe('Se informado, compara cenários lado a lado sem alterar dados'),
         modo: z.enum(['organizar-estoque', 'planejar-semana', 'reorganizar', 'reorganizar-sugestoes', 'reorganizar-tudo']).default('planejar-semana'),
-        disponibilidade: z.enum(['normal', 'reduzida', 'ampliada', 'pausa-gravacao']).default('normal'),
+        disponibilidade: z.enum(['recuperacao', 'normal', 'reduzida', 'ampliada', 'pausa-gravacao']).default('normal'),
+        politica_recuperacao: z.object({
+          preservarObrigatorios: z.boolean().default(true),
+          preservarSomenteConfirmados: z.boolean().default(false),
+          apenasEstoquePronto: z.boolean().default(true),
+          suspenderCobrancas: z.boolean().default(true),
+        }).optional(),
         aplicar: z.boolean().default(false).describe('false = só prévia explicada; true = grava post-its preliminares (requer semanas=1 e sem cenarios)'),
       },
     },
@@ -391,6 +397,39 @@ export function registerOperacoes(server: McpServer) {
         titulo: typeof a.title === 'string' ? a.title : null,
       }));
 
+      const vigenciasMapeadas = (ctx.vigencias ?? []).map(v => ({
+        vigenteDesde: String(v.vigente_desde).slice(0, 10),
+        limiteSemanal: typeof v.limite_semanal === 'number' ? v.limite_semanal : null,
+        minimoSemanal: typeof v.minimo_semanal === 'number' ? v.minimo_semanal : null,
+        maximoSemanal: typeof v.maximo_semanal === 'number' ? v.maximo_semanal : null,
+        gravacaoMinimoSemanal: typeof v.gravacao_minimo_semanal === 'number' ? v.gravacao_minimo_semanal : null,
+        gravacaoMetaSemanal: typeof v.gravacao_meta_semanal === 'number' ? v.gravacao_meta_semanal : null,
+        gravacaoMaximoSemanal: typeof v.gravacao_maximo_semanal === 'number' ? v.gravacao_maximo_semanal : null,
+        proporcaoFuncoes: (v.proporcao_funcoes && typeof v.proporcao_funcoes === 'object' ? v.proporcao_funcoes : null) as never,
+      }));
+      const regrasCicloMapeadas = (ctx.distribuicaoCiclo ?? []).map(r => ({
+        id: String(r.id),
+        nome: String(r.nome ?? ''),
+        ativo: r.ativo !== false,
+        modoCiclo: (r.modo_ciclo === 'movel' ? 'movel' : 'encadeado') as 'encadeado' | 'movel',
+        periodoDias: typeof r.periodo_dias === 'number' ? r.periodo_dias : 28,
+        dataAncora: typeof r.data_ancora === 'string' ? r.data_ancora.slice(0, 10) : '2026-12-28',
+        vigenteDesde: typeof r.vigente_desde === 'string' ? r.vigente_desde.slice(0, 10) : null,
+        vigenteAte: typeof r.vigente_ate === 'string' ? r.vigente_ate.slice(0, 10) : null,
+        platformId: typeof r.platform_id === 'string' ? r.platform_id : null,
+        formato: typeof r.formato === 'string' ? r.formato : null,
+        origemPublicacao: (r.origem_publicacao === 'exclusivo' || r.origem_publicacao === 'republicacao' ? r.origem_publicacao : 'todos') as 'todos' | 'exclusivo' | 'republicacao',
+        alvoTipo: r.alvo_tipo as never,
+        alvoId: typeof r.alvo_id === 'string' ? r.alvo_id : null,
+        excluirSeriesIds: Array.isArray(r.excluir_series_ids) ? (r.excluir_series_ids as string[]) : [],
+        incluirSeriesIds: Array.isArray(r.incluir_series_ids) ? (r.incluir_series_ids as string[]) : [],
+        minimo: typeof r.minimo === 'number' ? r.minimo : null,
+        desejado: typeof r.desejado === 'number' ? r.desejado : null,
+        maximo: typeof r.maximo === 'number' ? r.maximo : null,
+        tipoVaga: (r.tipo_vaga === 'adicional' || r.tipo_vaga === 'transversal' ? r.tipo_vaga : 'regular') as 'regular' | 'adicional' | 'transversal',
+        rotacaoFilhos: r.rotacao_filhos !== false,
+      }));
+
       const baseMulti = {
         semanaInicio: args.semana_inicio,
         semanas: args.semanas,
@@ -401,6 +440,9 @@ export function registerOperacoes(server: McpServer) {
         compromissosAgenda,
         compromissosFixos: ctx.compromissosFixos,
         focos: ctx.focos,
+        regrasCiclo: regrasCicloMapeadas,
+        vigencias: vigenciasMapeadas,
+        politicaRecuperacao: args.politica_recuperacao ?? null,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -452,6 +494,8 @@ export function registerOperacoes(server: McpServer) {
         compromissosAgenda,
         compromissosFixos: ctx.compromissosFixos,
         focos: ctx.focos,
+        regrasCiclo: regrasCicloMapeadas,
+        politicaRecuperacao: args.politica_recuperacao ?? null,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -460,19 +504,26 @@ export function registerOperacoes(server: McpServer) {
         settings: ctx.settings,
         pausas: ctx.pausas,
         disponibilidade: args.disponibilidade as ModoDisponibilidadeSemana,
-        hoje,
+        hoje: semana.fim,
       });
 
       if (!args.aplicar) {
         return json({
           aplicado: false,
           semana,
+          vigencia_aplicada: ctx.vigenciaAtiva?.vigente_desde ?? null,
           modo: args.modo,
           disponibilidade: args.disponibilidade,
           itensPreservados: proposta.itensPreservados,
           itensSugeridos: proposta.itensSugeridos,
           lacunas: proposta.lacunas,
+          vagasCompromissos: proposta.vagasCompromissos ?? [],
+          vagasResumo: proposta.vagasResumo ?? null,
+          gargaloPrincipal: proposta.gargaloPrincipal ?? 'nenhum',
+          avaliacaoCiclo: proposta.avaliacaoCiclo ?? null,
           alertasAlternancia: proposta.alertasAlternancia,
+          alertasConcentracao: proposta.alertasConcentracao ?? [],
+          oportunidadesContinuidade: proposta.oportunidadesContinuidade ?? [],
           conflitos: proposta.conflitos,
           resumoCapacidade: proposta.resumoCapacidade,
         });
