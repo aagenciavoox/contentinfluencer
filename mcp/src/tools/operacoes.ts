@@ -36,6 +36,7 @@ import {
   type TipoCenarioSimulacao,
 } from '../../../src/features/planejamento/lib/sugerirGradeMultiSemana.ts';
 import type {ModoDisponibilidadeSemana} from '../../../src/features/planejamento/lib/capacidadeProducao.ts';
+import {lerCenariosCapacidade, POLITICA_RECUPERACAO_PADRAO} from '../../../src/features/editorial/lib/cenariosCapacidade.ts';
 import {carregarContextoEditorial} from './diagnostico.ts';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
@@ -430,6 +431,11 @@ export function registerOperacoes(server: McpServer) {
         rotacaoFilhos: r.rotacao_filhos !== false,
       }));
 
+      const cenariosConfig = lerCenariosCapacidade(ctx.settings.cenariosCapacidade);
+      const politicaRecEfetiva = args.disponibilidade === 'recuperacao'
+        ? (args.politica_recuperacao ?? cenariosConfig.recuperacao.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO)
+        : (args.politica_recuperacao ?? null);
+
       const baseMulti = {
         semanaInicio: args.semana_inicio,
         semanas: args.semanas,
@@ -442,7 +448,7 @@ export function registerOperacoes(server: McpServer) {
         focos: ctx.focos,
         regrasCiclo: regrasCicloMapeadas,
         vigencias: vigenciasMapeadas,
-        politicaRecuperacao: args.politica_recuperacao ?? null,
+        politicaRecuperacao: politicaRecEfetiva,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -467,6 +473,7 @@ export function registerOperacoes(server: McpServer) {
             desejada: ctx.settings.limiteSemanal,
             ampliada: ctx.settings.maximoSemanal,
           },
+          cenariosConfig,
         });
         return json({
           aplicado: false,
@@ -495,7 +502,7 @@ export function registerOperacoes(server: McpServer) {
         compromissosFixos: ctx.compromissosFixos,
         focos: ctx.focos,
         regrasCiclo: regrasCicloMapeadas,
-        politicaRecuperacao: args.politica_recuperacao ?? null,
+        politicaRecuperacao: politicaRecEfetiva,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -514,6 +521,7 @@ export function registerOperacoes(server: McpServer) {
           vigencia_aplicada: ctx.vigenciaAtiva?.vigente_desde ?? null,
           modo: args.modo,
           disponibilidade: args.disponibilidade,
+          parametrosEfetivos: proposta.parametrosEfetivos ?? null,
           itensPreservados: proposta.itensPreservados,
           itensSugeridos: proposta.itensSugeridos,
           lacunas: proposta.lacunas,

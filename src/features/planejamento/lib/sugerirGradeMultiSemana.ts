@@ -8,7 +8,13 @@ import {
   type VagaVirtualCompromisso,
 } from '../../editorial/lib/compromissosFixos.ts';
 import type { ItemParaCiclo, RegraDistribuicaoCiclo } from '../../editorial/lib/distribuicaoCiclo.ts';
-import type { PoliticaRecuperacao } from '../../editorial/lib/cenariosCapacidade.ts';
+import {
+  CENARIOS_CAPACIDADE_PADRAO,
+  POLITICA_RECUPERACAO_PADRAO,
+  type CenarioCapacidadeConfig,
+  type CenarioCapacidadeId,
+  type PoliticaRecuperacao,
+} from '../../editorial/lib/cenariosCapacidade.ts';
 import { resolverVigenciaNaData } from '../../editorial/lib/vigencias.ts';
 import type { VigenciaEditorial } from '../../editorial/lib/editorialSettings.ts';
 import type { FuncaoEditorial } from '../../../lib/databaseTypes.ts';
@@ -51,6 +57,8 @@ export interface MultiSemanaInput {
   focos?: readonly FocoEditorial[];
   regrasCiclo?: readonly RegraDistribuicaoCiclo[];
   vigencias?: readonly VigenciaEditorial[];
+  /** Quando informado (ex.: simulação de cenário), prevalece sobre `vigencias.limiteSemanal`. */
+  limiteSemanalOverride?: number | null;
   politicaRecuperacao?: PoliticaRecuperacao | null;
   disponibilidadePorSemana?: ReadonlyArray<ModoDisponibilidadeSemana>;
   regrasDiasSemana?: RegrasDiasSemana;
@@ -122,16 +130,23 @@ export function sugerirGradeMultiSemana(input: MultiSemanaInput): ResultadoMulti
     const semana = { inicio, fim };
 
     // Resolve vigência específica desta semana (permite cruzar 25/01/2027 corretamente!)
+    // Em simulação de cenário, `limiteSemanalOverride` prevalece sobre o limite da vigência.
     const vigenciaSemana = resolverVigenciaNaData(input.vigencias, inicio);
+    const limiteEfetivoSemana = input.limiteSemanalOverride !== undefined
+      ? input.limiteSemanalOverride
+      : (vigenciaSemana?.limiteSemanal ?? input.settings?.limiteSemanal ?? null);
     const settingsSemana: PlanejamentoSettings = vigenciaSemana
       ? {
         ...(input.settings ?? {}),
-        limiteSemanal: vigenciaSemana.limiteSemanal ?? input.settings?.limiteSemanal ?? null,
+        limiteSemanal: limiteEfetivoSemana,
         proporcaoFuncoes: vigenciaSemana.proporcaoFuncoes ?? input.settings?.proporcaoFuncoes ?? null,
         gravacaoMetaSemanal: vigenciaSemana.gravacaoMetaSemanal ?? input.settings?.gravacaoMetaSemanal ?? null,
         gravacaoMaximoSemanal: vigenciaSemana.gravacaoMaximoSemanal ?? input.settings?.gravacaoMaximoSemanal ?? null,
       }
-      : (input.settings ?? {});
+      : {
+        ...(input.settings ?? {}),
+        ...(input.limiteSemanalOverride !== undefined ? { limiteSemanal: input.limiteSemanalOverride } : {}),
+      };
 
     const dispSemana = input.disponibilidadePorSemana?.[i] ?? input.disponibilidade ?? 'normal';
     const fatorCiclo = dispSemana === 'recuperacao' ? 0.85 : 1;
@@ -302,6 +317,7 @@ export interface CenarioDefinicao {
   tipo: TipoCenarioSimulacao;
   limiteSemanal?: number | null;
   disponibilidade?: ModoDisponibilidadeSemana;
+  politicaRecuperacao?: PoliticaRecuperacao | null;
   focos?: readonly FocoEditorial[];
 }
 
@@ -309,39 +325,60 @@ export interface ComparacaoCenario {
   id: string;
   nome: string;
   tipo: TipoCenarioSimulacao;
+  parametrosEfetivos: {
+    limiteSemanal: number | null;
+    disponibilidade: ModoDisponibilidadeSemana;
+    politicaRecuperacao: PoliticaRecuperacao | null;
+  };
   resultado: ResultadoMultiSemana;
 }
 
 /**
  * Simula e compara múltiplos cenários sem alterar nenhuma configuração permanente ou dado do banco.
+ * Usa exatamente o mesmo motor e as mesmas políticas padrão (ex.: política de recuperação) do modo individual.
  */
 export function simularCenarios(input: {
   base: MultiSemanaInput;
   cenarios: readonly CenarioDefinicao[];
   metas?: { minima?: number | null; desejada?: number | null; ampliada?: number | null };
+  cenariosConfig?: Record<CenarioCapacidadeId, CenarioCapacidadeConfig>;
 }): ComparacaoCenario[] {
+  const cfg = input.cenariosConfig ?? CENARIOS_CAPACIDADE_PADRAO;
   return input.cenarios.map(cenario => {
     let limiteSemanal = cenario.limiteSemanal ?? input.base.settings?.limiteSemanal ?? null;
     let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? 'normal';
+    let politicaRecuperacao: PoliticaRecuperacao | null = cenario.politicaRecuperacao ?? input.base.politicaRecuperacao ?? null;
     const focos = cenario.focos ?? input.base.focos ?? [];
 
     if (cenario.tipo === 'recuperacao') {
       disponibilidade = 'recuperacao';
-      limiteSemanal = cenario.limiteSemanal ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
-    } else if (cenario.tipo === 'minima' && input.metas?.minima != null) {
-      limiteSemanal = input.metas.minima;
-    } else if (cenario.tipo === 'desejada' && input.metas?.desejada != null) {
-      limiteSemanal = input.metas.desejada;
-    } else if (cenario.tipo === 'ampliada' && input.metas?.ampliada != null) {
-      limiteSemanal = input.metas.ampliada;
+      limiteSemanal = cenario.limiteSemanal ?? cfg.recuperacao.reelsRegularesMeta ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
+      politicaRecuperacao = cenario.politicaRecuperacao
+        ?? input.base.politicaRecuperacao
+        ?? cfg.recuperacao.politicaRecuperacao
+        ?? POLITICA_RECUPERACAO_PADRAO;
+    } else if (cenario.tipo === 'minima') {
+      disponibilidade = cenario.disponibilidade ?? 'normal';
+      limiteSemanal = cenario.limiteSemanal ?? input.metas?.minima ?? cfg.minimo.reelsRegularesMeta;
+      politicaRecuperacao = null;
+    } else if (cenario.tipo === 'desejada') {
+      disponibilidade = cenario.disponibilidade ?? 'normal';
+      limiteSemanal = cenario.limiteSemanal ?? input.metas?.desejada ?? cfg.desejado.reelsRegularesMeta;
+      politicaRecuperacao = null;
+    } else if (cenario.tipo === 'ampliada') {
       disponibilidade = cenario.disponibilidade ?? 'ampliada';
+      limiteSemanal = cenario.limiteSemanal ?? input.metas?.ampliada ?? cfg.ampliado.reelsRegularesMeta;
+      politicaRecuperacao = null;
     } else if (cenario.tipo === 'disponibilidade-reduzida') {
       disponibilidade = 'reduzida';
+      politicaRecuperacao = null;
     }
 
     const resultado = sugerirGradeMultiSemana({
       ...input.base,
       disponibilidade,
+      politicaRecuperacao,
+      limiteSemanalOverride: limiteSemanal,
       focos,
       settings: {
         ...(input.base.settings ?? {}),
@@ -353,6 +390,11 @@ export function simularCenarios(input: {
       id: cenario.id,
       nome: cenario.nome,
       tipo: cenario.tipo,
+      parametrosEfetivos: {
+        limiteSemanal,
+        disponibilidade,
+        politicaRecuperacao,
+      },
       resultado,
     };
   });

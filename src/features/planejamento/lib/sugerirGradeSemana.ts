@@ -46,7 +46,10 @@ import {
   type RegraDistribuicaoCiclo,
   type ResumoDistribuicaoCiclo,
 } from '../../editorial/lib/distribuicaoCiclo.ts';
-import type { PoliticaRecuperacao } from '../../editorial/lib/cenariosCapacidade.ts';
+import {
+  POLITICA_RECUPERACAO_PADRAO,
+  type PoliticaRecuperacao,
+} from '../../editorial/lib/cenariosCapacidade.ts';
 import {
   analisarConcentracaoTematica,
   avaliarContinuidadeTematica,
@@ -273,6 +276,15 @@ export type ResultadoSugestaoSemana = {
     livresRestantes: number;
   };
   gargaloPrincipal?: 'estoque' | 'capacidade' | 'nenhum';
+  parametrosEfetivos?: {
+    limiteSemanalEfetivo: number | null;
+    disponibilidade: ModoDisponibilidadeSemana;
+    politicaRecuperacao: PoliticaRecuperacao | null;
+    capacidadeAjustadaItens: number | null;
+    capacidadePontosEnergia: number | null;
+    vagasMaximas: number;
+    justificativaLimite: string | null;
+  };
 };
 
 const DIAS_ALERTA_ALTERNANCIA = 21;
@@ -540,7 +552,10 @@ export function sugerirGradeSemana(input: {
   const compromissosComerciais = input.compromissosComerciais ?? [];
   const disponibilidade: ModoDisponibilidadeSemana = input.disponibilidade ?? 'normal';
   const compromissosFixosTodos = input.compromissosFixos ?? [];
-  const politicaRec = input.politicaRecuperacao ?? null;
+  const politicaRec: PoliticaRecuperacao | null =
+    disponibilidade === 'recuperacao'
+      ? (input.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO)
+      : (input.politicaRecuperacao ?? null);
   const compromissosFixos = disponibilidade === 'recuperacao' && politicaRec?.preservarObrigatorios !== false
     ? compromissosFixosTodos.filter(c => (c.obrigatoriedade ?? 'obrigatorio') === 'obrigatorio')
     : compromissosFixosTodos;
@@ -1472,8 +1487,9 @@ export function sugerirGradeSemana(input: {
       continue;
     }
 
-    // Sem candidato elegível: no modo organizar-estoque não inventa lacuna artificial
+    // Sem candidato elegível: no modo organizar-estoque ou recuperação com cobranças suspensas, não cria lacunas de cobrança
     if (modo === 'organizar-estoque') break;
+    if (disponibilidade === 'recuperacao' && politicaRec?.suspenderCobrancas) break;
 
     // Gap planning: cria lacuna APENAS quando há demanda real (série em aberto ou déficit 28d)
     const serieEmFaltaId = [...demandaSeries.entries()]
@@ -1624,6 +1640,27 @@ export function sugerirGradeSemana(input: {
       ? (producaoItensRestantes <= 0 || producaoPontosRestantes <= 0 ? 'capacidade' : 'estoque')
       : 'nenhum';
 
+  const justificativaLimite =
+    disponibilidade === 'recuperacao' && politicaRec?.preservarSomenteConfirmados
+      ? 'Recuperação com preservação apenas de conteúdos confirmados.'
+      : disponibilidade === 'recuperacao' && politicaRec?.apenasEstoquePronto && itensSugeridos.length === 0
+        ? 'Recuperação usando apenas estoque pronto; nenhum conteúdo pronto livre disponível nesta semana.'
+        : gargaloPrincipal === 'capacidade' && capacidadeBase.capacidadeAjustadaItens != null
+          ? `Limitado pela capacidade de produção da semana (${capacidadeBase.capacidadeAjustadaItens} itens / ${capacidadeBase.capacidadePontosEnergia ?? '—'} pts), abaixo da meta semanal (${limiteSemanalConfig ?? '—'}).`
+          : gargaloPrincipal === 'estoque'
+            ? `Limitado pela disponibilidade de candidatos elegíveis no acervo (${candidatos.length} disponíveis).`
+            : null;
+
+  const parametrosEfetivos = {
+    limiteSemanalEfetivo: limiteSemanalConfig,
+    disponibilidade,
+    politicaRecuperacao: politicaRec,
+    capacidadeAjustadaItens: capacidadeBase.capacidadeAjustadaItens,
+    capacidadePontosEnergia: capacidadeBase.capacidadePontosEnergia,
+    vagasMaximas,
+    justificativaLimite,
+  };
+
   const sugeridosAdicionais = itensSugeridos.filter(s => Boolean(s.serieId && seriesNaoOcupamFamilia.has(s.serieId))).length;
   const vagasResumo = {
     regularesPlanejadas: preservadosRegulares + (itensSugeridos.length - sugeridosAdicionais),
@@ -1700,5 +1737,6 @@ export function sugerirGradeSemana(input: {
     ...(avaliacaoCicloFinal ? { avaliacaoCiclo: avaliacaoCicloFinal } : {}),
     vagasResumo,
     gargaloPrincipal,
+    parametrosEfetivos,
   };
 }

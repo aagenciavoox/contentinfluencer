@@ -11722,7 +11722,7 @@ async function carregarContextoEditorial(session, dataReferencia) {
     ),
     readCompat(
       "editorial_conta diagn\xF3stico",
-      "rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, concentracao",
+      "rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, cenarios_capacidade, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, concentracao",
       (cols) => client.from("editorial_conta").select(cols).eq("user_id", userId).maybeSingle()
     ),
     lerOpcional(
@@ -11926,6 +11926,7 @@ async function carregarContextoEditorial(session, dataReferencia) {
     reservaForaSeriesSemanal: typeof conta?.reserva_fora_series_semanal === "number" ? conta.reserva_fora_series_semanal : null,
     reservaOportunidadesSemanal: typeof conta?.reserva_oportunidades_semanal === "number" ? conta.reserva_oportunidades_semanal : null,
     regrasDiasSemana: conta?.regras_dias_semana && typeof conta.regras_dias_semana === "object" ? conta.regras_dias_semana : {},
+    cenariosCapacidade: conta?.cenarios_capacidade && typeof conta.cenarios_capacidade === "object" ? conta.cenarios_capacidade : null,
     proporcaoFuncoes: vigenciaAtiva?.proporcao_funcoes && typeof vigenciaAtiva.proporcao_funcoes === "object" ? vigenciaAtiva.proporcao_funcoes : conta?.proporcao_funcoes && typeof conta.proporcao_funcoes === "object" ? conta.proporcao_funcoes : null,
     diasGravacao: Array.isArray(conta?.dias_gravacao) ? conta.dias_gravacao : [],
     limiteGravacoesDia: typeof conta?.limite_gravacoes_dia === "number" ? conta.limite_gravacoes_dia : null,
@@ -13341,7 +13342,7 @@ function sugerirGradeSemana(input) {
   const compromissosComerciais = input.compromissosComerciais ?? [];
   const disponibilidade = input.disponibilidade ?? "normal";
   const compromissosFixosTodos = input.compromissosFixos ?? [];
-  const politicaRec = input.politicaRecuperacao ?? null;
+  const politicaRec = disponibilidade === "recuperacao" ? input.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO : input.politicaRecuperacao ?? null;
   const compromissosFixos = disponibilidade === "recuperacao" && politicaRec?.preservarObrigatorios !== false ? compromissosFixosTodos.filter((c) => (c.obrigatoriedade ?? "obrigatorio") === "obrigatorio") : compromissosFixosTodos;
   const focosVigentes = focosVigentesNaJanela(input.focos ?? [], semana);
   const regrasCiclo = input.regrasCiclo ?? [];
@@ -14104,6 +14105,7 @@ function sugerirGradeSemana(input) {
       continue;
     }
     if (modo === "organizar-estoque") break;
+    if (disponibilidade === "recuperacao" && politicaRec?.suspenderCobrancas) break;
     const serieEmFaltaId = [...demandaSeries.entries()].filter(([, qtd]) => qtd > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
     const funcaoEmDeficit = [...deficitPorFuncao.entries()].filter(([, def]) => def > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
     if (!serieEmFaltaId && !funcaoEmDeficit) {
@@ -14224,6 +14226,16 @@ function sugerirGradeSemana(input) {
     fatorDisponibilidadeCiclo: input.fatorDisponibilidadeCiclo
   }) : void 0;
   const gargaloPrincipal = itensSugeridos.length < vagasMaximas ? producaoItensRestantes <= 0 || producaoPontosRestantes <= 0 ? "capacidade" : "estoque" : "nenhum";
+  const justificativaLimite = disponibilidade === "recuperacao" && politicaRec?.preservarSomenteConfirmados ? "Recupera\xE7\xE3o com preserva\xE7\xE3o apenas de conte\xFAdos confirmados." : disponibilidade === "recuperacao" && politicaRec?.apenasEstoquePronto && itensSugeridos.length === 0 ? "Recupera\xE7\xE3o usando apenas estoque pronto; nenhum conte\xFAdo pronto livre dispon\xEDvel nesta semana." : gargaloPrincipal === "capacidade" && capacidadeBase.capacidadeAjustadaItens != null ? `Limitado pela capacidade de produ\xE7\xE3o da semana (${capacidadeBase.capacidadeAjustadaItens} itens / ${capacidadeBase.capacidadePontosEnergia ?? "\u2014"} pts), abaixo da meta semanal (${limiteSemanalConfig ?? "\u2014"}).` : gargaloPrincipal === "estoque" ? `Limitado pela disponibilidade de candidatos eleg\xEDveis no acervo (${candidatos.length} dispon\xEDveis).` : null;
+  const parametrosEfetivos = {
+    limiteSemanalEfetivo: limiteSemanalConfig,
+    disponibilidade,
+    politicaRecuperacao: politicaRec,
+    capacidadeAjustadaItens: capacidadeBase.capacidadeAjustadaItens,
+    capacidadePontosEnergia: capacidadeBase.capacidadePontosEnergia,
+    vagasMaximas,
+    justificativaLimite
+  };
   const sugeridosAdicionais = itensSugeridos.filter((s) => Boolean(s.serieId && seriesNaoOcupamFamilia.has(s.serieId))).length;
   const vagasResumo = {
     regularesPlanejadas: preservadosRegulares + (itensSugeridos.length - sugeridosAdicionais),
@@ -14288,7 +14300,8 @@ function sugerirGradeSemana(input) {
     resumoCapacidade,
     ...avaliacaoCicloFinal ? { avaliacaoCiclo: avaliacaoCicloFinal } : {},
     vagasResumo,
-    gargaloPrincipal
+    gargaloPrincipal,
+    parametrosEfetivos
   };
 }
 
@@ -14313,13 +14326,17 @@ function sugerirGradeMultiSemana(input) {
     const fim = addDaysIso2(inicio, 6);
     const semana = { inicio, fim };
     const vigenciaSemana = resolverVigenciaNaData(input.vigencias, inicio);
+    const limiteEfetivoSemana = input.limiteSemanalOverride !== void 0 ? input.limiteSemanalOverride : vigenciaSemana?.limiteSemanal ?? input.settings?.limiteSemanal ?? null;
     const settingsSemana = vigenciaSemana ? {
       ...input.settings ?? {},
-      limiteSemanal: vigenciaSemana.limiteSemanal ?? input.settings?.limiteSemanal ?? null,
+      limiteSemanal: limiteEfetivoSemana,
       proporcaoFuncoes: vigenciaSemana.proporcaoFuncoes ?? input.settings?.proporcaoFuncoes ?? null,
       gravacaoMetaSemanal: vigenciaSemana.gravacaoMetaSemanal ?? input.settings?.gravacaoMetaSemanal ?? null,
       gravacaoMaximoSemanal: vigenciaSemana.gravacaoMaximoSemanal ?? input.settings?.gravacaoMaximoSemanal ?? null
-    } : input.settings ?? {};
+    } : {
+      ...input.settings ?? {},
+      ...input.limiteSemanalOverride !== void 0 ? { limiteSemanal: input.limiteSemanalOverride } : {}
+    };
     const dispSemana = input.disponibilidadePorSemana?.[i] ?? input.disponibilidade ?? "normal";
     const fatorCiclo = dispSemana === "recuperacao" ? 0.85 : 1;
     const focosVigentes = focosVigentesNaJanela(focos, semana);
@@ -14464,26 +14481,37 @@ function sugerirGradeMultiSemana(input) {
   };
 }
 function simularCenarios(input) {
+  const cfg = input.cenariosConfig ?? CENARIOS_CAPACIDADE_PADRAO;
   return input.cenarios.map((cenario) => {
     let limiteSemanal = cenario.limiteSemanal ?? input.base.settings?.limiteSemanal ?? null;
     let disponibilidade = cenario.disponibilidade ?? input.base.disponibilidade ?? "normal";
+    let politicaRecuperacao = cenario.politicaRecuperacao ?? input.base.politicaRecuperacao ?? null;
     const focos = cenario.focos ?? input.base.focos ?? [];
     if (cenario.tipo === "recuperacao") {
       disponibilidade = "recuperacao";
-      limiteSemanal = cenario.limiteSemanal ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
-    } else if (cenario.tipo === "minima" && input.metas?.minima != null) {
-      limiteSemanal = input.metas.minima;
-    } else if (cenario.tipo === "desejada" && input.metas?.desejada != null) {
-      limiteSemanal = input.metas.desejada;
-    } else if (cenario.tipo === "ampliada" && input.metas?.ampliada != null) {
-      limiteSemanal = input.metas.ampliada;
+      limiteSemanal = cenario.limiteSemanal ?? cfg.recuperacao.reelsRegularesMeta ?? Math.min(5, Math.max(3, Math.round((limiteSemanal ?? 9) * 0.45)));
+      politicaRecuperacao = cenario.politicaRecuperacao ?? input.base.politicaRecuperacao ?? cfg.recuperacao.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO;
+    } else if (cenario.tipo === "minima") {
+      disponibilidade = cenario.disponibilidade ?? "normal";
+      limiteSemanal = cenario.limiteSemanal ?? input.metas?.minima ?? cfg.minimo.reelsRegularesMeta;
+      politicaRecuperacao = null;
+    } else if (cenario.tipo === "desejada") {
+      disponibilidade = cenario.disponibilidade ?? "normal";
+      limiteSemanal = cenario.limiteSemanal ?? input.metas?.desejada ?? cfg.desejado.reelsRegularesMeta;
+      politicaRecuperacao = null;
+    } else if (cenario.tipo === "ampliada") {
       disponibilidade = cenario.disponibilidade ?? "ampliada";
+      limiteSemanal = cenario.limiteSemanal ?? input.metas?.ampliada ?? cfg.ampliado.reelsRegularesMeta;
+      politicaRecuperacao = null;
     } else if (cenario.tipo === "disponibilidade-reduzida") {
       disponibilidade = "reduzida";
+      politicaRecuperacao = null;
     }
     const resultado = sugerirGradeMultiSemana({
       ...input.base,
       disponibilidade,
+      politicaRecuperacao,
+      limiteSemanalOverride: limiteSemanal,
       focos,
       settings: {
         ...input.base.settings ?? {},
@@ -14494,6 +14522,11 @@ function simularCenarios(input) {
       id: cenario.id,
       nome: cenario.nome,
       tipo: cenario.tipo,
+      parametrosEfetivos: {
+        limiteSemanal,
+        disponibilidade,
+        politicaRecuperacao
+      },
       resultado
     };
   });
@@ -14848,6 +14881,8 @@ function registerOperacoes(server) {
         tipoVaga: r.tipo_vaga === "adicional" || r.tipo_vaga === "transversal" ? r.tipo_vaga : "regular",
         rotacaoFilhos: r.rotacao_filhos !== false
       }));
+      const cenariosConfig = lerCenariosCapacidade(ctx.settings.cenariosCapacidade);
+      const politicaRecEfetiva = args.disponibilidade === "recuperacao" ? args.politica_recuperacao ?? cenariosConfig.recuperacao.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO : args.politica_recuperacao ?? null;
       const baseMulti = {
         semanaInicio: args.semana_inicio,
         semanas: args.semanas,
@@ -14860,7 +14895,7 @@ function registerOperacoes(server) {
         focos: ctx.focos,
         regrasCiclo: regrasCicloMapeadas,
         vigencias: vigenciasMapeadas,
-        politicaRecuperacao: args.politica_recuperacao ?? null,
+        politicaRecuperacao: politicaRecEfetiva,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -14883,7 +14918,8 @@ function registerOperacoes(server) {
             minima: ctx.settings.minimoSemanal,
             desejada: ctx.settings.limiteSemanal,
             ampliada: ctx.settings.maximoSemanal
-          }
+          },
+          cenariosConfig
         });
         return json({
           aplicado: false,
@@ -14910,7 +14946,7 @@ function registerOperacoes(server) {
         compromissosFixos: ctx.compromissosFixos,
         focos: ctx.focos,
         regrasCiclo: regrasCicloMapeadas,
-        politicaRecuperacao: args.politica_recuperacao ?? null,
+        politicaRecuperacao: politicaRecEfetiva,
         regrasDiasSemana: ctx.settings.regrasDiasSemana,
         temasGrafo: ctx.temasGrafo,
         relacoesTemas: ctx.relacoesTemas,
@@ -14928,6 +14964,7 @@ function registerOperacoes(server) {
           vigencia_aplicada: ctx.vigenciaAtiva?.vigente_desde ?? null,
           modo: args.modo,
           disponibilidade: args.disponibilidade,
+          parametrosEfetivos: proposta.parametrosEfetivos ?? null,
           itensPreservados: proposta.itensPreservados,
           itensSugeridos: proposta.itensSugeridos,
           lacunas: proposta.lacunas,

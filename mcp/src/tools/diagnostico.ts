@@ -131,7 +131,7 @@ export async function carregarContextoEditorial(session: Session, dataReferencia
     ),
     readCompat(
       'editorial_conta diagnóstico',
-      'rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, concentracao',
+      'rede_referencia_id, limite_semanal, minimo_semanal, maximo_semanal, gravacao_minimo_semanal, gravacao_meta_semanal, gravacao_maximo_semanal, reserva_prontos, reserva_fora_series_semanal, reserva_oportunidades_semanal, regras_dias_semana, cenarios_capacidade, proporcao_funcoes, dias_gravacao, limite_gravacoes_dia, antecedencia_postagem_dias, concentracao',
       cols => client.from('editorial_conta').select(cols).eq('user_id', userId).maybeSingle(),
     ),
     lerOpcional(
@@ -350,6 +350,7 @@ export async function carregarContextoEditorial(session: Session, dataReferencia
     reservaForaSeriesSemanal: typeof conta?.reserva_fora_series_semanal === 'number' ? conta.reserva_fora_series_semanal : null,
     reservaOportunidadesSemanal: typeof conta?.reserva_oportunidades_semanal === 'number' ? conta.reserva_oportunidades_semanal : null,
     regrasDiasSemana: (conta?.regras_dias_semana && typeof conta.regras_dias_semana === 'object' ? conta.regras_dias_semana : {}) as RegrasDiasSemana,
+    cenariosCapacidade: (conta?.cenarios_capacidade && typeof conta.cenarios_capacidade === 'object' ? conta.cenarios_capacidade : null) as Record<string, unknown> | null,
     proporcaoFuncoes: (
       vigenciaAtiva?.proporcao_funcoes && typeof vigenciaAtiva.proporcao_funcoes === 'object'
         ? vigenciaAtiva.proporcao_funcoes

@@ -421,4 +421,71 @@ const VIGENCIAS: VigenciaEditorial[] = [
   assert.equal(avTransv.regras[0].alvoSemanaAtual, 0, 'Alvo da semana atual zera após cumprir 1/sem');
 }
 
+// 9. Regressão: paridade 100% entre simulação individual e comparativa de cenários
+//    + recuperação com apenasEstoquePronto=true e suspenderCobrancas=true -> 0 sugestões e 0 lacunas (sem roteiros)
+//    + vigência NÃO sobrescreve o limite específico de 'minima' (13) vs 'desejada' (19)
+{
+  const roteirosSemProntos: PlanejamentoContent[] = Array.from({ length: 25 }, (_, i) => ({
+    id: `rot-${i + 1}`,
+    title: `Roteiro ${i + 1}`,
+    status: 'Roteiro',
+    formatoVisual: 'Reels',
+    energiaNecessaria: 'baixa',
+    funcao: i % 2 === 0 ? 'atrair' : 'converter',
+  }));
+
+  const vigenciasReal: VigenciaEditorial[] = [
+    { vigenteDesde: '2026-12-28', minimoSemanal: 13, limiteSemanal: 19, maximoSemanal: 32, proporcaoFuncoes: { atrair: 25, converter: 30, aprofundar: 15, reter: 15, comunidade: 10, acao: 5 } },
+  ];
+
+  // Comparativo (4 cenários juntos)
+  const comp = simularCenarios({
+    base: {
+      semanaInicio: '2026-12-28',
+      semanas: 1,
+      modo: 'planejar-semana',
+      contents: roteirosSemProntos,
+      vigencias: vigenciasReal,
+      settings: { limiteSemanal: 19, diasGravacao: [1, 2, 3, 4, 5, 6], limiteGravacoesDia: 4 },
+    },
+    metas: { minima: 13, desejada: 19, ampliada: 25 },
+    cenarios: [
+      { id: 'recuperacao', nome: 'recuperacao', tipo: 'recuperacao' },
+      { id: 'minima', nome: 'minima', tipo: 'minima' },
+      { id: 'desejada', nome: 'desejada', tipo: 'desejada' },
+      { id: 'ampliada', nome: 'ampliada', tipo: 'ampliada' },
+    ],
+  });
+
+  const cRec = comp.find(c => c.id === 'recuperacao')!;
+  const cMin = comp.find(c => c.id === 'minima')!;
+  const cDes = comp.find(c => c.id === 'desejada')!;
+  const cAmp = comp.find(c => c.id === 'ampliada')!;
+
+  // Recuperação respeita política padrão (apenasEstoquePronto=true + suspenderCobrancas=true)
+  assert.equal(cRec.resultado.resumo.totalSugeridos, 0, 'Recuperação sem estoque pronto não sugere roteiros');
+  assert.equal(cRec.resultado.resumo.totalLacunas, 0, 'Recuperação com suspenderCobrancas=true não gera lacunas de cobrança');
+
+  // Mínimo (13) < Desejado (19) < Ampliado (25) — vigência NÃO sobrescreve minima!
+  assert.equal(cMin.parametrosEfetivos.limiteSemanal, 13);
+  assert.equal(cDes.parametrosEfetivos.limiteSemanal, 19);
+  assert.equal(cAmp.parametrosEfetivos.limiteSemanal, 25);
+  assert.equal(cMin.resultado.resumo.totalSugeridos, 13, 'Mínimo sugere 13');
+  assert.equal(cDes.resultado.resumo.totalSugeridos, 19, 'Desejado sugere 19');
+  assert.ok(cAmp.resultado.resumo.totalSugeridos > cDes.resultado.resumo.totalSugeridos, 'Ampliado sugere mais que Desejado');
+
+  // Individual (recuperacao sem passar politica explícita) == Comparativo!
+  const indivRec = sugerirGradeMultiSemana({
+    semanaInicio: '2026-12-28',
+    semanas: 1,
+    modo: 'planejar-semana',
+    contents: roteirosSemProntos,
+    vigencias: vigenciasReal,
+    settings: { limiteSemanal: 19, diasGravacao: [1, 2, 3, 4, 5, 6], limiteGravacoesDia: 4 },
+    disponibilidade: 'recuperacao',
+  });
+  assert.equal(indivRec.resumo.totalSugeridos, cRec.resultado.resumo.totalSugeridos, 'Individual e comparativo de recuperação idênticos em sugestões');
+  assert.equal(indivRec.resumo.totalLacunas, cRec.resultado.resumo.totalLacunas, 'Individual e comparativo de recuperação idênticos em lacunas');
+}
+
 console.log('homologacaoFase4_6Semanas.test.ts OK');
