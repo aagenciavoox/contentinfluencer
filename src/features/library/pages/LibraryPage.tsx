@@ -44,6 +44,7 @@ import {
   statusesDaFase,
   type StatusFase,
 } from '../lib/libraryStatus';
+import { resolveLibrarySearchScope } from '../lib/librarySearchScope';
 import { collectBibliotecaTags, mergeBibliotecaGeneros } from '../lib/libraryGenres';
 import { createIdeaContent } from '../../contents/lib/creationContent';
 import { pilarEscolhidoDaBiblioteca } from '../lib/pilarDeItemDaBiblioteca';
@@ -256,13 +257,42 @@ export function LibraryPage() {
     setSearchParams(next, { replace: true });
   }, [setSearchParams]);
 
+  const faseAntesDaBuscaRef = useRef<StatusFase | 'Todos' | null>(null);
+  const statusUrlAntesDaBuscaRef = useRef<string | null>(null);
+
   const setFiltroTipo = (value: BibliotecaTipo | 'Todos') => updateParams({ tipo: value === 'Todos' ? null : value });
   const setFiltroFase = (value: StatusFase | 'Todos') => updateParams({ status: value === 'Todos' ? 'todos' : faseParaUrl(value) });
   const setFiltroGenero = (value: string) => updateParams({ genero: value === 'Todos' ? null : value });
   const setFiltroCapa = (value: BibliotecaCapaFilter) => updateParams({ capa: value === 'Todos' ? null : value });
   const clearSemData = () => updateParams({ semData: null });
   const clearSemAvaliacao = () => updateParams({ semAvaliacao: null });
-  const setSearchTerm = (value: string) => updateParams({ q: value || null });
+  const setSearchTerm = (value: string) => {
+    const prevWasEmpty = searchTerm.trim().length === 0;
+    const { nextScope, nextRestoreScope } = resolveLibrarySearchScope<StatusFase | 'Todos'>({
+      previousQuery: searchTerm,
+      nextQuery: value,
+      currentScope: filtroFase,
+      defaultScope: 'andamento',
+      allScope: 'Todos',
+      restoreScope: faseAntesDaBuscaRef.current,
+    });
+    if (prevWasEmpty && nextRestoreScope !== null) {
+      statusUrlAntesDaBuscaRef.current = statusNaUrl;
+    }
+    faseAntesDaBuscaRef.current = nextRestoreScope;
+    const patch: Record<string, string | null> = { q: value || null };
+    if (nextScope !== filtroFase) {
+      patch.status = nextScope === 'Todos'
+        ? 'todos'
+        : nextRestoreScope === null && statusUrlAntesDaBuscaRef.current === null && nextScope === 'andamento'
+          ? null
+          : faseParaUrl(nextScope);
+    }
+    if (nextRestoreScope === null) {
+      statusUrlAntesDaBuscaRef.current = null;
+    }
+    updateParams(patch);
+  };
   const setSortValue = (value: string) => updateParams({ ordem: value === 'recentes' ? null : value });
   const setLibraryPage = (page: number) => updateParams({ pagina: page > 1 ? String(page) : null }, true);
 

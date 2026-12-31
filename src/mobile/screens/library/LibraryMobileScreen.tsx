@@ -5,6 +5,7 @@ import type { BibliotecaItem, BibliotecaItemMeta } from '../../../lib/database';
 import { MobileReadingSummary } from './MobileReadingSummary';
 import { normalizarProgressoLivro } from '../../../features/library/lib/readingGoal';
 import { rotuloContinuar } from '../../../features/library/lib/libraryStatus';
+import { resolveLibrarySearchScope } from '../../../features/library/lib/librarySearchScope';
 import { cn } from '../../../lib/utils';
 import { ExpandSearchAction } from '../../../components/ui/ExpandSearchAction';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -320,6 +321,24 @@ export function LibraryMobileScreen({
     </AppButton>
   );
 
+  const tabAntesDaBuscaRef = useRef<LibraryMobileTab | null>(null);
+  const handleSearchChange = (value: string) => {
+    const { nextScope, nextRestoreScope } = resolveLibrarySearchScope<LibraryMobileTab>({
+      previousQuery: search,
+      nextQuery: value,
+      currentScope: activeTab,
+      defaultScope: 'current',
+      allScope: 'all',
+      restoreScope: tabAntesDaBuscaRef.current,
+      canAutoExpand: statusFilter === 'all',
+    });
+    tabAntesDaBuscaRef.current = nextRestoreScope;
+    setSearch(value);
+    if (nextScope !== activeTab) {
+      setActiveTab(nextScope);
+    }
+  };
+
   const hasActiveFilters =
     Boolean(search.trim()) || typeFilter !== 'all' || statusFilter !== 'all' || filtroCapa !== 'Todos';
   const clearSearchAndFilters = () => {
@@ -327,6 +346,10 @@ export function LibraryMobileScreen({
     setTypeFilter('all');
     setStatusFilter('all');
     onFiltroCapaChange('Todos');
+    if (tabAntesDaBuscaRef.current !== null) {
+      setActiveTab(tabAntesDaBuscaRef.current);
+      tabAntesDaBuscaRef.current = null;
+    }
   };
 
   const currentHeroBook = useMemo(() => {
@@ -348,7 +371,7 @@ export function LibraryMobileScreen({
 
         <MobileSearchBar
           value={search}
-          onChange={setSearch}
+          onChange={handleSearchChange}
           placeholder="Buscar título, autoria ou tag"
           onFilterClick={() => setIsFilterSheetOpen(true)}
           filterLabel="Abrir filtros da biblioteca"

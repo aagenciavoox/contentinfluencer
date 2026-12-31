@@ -1,9 +1,9 @@
 import { useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { BookMarked, Plus } from 'lucide-react';
 import { AppButton } from '../../../components/ui/AppButton';
 import { Badge } from '../../../components/ui/Badge';
-import { DisclosureButton } from '../../../components/ui/DisclosureButton';
+import { CollapsibleSectionHeader } from '../../../components/ui/CollapsibleSectionHeader';
 import { Surface } from '../../../components/ui/Surface';
 import { Text } from '../../../components/ui/Text';
 import { useAppContext } from '../../../context/AppContext';
@@ -169,32 +169,32 @@ export function ClubesSecao({
   return (
     <section className="stack-sm" aria-labelledby="clubes-titulo">
       {colapsavel ? (
-        <div className="flex items-center gap-2">
-          <DisclosureButton
-            open={aberta}
-            onToggle={alternarAberta}
-            controls="clubes-conteudo"
-            className="flex-1 px-2"
-            trailing={
-              clubes.length > 0 ? (
-                <Text variant="meta" as="span" className="tabular-nums text-[var(--text-tertiary)]">
-                  {clubes.length} {clubes.length === 1 ? 'clube' : 'clubes'}
-                </Text>
-              ) : undefined
-            }
-          >
-            <Text variant="sectionTitle" as="span" id="clubes-titulo">{titulo}</Text>
-          </DisclosureButton>
-          <AppButton
-            variant="secondary"
-            size={celular ? 'sm' : 'md'}
-            onClick={abrirNovo}
-            leftIcon={<Plus className="h-4 w-4" />}
-            className="shrink-0"
-          >
-            Novo clube
-          </AppButton>
-        </div>
+        <CollapsibleSectionHeader
+          title={titulo}
+          titleId="clubes-titulo"
+          icon={<BookMarked className="h-[18px] w-[18px]" />}
+          count={
+            clubes.length > 0
+              ? celular
+                ? clubes.length
+                : `${clubes.length} ${clubes.length === 1 ? 'clube' : 'clubes'}`
+              : undefined
+          }
+          open={aberta}
+          onToggle={alternarAberta}
+          controls="clubes-conteudo"
+          actions={
+            <AppButton
+              variant="secondary"
+              size={celular ? 'sm' : 'md'}
+              onClick={abrirNovo}
+              leftIcon={<Plus className="h-4 w-4" />}
+              className="shrink-0"
+            >
+              Novo clube
+            </AppButton>
+          }
+        />
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 stack-xs">

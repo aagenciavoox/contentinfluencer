@@ -124,14 +124,17 @@ Applies to `AppButton`, `Surface` (interactive), `ListItem`, `IconButton`, and r
 Quando a busca termina sem resultados, explicitar o recorte que está ativo. Usar
 `ExpandSearchAction` em `QueryViewState.emptyAction` ou `EmptyState.action`.
 A ação secundária mantém o termo, altera apenas o recorte anunciado e volta à
-primeira página. Nunca ampliar automaticamente uma busca local. Reservar o
-estado de lista vazia para uma coleção realmente vazia e manter carregamento e
-erro separados. Só prometer um número de correspondências que a consulta atual
-consegue confirmar.
+primeira página. Na Biblioteca, ao iniciar uma busca a partir da seleção padrão
+(`Em andamento`), o filtro amplia automaticamente para `Todos` preservando os
+demais filtros e restaura a aba anterior ao apagar a pesquisa; o usuário ainda
+pode restringir por status durante a busca. Nas demais listas, não ampliar
+automaticamente uma busca local. Reservar o estado de lista vazia para uma
+coleção realmente vazia e manter carregamento e erro separados. Só prometer um
+número de correspondências que a consulta atual consegue confirmar.
 
 | Superfície | Recorte | Saída |
 | --- | --- | --- |
-| Biblioteca | Status | Buscar em todos os status, mantendo o termo e os demais filtros |
+| Biblioteca | Status | Amplia automaticamente de `Em andamento` para `Todos` ao digitar e restaura ao limpar; se o usuário restringir por status, oferece buscar em todos os status mantendo os demais filtros |
 | Criação | Etapa | Buscar em todas as etapas ativas, sem abrir lixeira ou arquivo |
 | Séries e quadros | Tipo | Mostrar a alternativa com a contagem filtrada se houver correspondência |
 | Editorial | Total por tema | Abrir Criação em Todos com o tema aplicado |
@@ -141,6 +144,13 @@ Diagnósticos vão logo abaixo, somente quando aplicáveis. No celular, manter a
 busca no cabeçalho existente e a ação de ampliação junto à mensagem. A paleta
 global prioriza títulos exatos e distingue obra, roteiro, série, quadro, família
 e temporada. Identificar a série de origem das temporadas homônimas.
+
+Para cabeçalhos de seções recolhíveis (`CollapsibleSectionHeader`), usar barra
+clicável de 44–48px com fundo levemente contrastante com a superfície da página,
+ícone identificador na cor da marca (`--brand-accent-text`), título semibold,
+contador discreto ao lado do título, chevron alinhado à direita, hover
+perceptível e diferenciação sutil entre aberto e fechado nos temas claro e
+escuro, mantendo ações independentes fora do botão de alternância.
 
 ## Clicabilidade
 
