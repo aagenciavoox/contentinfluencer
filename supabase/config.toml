@@ -383,6 +383,12 @@ deno_version = 2
 [functions.criaki-mcp]
 verify_jwt = false
 
+# Tokens opacos OAuth 2.1 (criaki:reading.read), credenciais de cliente e webhooks HMAC
+# não são JWTs do Supabase. As rotas de usuário (/v1/oauth/authorize POST e /v1/bridge/*)
+# validam obrigatoriamente o JWT do Supabase via /auth/v1/user dentro da função.
+[functions.folbit-integration]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

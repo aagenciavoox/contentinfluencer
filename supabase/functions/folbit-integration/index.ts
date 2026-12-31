@@ -1,30 +1,35 @@
 // Entrypoint Deno da Supabase Edge Function `folbit-integration`.
 // Regras de segurança:
-// - SUPABASE_SERVICE_ROLE_KEY é usada exclusivamente no servidor para acessar
-//   `integracoes_privado` e as RPCs allowlisted; nunca é compartilhada com clientes.
-// - Só ativa a conexão real quando FOLBIT_INTEGRATION_ENABLED=true.
-import { createClient } from '@supabase/supabase-js';
+// - Conecta via driver SQL direto (`FOLBIT_INTEGRATION_DB_URL` ou `SUPABASE_DB_URL`)
+//   para acessar `integracoes_privado` SEM expor o schema no PostgREST.
+// - Só ativa a integração quando `FOLBIT_INTEGRATION_ENABLED=true`.
+// - `verify_jwt = false` no gateway (supabase/config.toml) permite tokens opacos OAuth
+//   nas rotas de servidor, enquanto as rotas de usuário validam JWT Supabase via /auth/v1/user.
+import postgres from 'postgres';
 import { handleFolbitIntegrationRequest } from './handler.ts';
-import { SupabaseFolbitStore } from './supabaseStore.ts';
+import { PostgresFolbitStore, type SqlExecutor } from './supabaseStore.ts';
 
 declare const Deno: {
   env: { get(name: string): string | undefined };
   serve(handler: (req: Request) => Promise<Response> | Response): void;
 };
 
-let cachedStore: SupabaseFolbitStore | null = null;
+let cachedStore: PostgresFolbitStore | null = null;
 
-function getStore(): SupabaseFolbitStore {
+function getStore(): PostgresFolbitStore {
   if (cachedStore) return cachedStore;
-  const supabaseUrl = Deno.env.get('SUPABASE_URL')?.trim();
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausente na Edge Function.');
+  const dbUrl = (Deno.env.get('FOLBIT_INTEGRATION_DB_URL') ?? Deno.env.get('SUPABASE_DB_URL'))?.trim();
+  if (!dbUrl) {
+    throw new Error('FOLBIT_INTEGRATION_DB_URL / SUPABASE_DB_URL ausente na Edge Function.');
   }
-  const client = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  // `prepare: false` garante compatibilidade com PgBouncer em transaction pooling do Supabase
+  const sql = postgres(dbUrl, {
+    prepare: false,
+    max: 3,
+    idle_timeout: 20,
+    connect_timeout: 10,
   });
-  cachedStore = new SupabaseFolbitStore(client as unknown as ConstructorParameters<typeof SupabaseFolbitStore>[0]);
+  cachedStore = new PostgresFolbitStore(sql as unknown as SqlExecutor);
   return cachedStore;
 }
 

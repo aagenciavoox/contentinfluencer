@@ -1,16 +1,26 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   encodeScopedCursor,
   generatePkcePair,
+  safeEqual,
   sha256Hex,
   signWebhookBody,
 } from './crypto.ts';
 import { handleFolbitIntegrationRequest, type HandlerEnv } from './handler.ts';
 import { buildLiteraryRatingV1 } from './rating.ts';
+import {
+  fetchFolbitConsentDescriptor,
+  parseFolbitAuthorizeSearch,
+  submitFolbitConsentDecision,
+} from '../../../src/features/auth/lib/folbitOAuthConsent.ts';
 import type {
   ConnectionRecord,
+  ConsumeAuthCodeInput,
+  ConsumeAuthCodeResult,
   FolbitIntegrationStore,
   ListCyclesQuery,
   ListEventsQuery,
@@ -20,6 +30,9 @@ import type {
   ProgressEventV1,
   PullChangesQuery,
   ReadingCycleV1,
+  RevokeByClientResult,
+  RotateRefreshTokenInput,
+  RotateRefreshTokenResult,
   StoredChangeRow,
   StoredCycleRow,
   StoredEventRow,
@@ -31,7 +44,8 @@ const SCHEMA_DIR = join(HERE, '..', '..', '..', 'docs', 'integracoes', 'folbit',
 const SCHEMAS = loadSchemas(SCHEMA_DIR);
 
 // ============================================================================
-// In-memory store com simulação real de commit_txid / xmin_safe e multi-usuário
+// In-memory store com simulação transacional (mutex estilo FOR UPDATE),
+// commit_txid / xmin_safe e isolamento multi-usuário/multi-cliente
 // ============================================================================
 
 class MemoryFolbitStore implements FolbitIntegrationStore {
@@ -43,28 +57,243 @@ class MemoryFolbitStore implements FolbitIntegrationStore {
   events: Array<{ userId: string; commitTxid: number; syncSeq: number; payload: any }> = [];
   activeMinTxid = 999999;
 
+  private txChain: Promise<void> = Promise.resolve();
+
+  private runInTx<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.txChain.then(async () => {
+      // Simula latência de I/O dentro da transação para exercitar corridas em Promise.all
+      await new Promise(resolve => setTimeout(resolve, 2));
+      return fn();
+    });
+    this.txChain = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
   async findOAuthClient(clientId: string) {
     return this.clients.get(clientId) ?? null;
   }
   async savePkceCode(record: OAuthPkceCodeRecord) {
     this.pkceCodes.set(record.id, { ...record });
   }
-  async findPkceByCodeHash(codeHash: string) {
-    for (const rec of this.pkceCodes.values()) {
-      if (rec.codeHash === codeHash) return { ...rec };
-    }
-    return null;
+  async consumeBridgePkceState(stateHash: string, userId: string, nowIso: string): Promise<OAuthPkceCodeRecord | null> {
+    return this.runInTx(async () => {
+      for (const rec of this.pkceCodes.values()) {
+        if (rec.stateHash !== stateHash || rec.direction !== 'criaki_to_folbit') continue;
+        if (
+          rec.userId !== userId ||
+          rec.consumedAt !== null ||
+          Date.parse(rec.expiresAt) <= Date.parse(nowIso) ||
+          !rec.codeVerifierEnc
+        ) {
+          return null;
+        }
+        rec.consumedAt = nowIso;
+        return { ...rec };
+      }
+      return null;
+    });
   }
-  async findPkceByStateHash(stateHash: string) {
-    for (const rec of this.pkceCodes.values()) {
-      if (rec.stateHash === stateHash) return { ...rec };
-    }
-    return null;
+
+  async consumeAuthorizationCodeAndIssueTokens(input: ConsumeAuthCodeInput): Promise<ConsumeAuthCodeResult> {
+    return this.runInTx(async () => {
+      let found: OAuthPkceCodeRecord | null = null;
+      for (const rec of this.pkceCodes.values()) {
+        if (rec.codeHash === input.codeHash && rec.direction === 'folbit_to_criaki') {
+          found = rec;
+          break;
+        }
+      }
+      if (
+        !found ||
+        found.clientId !== input.clientId ||
+        found.redirectUri !== input.redirectUri ||
+        found.consumedAt !== null ||
+        Date.parse(found.expiresAt) <= Date.parse(input.nowIso)
+      ) {
+        return { ok: false, reason: 'INVALID_CODE' };
+      }
+      if (!safeEqual(input.expectedChallenge, found.codeChallenge)) {
+        return { ok: false, reason: 'PKCE_MISMATCH' };
+      }
+
+      found.consumedAt = input.nowIso;
+
+      let conn: ConnectionRecord | null = null;
+      for (const c of this.connections.values()) {
+        if (c.userId === found.userId && c.provider === 'folbit' && c.status === 'active' && c.revokedAt === null) {
+          conn = c;
+          break;
+        }
+      }
+      if (conn) {
+        conn.incomingClientId = input.clientId;
+        conn.incomingScopes = [...new Set([...conn.incomingScopes, 'criaki:reading.read'])];
+        // Sobrescreve explicitamente (nunca preserva via ||)
+        conn.shareUnlinkedReadings = found.shareUnlinkedReadings;
+        conn.updatedAt = input.nowIso;
+      } else {
+        conn = {
+          id: randomUUID(),
+          userId: found.userId,
+          provider: 'folbit',
+          status: 'active',
+          incomingClientId: input.clientId,
+          externalSubject: input.defaultExternalSubject,
+          externalAccountLabel: null,
+          outgoingScopes: [],
+          incomingScopes: ['criaki:reading.read'],
+          shareUnlinkedReadings: found.shareUnlinkedReadings,
+          outgoingAccessTokenEnc: null,
+          outgoingRefreshTokenEnc: null,
+          outgoingTokenExpiresAt: null,
+          lastCatalogSyncAt: null,
+          lastReadingPullAt: null,
+          updatedAt: input.nowIso,
+          revokedAt: null,
+        };
+        this.connections.set(conn.id, conn);
+      }
+
+      this.tokens.set(input.accessTokenId, {
+        id: input.accessTokenId,
+        connectionId: conn.id,
+        userId: found.userId,
+        clientId: input.clientId,
+        familyId: input.familyId,
+        tokenKind: 'access',
+        tokenHash: input.accessTokenHash,
+        scope: 'criaki:reading.read',
+        expiresAt: input.accessExpiresAt,
+        rotatedAt: null,
+        revokedAt: null,
+      });
+      this.tokens.set(input.refreshTokenId, {
+        id: input.refreshTokenId,
+        connectionId: conn.id,
+        userId: found.userId,
+        clientId: input.clientId,
+        familyId: input.familyId,
+        tokenKind: 'refresh',
+        tokenHash: input.refreshTokenHash,
+        scope: 'criaki:reading.read',
+        expiresAt: input.refreshExpiresAt,
+        rotatedAt: null,
+        revokedAt: null,
+      });
+
+      return {
+        ok: true,
+        connectionId: conn.id,
+        userId: found.userId,
+        shareUnlinkedReadings: found.shareUnlinkedReadings,
+      };
+    });
   }
-  async markPkceConsumed(id: string, consumedAt: string) {
-    const rec = this.pkceCodes.get(id);
-    if (rec) rec.consumedAt = consumedAt;
+
+  async rotateRefreshTokenAndIssueTokens(input: RotateRefreshTokenInput): Promise<RotateRefreshTokenResult> {
+    return this.runInTx(async () => {
+      let current: OAuthTokenRecord | null = null;
+      for (const tok of this.tokens.values()) {
+        if (tok.tokenHash === input.refreshTokenHash && tok.tokenKind === 'refresh') {
+          current = tok;
+          break;
+        }
+      }
+      if (!current || current.clientId !== input.clientId) {
+        return { ok: false, reason: 'TOKEN_REVOKED' };
+      }
+      if (current.rotatedAt !== null) {
+        for (const t of this.tokens.values()) {
+          if (t.familyId === current.familyId && t.revokedAt === null) {
+            t.revokedAt = input.nowIso;
+          }
+        }
+        return { ok: false, reason: 'TOKEN_REUSE_DETECTED' };
+      }
+      if (current.revokedAt !== null || Date.parse(current.expiresAt) <= Date.parse(input.nowIso)) {
+        return { ok: false, reason: 'TOKEN_REVOKED' };
+      }
+      const conn = this.connections.get(current.connectionId);
+      if (!conn || conn.status !== 'active' || conn.revokedAt !== null) {
+        return { ok: false, reason: 'TOKEN_REVOKED' };
+      }
+
+      current.rotatedAt = input.nowIso;
+
+      this.tokens.set(input.nextAccessId, {
+        id: input.nextAccessId,
+        connectionId: current.connectionId,
+        userId: current.userId,
+        clientId: input.clientId,
+        familyId: current.familyId,
+        tokenKind: 'access',
+        tokenHash: input.nextAccessHash,
+        scope: 'criaki:reading.read',
+        expiresAt: input.nextAccessExpiresAt,
+        rotatedAt: null,
+        revokedAt: null,
+      });
+      this.tokens.set(input.nextRefreshId, {
+        id: input.nextRefreshId,
+        connectionId: current.connectionId,
+        userId: current.userId,
+        clientId: input.clientId,
+        familyId: current.familyId,
+        tokenKind: 'refresh',
+        tokenHash: input.nextRefreshHash,
+        scope: 'criaki:reading.read',
+        expiresAt: input.nextRefreshExpiresAt,
+        rotatedAt: null,
+        revokedAt: null,
+      });
+
+      return { ok: true, connectionId: current.connectionId, userId: current.userId };
+    });
   }
+
+  async revokeForClient(input: {
+    clientId: string;
+    tokenHash: string | null;
+    connectionId: string | null;
+    revokedAt: string;
+  }): Promise<RevokeByClientResult> {
+    return this.runInTx(async () => {
+      let targetConnectionId: string | null = null;
+      if (input.tokenHash) {
+        let tok: OAuthTokenRecord | null = null;
+        for (const t of this.tokens.values()) {
+          if (t.tokenHash === input.tokenHash) {
+            tok = t;
+            break;
+          }
+        }
+        if (tok) {
+          if (tok.clientId !== input.clientId) {
+            return { ok: false, reason: 'FORBIDDEN_CLIENT' };
+          }
+          if (input.connectionId && tok.connectionId !== input.connectionId) {
+            return { ok: false, reason: 'FORBIDDEN_CLIENT' };
+          }
+          targetConnectionId = tok.connectionId;
+        }
+      }
+      if (!targetConnectionId && input.connectionId) {
+        const conn = this.connections.get(input.connectionId);
+        if (!conn) return { ok: true, revoked: false };
+        if (conn.incomingClientId !== input.clientId) {
+          return { ok: false, reason: 'FORBIDDEN_CLIENT' };
+        }
+        targetConnectionId = conn.id;
+      }
+      if (!targetConnectionId) {
+        return { ok: true, revoked: false };
+      }
+      await this.revokeAllTokensForConnection(targetConnectionId, input.revokedAt);
+      await this.revokeConnection(targetConnectionId, input.revokedAt);
+      return { ok: true, revoked: true };
+    });
+  }
+
   async findActiveConnectionByUser(userId: string, provider: 'folbit') {
     for (const c of this.connections.values()) {
       if (c.userId === userId && c.provider === provider && c.status === 'active' && c.revokedAt === null) {
@@ -95,23 +324,11 @@ class MemoryFolbitStore implements FolbitIntegrationStore {
     const c = this.connections.get(connectionId);
     if (c) c.lastReadingPullAt = at;
   }
-  async saveTokens(tokens: OAuthTokenRecord[]) {
-    for (const t of tokens) this.tokens.set(t.id, { ...t });
-  }
   async findTokenByHash(tokenHash: string) {
     for (const t of this.tokens.values()) {
       if (t.tokenHash === tokenHash) return { ...t };
     }
     return null;
-  }
-  async markTokenRotated(tokenId: string, rotatedAt: string) {
-    const t = this.tokens.get(tokenId);
-    if (t) t.rotatedAt = rotatedAt;
-  }
-  async revokeTokenFamily(familyId: string, revokedAt: string) {
-    for (const t of this.tokens.values()) {
-      if (t.familyId === familyId && t.revokedAt === null) t.revokedAt = revokedAt;
-    }
   }
   async revokeAllTokensForConnection(connectionId: string, revokedAt: string) {
     for (const t of this.tokens.values()) {
@@ -196,11 +413,15 @@ class MemoryFolbitStore implements FolbitIntegrationStore {
 const BASE = 'https://criaki.example/functions/v1/folbit-integration';
 const FOLBIT_CLIENT_ID = 'folbit_backend_client';
 const FOLBIT_CLIENT_SECRET = 'folbit_backend_secret_xyz';
+const OTHER_CLIENT_ID = 'other_oauth_client';
+const OTHER_CLIENT_SECRET = 'other_oauth_secret_999';
 const FOLBIT_REDIRECT = 'https://folbit.test/oauth/criaki/callback';
+const WEBHOOK_SECRET = 'whsec_folbit_test_secret_32_chars_min!!';
 
-function makeEnv(overrides: Record<string, string> = {}): HandlerEnv {
-  const vars: Record<string, string> = {
+function makeEnv(overrides: Record<string, string | undefined> = {}): HandlerEnv {
+  const vars: Record<string, string | undefined> = {
     FOLBIT_INTEGRATION_ENABLED: 'true',
+    CRIAKI_APP_URL: 'https://app.criaki.test',
     INTEGRATION_CURSOR_SECRET: 'test-cursor-secret-32-chars-minimum!!',
     INTEGRATION_ENCRYPTION_KEY: 'test-master-encryption-key-32-chars!!',
     INTEGRATION_SUBJECT_SECRET: 'test-subject-hmac-secret-32-chars!!!!',
@@ -209,7 +430,7 @@ function makeEnv(overrides: Record<string, string> = {}): HandlerEnv {
     FOLBIT_OAUTH_CLIENT_ID: 'criaki_backend_client',
     FOLBIT_OAUTH_CLIENT_SECRET: 'criaki_folbit_secret_abc',
     CRIAKI_FOLBIT_REDIRECT_URI: 'https://criaki.test/integracoes/folbit/callback',
-    FOLBIT_WEBHOOK_SECRET: 'whsec_folbit_test_123456',
+    FOLBIT_WEBHOOK_SECRET: WEBHOOK_SECRET,
     ...overrides,
   };
   return name => vars[name];
@@ -222,6 +443,14 @@ function makeFixtureEnv() {
     name: 'Folbit',
     clientSecretHash: sha256Hex(FOLBIT_CLIENT_SECRET),
     redirectUris: [FOLBIT_REDIRECT],
+    allowedScopes: ['criaki:reading.read'],
+    active: true,
+  });
+  store.clients.set(OTHER_CLIENT_ID, {
+    clientId: OTHER_CLIENT_ID,
+    name: 'Outro Cliente',
+    clientSecretHash: sha256Hex(OTHER_CLIENT_SECRET),
+    redirectUris: ['https://other.test/callback'],
     allowedScopes: ['criaki:reading.read'],
     active: true,
   });
@@ -238,7 +467,7 @@ function makeFixtureEnv() {
   };
 
   let currentNow = new Date('2026-10-18T22:00:00Z');
-  const call = (req: Request, fetchImpl?: typeof fetch, envOverrides?: Record<string, string>) =>
+  const call = (req: Request, fetchImpl?: typeof fetch, envOverrides?: Record<string, string | undefined>) =>
     handleFolbitIntegrationRequest(req, {
       store,
       env: makeEnv(envOverrides),
@@ -837,7 +1066,7 @@ async function authorizeAndGetTokens(
   assert.equal(startRes.status, 200);
   const { authorize_url } = (await startRes.json()) as { authorize_url: string };
   const authUrl = new URL(authorize_url);
-  assert.equal(authUrl.searchParams.get('scope'), 'folbit:catalog.read');
+  assert.equal(authUrl.searchParams.get('scope'), 'openid');
   assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
   const state = authUrl.searchParams.get('state')!;
 
@@ -978,7 +1207,7 @@ async function authorizeAndGetTokens(
       headers: {
         'Content-Type': 'application/json',
         'X-Integration-Timestamp': String(ts),
-        'X-Integration-Signature': signWebhookBody('whsec_folbit_test_123456', ts, webhookPayload),
+        'X-Integration-Signature': signWebhookBody(WEBHOOK_SECRET, ts, webhookPayload),
         'X-Integration-Delivery-Id': '77777777-7777-4777-8777-777777777777',
       },
       body: webhookPayload,
@@ -1022,6 +1251,513 @@ async function authorizeAndGetTokens(
   assert.equal(discRes.status, 200);
   assert.equal(folbitRevokeCalled, true);
   assert.equal(((await discRes.json()) as any).original_data_preserved, true);
+}
+
+// ============================================================================
+// TESTE 5: Gate global FOLBIT_INTEGRATION_ENABLED=false + fail-closed de segredos
+// (bloqueia OAuth, Reading API, Bridge e Webhooks; zero fallback criaki-default-sub)
+// ============================================================================
+{
+  const fx = makeFixtureEnv();
+  const tok = await authorizeAndGetTokens(fx.call, 'Bearer supa_jwt_user_a', true);
+  const pkce = generatePkcePair();
+  const disabled = { FOLBIT_INTEGRATION_ENABLED: 'false' };
+
+  const blockedRequests = [
+    new Request(
+      `${BASE}/v1/oauth/authorize?response_type=code&client_id=${FOLBIT_CLIENT_ID}&redirect_uri=${encodeURIComponent(FOLBIT_REDIRECT)}&scope=criaki:reading.read&state=state_opaque_minimum_24_chars_9999&code_challenge=${pkce.challenge}&code_challenge_method=S256`,
+    ),
+    new Request(`${BASE}/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tok.refresh_token }),
+    }),
+    new Request(`${BASE}/v1/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ connection_id: tok.connection_id }),
+    }),
+    new Request(`${BASE}/v1/reading/sync/changes`, { headers: { Authorization: `Bearer ${tok.access_token}` } }),
+    new Request(`${BASE}/v1/reading/cycles`, { headers: { Authorization: `Bearer ${tok.access_token}` } }),
+    new Request(`${BASE}/v1/reading/events`, { headers: { Authorization: `Bearer ${tok.access_token}` } }),
+    new Request(`${BASE}/v1/bridge/connect/start`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_a' },
+    }),
+    new Request(`${BASE}/v1/bridge/catalog/search?q=Duna`, {
+      headers: { Authorization: 'Bearer supa_jwt_user_a' },
+    }),
+    new Request(`${BASE}/v1/webhooks/folbit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }),
+  ];
+
+  for (const req of blockedRequests) {
+    const res = await fx.call(req, undefined, disabled);
+    assert.equal(res.status, 503, `Esperava 503 com flag desativada para ${req.method} ${req.url}`);
+    assert.equal(((await res.json()) as any).error.code, 'UPSTREAM_UNAVAILABLE');
+  }
+
+  // GET /v1/bridge/connection sem JWT retorna 401 mesmo com flag desativada
+  const unauthConn = await fx.call(new Request(`${BASE}/v1/bridge/connection`), undefined, disabled);
+  assert.equal(unauthConn.status, 401);
+
+  // Segredos ausentes ou curtos (< 32 chars) falham de forma segura (503)
+  const missingSubjectOnAuth = await fx.call(
+    new Request(
+      `${BASE}/v1/oauth/authorize?response_type=code&client_id=${FOLBIT_CLIENT_ID}&redirect_uri=${encodeURIComponent(FOLBIT_REDIRECT)}&scope=criaki:reading.read&state=state_opaque_minimum_24_chars_9999&code_challenge=${pkce.challenge}&code_challenge_method=S256`,
+    ),
+    undefined,
+    { INTEGRATION_SUBJECT_SECRET: 'curto-demais' },
+  );
+  assert.equal(missingSubjectOnAuth.status, 503);
+
+  const missingSubjectOnToken = await fx.call(
+    new Request(`${BASE}/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: tok.refresh_token,
+        client_id: FOLBIT_CLIENT_ID,
+        client_secret: FOLBIT_CLIENT_SECRET,
+      }),
+    }),
+    undefined,
+    { INTEGRATION_SUBJECT_SECRET: undefined },
+  );
+  assert.equal(missingSubjectOnToken.status, 503);
+
+  const shortCursorSecret = await fx.call(
+    new Request(`${BASE}/v1/reading/sync/changes`, {
+      headers: { Authorization: `Bearer ${tok.access_token}` },
+    }),
+    undefined,
+    { INTEGRATION_CURSOR_SECRET: 'short' },
+  );
+  assert.equal(shortCursorSecret.status, 503);
+
+  const shortWebhookSecret = await fx.call(
+    new Request(`${BASE}/v1/webhooks/folbit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }),
+    undefined,
+    { FOLBIT_WEBHOOK_SECRET: 'whsec_short_24_chars_000' },
+  );
+  assert.equal(shortWebhookSecret.status, 503);
+}
+
+// ============================================================================
+// TESTE 6: Concorrência OAuth (troca simultânea do mesmo code e do mesmo refresh)
+// ============================================================================
+{
+  const fx = makeFixtureEnv();
+  const pkce = generatePkcePair();
+  const state = 'state_concurrency_test_0000000001';
+
+  const approveRes = await fx.call(
+    new Request(`${BASE}/v1/oauth/authorize`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_a', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        response_type: 'code',
+        client_id: FOLBIT_CLIENT_ID,
+        redirect_uri: FOLBIT_REDIRECT,
+        scope: 'criaki:reading.read',
+        state,
+        code_challenge: pkce.challenge,
+        code_challenge_method: 'S256',
+        approved: 'true',
+        share_unlinked_readings: 'false',
+      }),
+    }),
+  );
+  const code = new URL(((await approveRes.json()) as { redirect_to: string }).redirect_to).searchParams.get('code')!;
+
+  const makeCodeExchangeReq = () =>
+    new Request(`${BASE}/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: FOLBIT_REDIRECT,
+        client_id: FOLBIT_CLIENT_ID,
+        client_secret: FOLBIT_CLIENT_SECRET,
+        code_verifier: pkce.verifier,
+      }),
+    });
+
+  // Duas trocas simultâneas do MESMO authorization_code → exatamente 1 sucesso e 1 falha
+  const [ex1, ex2] = await Promise.all([fx.call(makeCodeExchangeReq()), fx.call(makeCodeExchangeReq())]);
+  const exStatuses = [ex1.status, ex2.status].sort((a, b) => a - b);
+  assert.deepEqual(exStatuses, [200, 400]);
+
+  const winnerBody = (await (ex1.status === 200 ? ex1 : ex2).json()) as {
+    access_token: string;
+    refresh_token: string;
+  };
+  const loserBody = (await (ex1.status === 200 ? ex2 : ex1).json()) as { error: { code: string } };
+  assert.equal(loserBody.error.code, 'VALIDATION_ERROR');
+
+  // Duas rotações simultâneas do MESMO refresh_token → 1 rotaciona, 2ª detecta reuso e revoga família inteira!
+  const makeRefreshReq = () =>
+    new Request(`${BASE}/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: winnerBody.refresh_token,
+        client_id: FOLBIT_CLIENT_ID,
+        client_secret: FOLBIT_CLIENT_SECRET,
+      }),
+    });
+
+  const [rot1, rot2] = await Promise.all([fx.call(makeRefreshReq()), fx.call(makeRefreshReq())]);
+  const rotStatuses = [rot1.status, rot2.status].sort((a, b) => a - b);
+  assert.deepEqual(rotStatuses, [200, 401]);
+
+  const rotWinner = (await (rot1.status === 200 ? rot1 : rot2).json()) as { access_token: string; refresh_token: string };
+  const rotLoser = (await (rot1.status === 200 ? rot2 : rot1).json()) as { error: { code: string } };
+  assert.equal(rotLoser.error.code, 'TOKEN_REUSE_DETECTED');
+
+  // Família inteira revogada: o novo access_token emitido na corrida também é rejeitado!
+  const postReuseRes = await fx.call(
+    new Request(`${BASE}/v1/reading/cycles`, {
+      headers: { Authorization: `Bearer ${rotWinner.access_token}` },
+    }),
+  );
+  assert.equal(postReuseRes.status, 401);
+  assert.equal(((await postReuseRes.json()) as any).error.code, 'TOKEN_REVOKED');
+}
+
+// ============================================================================
+// TESTE 7: Revogação com posse estrita de cliente + downgrade de consentimento
+// (share_unlinked_readings=true → false revoga permissão anterior, sem ||)
+// ============================================================================
+{
+  const fx = makeFixtureEnv();
+  const tokA = await authorizeAndGetTokens(fx.call, 'Bearer supa_jwt_user_a', true);
+
+  // Consentimento true permite linked_only=false
+  const allowedUnlinked = await fx.call(
+    new Request(`${BASE}/v1/reading/cycles?linked_only=false`, {
+      headers: { Authorization: `Bearer ${tokA.access_token}` },
+    }),
+  );
+  assert.equal(allowedUnlinked.status, 200);
+
+  // Reautorização com share_unlinked_readings=false DEVE remover a autorização anterior!
+  const tokDowngraded = await authorizeAndGetTokens(fx.call, 'Bearer supa_jwt_user_a', false);
+  assert.equal(tokDowngraded.connection_id, tokA.connection_id);
+  const deniedUnlinked = await fx.call(
+    new Request(`${BASE}/v1/reading/cycles?linked_only=false`, {
+      headers: { Authorization: `Bearer ${tokDowngraded.access_token}` },
+    }),
+  );
+  assert.equal(deniedUnlinked.status, 403);
+  assert.equal(((await deniedUnlinked.json()) as any).error.code, 'UNLINKED_CONSENT_REQUIRED');
+
+  // Outro cliente OAuth autenticado NÃO pode revogar a connection_id do Folbit (403)
+  const foreignRevokeByConn = await fx.call(
+    new Request(`${BASE}/v1/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        connection_id: tokDowngraded.connection_id,
+        client_id: OTHER_CLIENT_ID,
+        client_secret: OTHER_CLIENT_SECRET,
+      }),
+    }),
+  );
+  assert.equal(foreignRevokeByConn.status, 403);
+  assert.equal(((await foreignRevokeByConn.json()) as any).error.code, 'INSUFFICIENT_SCOPE');
+
+  // Outro cliente também NÃO pode revogar o token do Folbit (403)
+  const foreignRevokeByToken = await fx.call(
+    new Request(`${BASE}/v1/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        token: tokDowngraded.refresh_token,
+        client_id: OTHER_CLIENT_ID,
+        client_secret: OTHER_CLIENT_SECRET,
+      }),
+    }),
+  );
+  assert.equal(foreignRevokeByToken.status, 403);
+
+  // Token do Folbit ainda funciona porque tentativas do outro cliente foram bloqueadas
+  const stillActive = await fx.call(
+    new Request(`${BASE}/v1/reading/cycles`, {
+      headers: { Authorization: `Bearer ${tokDowngraded.access_token}` },
+    }),
+  );
+  assert.equal(stillActive.status, 200);
+
+  // Token próprio + connection_id diferente (mismatch) → 403
+  const mismatchRevoke = await fx.call(
+    new Request(`${BASE}/v1/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        token: tokDowngraded.refresh_token,
+        connection_id: '99999999-9999-4999-8999-999999999999',
+        client_id: FOLBIT_CLIENT_ID,
+        client_secret: FOLBIT_CLIENT_SECRET,
+      }),
+    }),
+  );
+  assert.equal(mismatchRevoke.status, 403);
+
+  // Cliente dono revoga sua própria connection_id → 200 e invalida tokens
+  const ownerRevoke = await fx.call(
+    new Request(`${BASE}/v1/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        connection_id: tokDowngraded.connection_id,
+        client_id: FOLBIT_CLIENT_ID,
+        client_secret: FOLBIT_CLIENT_SECRET,
+      }),
+    }),
+  );
+  assert.equal(ownerRevoke.status, 200);
+  const afterOwnerRevoke = await fx.call(
+    new Request(`${BASE}/v1/reading/cycles`, {
+      headers: { Authorization: `Bearer ${tokDowngraded.access_token}` },
+    }),
+  );
+  assert.equal(afterOwnerRevoke.status, 401);
+}
+
+// ============================================================================
+// TESTE 8: Redirecionamento HTML de navegador em GET /v1/oauth/authorize
+// ============================================================================
+{
+  const fx = makeFixtureEnv();
+  const pkce = generatePkcePair();
+  const qs = new URLSearchParams({
+    response_type: 'code',
+    client_id: FOLBIT_CLIENT_ID,
+    redirect_uri: FOLBIT_REDIRECT,
+    scope: 'criaki:reading.read',
+    state: 'state_browser_redirect_0000000001',
+    code_challenge: pkce.challenge,
+    code_challenge_method: 'S256',
+  }).toString();
+
+  // Navegador envia Accept: text/html → 302 para /oauth/folbit na SPA do Criaki
+  const htmlRes = await fx.call(
+    new Request(`${BASE}/v1/oauth/authorize?${qs}`, {
+      headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+    }),
+  );
+  assert.equal(htmlRes.status, 302);
+  const loc = new URL(htmlRes.headers.get('location')!);
+  assert.equal(loc.origin, 'https://app.criaki.test');
+  assert.equal(loc.pathname, '/oauth/folbit');
+  assert.equal(loc.searchParams.get('client_id'), FOLBIT_CLIENT_ID);
+  assert.equal(loc.searchParams.get('code_challenge'), pkce.challenge);
+
+  // SPA busca JSON com Accept: application/json → 200 descriptor
+  const jsonRes = await fx.call(
+    new Request(`${BASE}/v1/oauth/authorize?${qs}`, {
+      headers: { Accept: 'application/json' },
+    }),
+  );
+  assert.equal(jsonRes.status, 200);
+  const desc = (await jsonRes.json()) as { consent_required: boolean; client_name: string };
+  assert.equal(desc.consent_required, true);
+  assert.equal(desc.client_name, 'Folbit');
+
+  // POST sem sessão Supabase → 401
+  const unauthPost = await fx.call(
+    new Request(`${BASE}/v1/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        response_type: 'code',
+        client_id: FOLBIT_CLIENT_ID,
+        redirect_uri: FOLBIT_REDIRECT,
+        scope: 'criaki:reading.read',
+        state: 'state_browser_redirect_0000000001',
+        code_challenge: pkce.challenge,
+        code_challenge_method: 'S256',
+        approved: 'true',
+      }),
+    }),
+  );
+  assert.equal(unauthPost.status, 401);
+
+  // Round-trip usando os helpers reais da página /oauth/folbit (recusa + aprovação + troca PKCE)
+  const parsed = parseFolbitAuthorizeSearch(loc.search);
+  assert.equal(parsed.valid, true);
+  const localFetch: typeof fetch = async (input, init) => fx.call(new Request(String(input), init));
+  const uiDesc = await fetchFolbitConsentDescriptor(`${BASE}/v1/oauth/authorize`, loc.search, localFetch, 'anon_key');
+  assert.equal(uiDesc.client_name, 'Folbit');
+
+  const denied = await submitFolbitConsentDecision(
+    `${BASE}/v1/oauth/authorize`,
+    { params: parsed, supabaseAccessToken: 'supa_jwt_user_a', approved: false, shareUnlinkedReadings: false },
+    localFetch,
+  );
+  assert.equal(denied.approved, false);
+  assert.equal(new URL(denied.redirect_to).searchParams.get('error'), 'access_denied');
+
+  const approved = await submitFolbitConsentDecision(
+    `${BASE}/v1/oauth/authorize`,
+    { params: parsed, supabaseAccessToken: 'supa_jwt_user_a', approved: true, shareUnlinkedReadings: true },
+    localFetch,
+  );
+  assert.equal(approved.approved, true);
+  const approvedCode = new URL(approved.redirect_to).searchParams.get('code')!;
+  const exchanged = await fx.call(
+    new Request(`${BASE}/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: approvedCode,
+        redirect_uri: FOLBIT_REDIRECT,
+        client_id: FOLBIT_CLIENT_ID,
+        client_secret: FOLBIT_CLIENT_SECRET,
+        code_verifier: pkce.verifier,
+      }),
+    }),
+  );
+  assert.equal(exchanged.status, 200);
+}
+
+// ============================================================================
+// TESTE 9: Compatibilidade Folbit Supabase OAuth nativo (OIDC + grant lógico)
+// ============================================================================
+{
+  const fx = makeFixtureEnv();
+  const oidcEnv = {
+    FOLBIT_OAUTH_AUTHORIZE_URL: 'https://proj.supabase.co/auth/v1/oauth/authorize',
+    FOLBIT_OAUTH_TOKEN_URL: 'https://proj.supabase.co/auth/v1/oauth/token',
+    FOLBIT_OAUTH_USERINFO_URL: 'https://proj.supabase.co/auth/v1/oauth/userinfo',
+    FOLBIT_LOGICAL_GRANT_URL: 'https://api.folbit.test/v1/integrations/criaki/logical-grant',
+    FOLBIT_OAUTH_SCOPE: 'openid',
+    FOLBIT_OAUTH_TOKEN_AUTH_METHOD: 'client_secret_basic',
+  };
+
+  // Monta um id_token JWT OIDC simulado (sub = UUID do Supabase do Folbit, sem campo `subject` no topo)
+  const fakeIdToken = [
+    Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url'),
+    Buffer.from(JSON.stringify({ iss: 'https://proj.supabase.co/auth/v1', sub: 'folbit-supa-user-uuid-999' })).toString('base64url'),
+    'sig_placeholder',
+  ].join('.');
+
+  const startRes = await fx.call(
+    new Request(`${BASE}/v1/bridge/connect/start`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_a', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share_unlinked_readings: false }),
+    }),
+    undefined,
+    oidcEnv,
+  );
+  assert.equal(startRes.status, 200);
+  const startUrl = new URL(((await startRes.json()) as { authorize_url: string }).authorize_url);
+  assert.equal(startUrl.origin + startUrl.pathname, 'https://proj.supabase.co/auth/v1/oauth/authorize');
+  assert.equal(startUrl.searchParams.get('scope'), 'openid');
+  const state1 = startUrl.searchParams.get('state')!;
+
+  let sawBasicAuth = false;
+  let sawLogicalGrant = false;
+  const mockSupabaseOidcFetch: typeof fetch = async (input, init) => {
+    const reqUrl = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    if (reqUrl === oidcEnv.FOLBIT_OAUTH_TOKEN_URL) {
+      sawBasicAuth = (headers.Authorization ?? '').startsWith('Basic ');
+      return new Response(
+        JSON.stringify({
+          access_token: 'supa_oidc_at_1',
+          refresh_token: 'supa_oidc_rt_1',
+          id_token: fakeIdToken,
+          token_type: 'bearer',
+          expires_in: 3600,
+          scope: 'openid',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (reqUrl === oidcEnv.FOLBIT_LOGICAL_GRANT_URL) {
+      sawLogicalGrant = true;
+      const body = JSON.parse(String(init?.body ?? '{}')) as { requested_scope?: string; criaki_subject?: string };
+      assert.equal(body.requested_scope, 'folbit:catalog.read');
+      assert.ok(body.criaki_subject?.startsWith('crk_sub_'));
+      return new Response(
+        JSON.stringify({
+          granted: true,
+          scopes: ['folbit:catalog.read'],
+          account_label: 'Folbit OIDC',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  // Dois callbacks simultâneos com o mesmo state → apenas 1 consome atomicamente
+  const makeCbReq = () =>
+    new Request(`${BASE}/v1/bridge/connect/callback`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_a', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'supa_oidc_code_1', state: state1 }),
+    });
+  const [cbA, cbB] = await Promise.all([
+    fx.call(makeCbReq(), mockSupabaseOidcFetch, oidcEnv),
+    fx.call(makeCbReq(), mockSupabaseOidcFetch, oidcEnv),
+  ]);
+  assert.deepEqual([cbA.status, cbB.status].sort((a, b) => a - b), [200, 400]);
+  assert.equal(sawBasicAuth, true);
+  assert.equal(sawLogicalGrant, true);
+
+  const savedConn = await fx.store.findActiveConnectionByUser('user-a-uuid', 'folbit');
+  assert.ok(savedConn);
+  assert.ok(savedConn.externalSubject.startsWith('flb_sub_'));
+  assert.ok(!savedConn.externalSubject.includes('folbit-supa-user-uuid-999'));
+  assert.ok(savedConn.outgoingScopes.includes('folbit:catalog.read'));
+
+  // Se o endpoint de autorização lógica recusar folbit:catalog.read → 403 INSUFFICIENT_SCOPE
+  const startDenied = await fx.call(
+    new Request(`${BASE}/v1/bridge/connect/start`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_b', 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+    undefined,
+    oidcEnv,
+  );
+  const stateDenied = new URL(((await startDenied.json()) as { authorize_url: string }).authorize_url).searchParams.get('state')!;
+  const deniedFetch: typeof fetch = async input => {
+    const reqUrl = String(input);
+    if (reqUrl === oidcEnv.FOLBIT_OAUTH_TOKEN_URL) {
+      return new Response(JSON.stringify({ access_token: 'supa_at_2', id_token: fakeIdToken, scope: 'openid' }), { status: 200 });
+    }
+    if (reqUrl === oidcEnv.FOLBIT_LOGICAL_GRANT_URL) {
+      return new Response(JSON.stringify({ granted: false }), { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  const cbDenied = await fx.call(
+    new Request(`${BASE}/v1/bridge/connect/callback`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_b', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'supa_code_2', state: stateDenied }),
+    }),
+    deniedFetch,
+    oidcEnv,
+  );
+  assert.equal(cbDenied.status, 403);
+  assert.equal(((await cbDenied.json()) as any).error.code, 'INSUFFICIENT_SCOPE');
 }
 
 console.log('folbit-integration/handler.test.ts: all assertions passed');

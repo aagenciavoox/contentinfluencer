@@ -11,6 +11,8 @@ import { routeLoaders } from './routePrefetch';
 
 const CampanhaPublicaPage = lazy(() => routeLoaders.campanhaPublica().then(module => ({ default: module.CampanhaPublicaPage })));
 const McpOAuthPage = lazy(() => routeLoaders.mcpOAuth().then(module => ({ default: module.McpOAuthPage })));
+const FolbitOAuthConsentPage = lazy(() => routeLoaders.folbitOAuthConsent().then(module => ({ default: module.FolbitOAuthConsentPage })));
+const FolbitOAuthCallbackPage = lazy(() => routeLoaders.folbitOAuthCallback().then(module => ({ default: module.FolbitOAuthCallbackPage })));
 const MenuMobileScreen = lazy(() => routeLoaders.menuMobile().then(module => ({ default: module.MenuMobileScreen })));
 const Creation = lazy(() => routeLoaders.creation().then(module => ({ default: module.CreationHubPage })));
 const Legendas = lazy(() => routeLoaders.captions().then(module => ({ default: module.CaptionsPage })));
@@ -99,6 +101,36 @@ export function buildAppRoutes(): RouteObject[] {
     {
       element: <RequireAuth />,
       children: [
+        {
+          path: '/oauth/folbit',
+          errorElement: <ChunkLoadError />,
+          element: (
+            <Suspense
+              fallback={(
+                <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)]">
+                  <Loader2 className="h-8 w-8 animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />
+                </div>
+              )}
+            >
+              <FolbitOAuthConsentPage />
+            </Suspense>
+          ),
+        },
+        {
+          path: '/integracoes/folbit/callback',
+          errorElement: <ChunkLoadError />,
+          element: (
+            <Suspense
+              fallback={(
+                <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)]">
+                  <Loader2 className="h-8 w-8 animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />
+                </div>
+              )}
+            >
+              <FolbitOAuthCallbackPage />
+            </Suspense>
+          ),
+        },
         {
           element: <AppShell />,
           children: [

@@ -446,4 +446,6 @@ as $$
   limit greatest(1, least(coalesce(p_limit, 50), 100));
 $$;
 
+revoke all on all functions in schema integracoes_privado from public, anon, authenticated;
+
 notify pgrst, 'reload schema';

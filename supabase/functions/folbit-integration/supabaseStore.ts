@@ -1,7 +1,9 @@
-// Adaptador Supabase (server-side) para o schema privado `integracoes_privado`
-// e funções RPC allowlisted. Nunca exposto ao frontend nem a tokens OAuth.
+// Adaptador SQL direto (porsager `postgres`) para `integracoes_privado` e funções
+// allowlisted. NÃO usa PostgREST e NÃO requer expor `integracoes_privado` na Data API.
 import type {
   ConnectionRecord,
+  ConsumeAuthCodeInput,
+  ConsumeAuthCodeResult,
   FolbitIntegrationStore,
   ListCyclesQuery,
   ListEventsQuery,
@@ -11,6 +13,9 @@ import type {
   ProgressEventV1,
   PullChangesQuery,
   ReadingCycleV1,
+  RevokeByClientResult,
+  RotateRefreshTokenInput,
+  RotateRefreshTokenResult,
   StoredChangeRow,
   StoredCycleRow,
   StoredEventRow,
@@ -18,12 +23,19 @@ import type {
 
 type Row = Record<string, unknown>;
 
-interface SupabaseLikeClient {
-  schema(name: string): {
-    from(table: string): any;
-    rpc(fn: string, params?: Record<string, unknown>): Promise<{ data: unknown; error: { message: string } | null }>;
-  };
-  from(table: string): any;
+export interface SqlExecutor {
+  <T extends Row = Row>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T[]>;
+  begin<R>(fn: (tx: SqlExecutor) => Promise<R>): Promise<R>;
+}
+
+function toIso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+function toIsoOrNull(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return toIso(value);
 }
 
 function mapConnection(row: Row): ConnectionRecord {
@@ -32,6 +44,7 @@ function mapConnection(row: Row): ConnectionRecord {
     userId: String(row.user_id),
     provider: 'folbit',
     status: row.status as ConnectionRecord['status'],
+    incomingClientId: typeof row.incoming_client_id === 'string' ? row.incoming_client_id : null,
     externalSubject: String(row.external_subject),
     externalAccountLabel: typeof row.external_account_label === 'string' ? row.external_account_label : null,
     outgoingScopes: Array.isArray(row.outgoing_scopes) ? row.outgoing_scopes.map(String) : [],
@@ -39,11 +52,11 @@ function mapConnection(row: Row): ConnectionRecord {
     shareUnlinkedReadings: Boolean(row.share_unlinked_readings),
     outgoingAccessTokenEnc: typeof row.outgoing_access_token_enc === 'string' ? row.outgoing_access_token_enc : null,
     outgoingRefreshTokenEnc: typeof row.outgoing_refresh_token_enc === 'string' ? row.outgoing_refresh_token_enc : null,
-    outgoingTokenExpiresAt: typeof row.outgoing_token_expires_at === 'string' ? row.outgoing_token_expires_at : null,
-    lastCatalogSyncAt: typeof row.last_catalog_sync_at === 'string' ? row.last_catalog_sync_at : null,
-    lastReadingPullAt: typeof row.last_reading_pull_at === 'string' ? row.last_reading_pull_at : null,
-    updatedAt: String(row.updated_at),
-    revokedAt: typeof row.revoked_at === 'string' ? row.revoked_at : null,
+    outgoingTokenExpiresAt: toIsoOrNull(row.outgoing_token_expires_at),
+    lastCatalogSyncAt: toIsoOrNull(row.last_catalog_sync_at),
+    lastReadingPullAt: toIsoOrNull(row.last_reading_pull_at),
+    updatedAt: toIso(row.updated_at),
+    revokedAt: toIsoOrNull(row.revoked_at),
   };
 }
 
@@ -61,8 +74,8 @@ function mapPkce(row: Row): OAuthPkceCodeRecord {
     redirectUri: String(row.redirect_uri),
     scope: String(row.scope),
     shareUnlinkedReadings: Boolean(row.share_unlinked_readings),
-    expiresAt: String(row.expires_at),
-    consumedAt: typeof row.consumed_at === 'string' ? row.consumed_at : null,
+    expiresAt: toIso(row.expires_at),
+    consumedAt: toIsoOrNull(row.consumed_at),
   };
 }
 
@@ -76,32 +89,28 @@ function mapToken(row: Row): OAuthTokenRecord {
     tokenKind: row.token_kind as 'access' | 'refresh',
     tokenHash: String(row.token_hash),
     scope: 'criaki:reading.read',
-    expiresAt: String(row.expires_at),
-    rotatedAt: typeof row.rotated_at === 'string' ? row.rotated_at : null,
-    revokedAt: typeof row.revoked_at === 'string' ? row.revoked_at : null,
+    expiresAt: toIso(row.expires_at),
+    rotatedAt: toIsoOrNull(row.rotated_at),
+    revokedAt: toIsoOrNull(row.revoked_at),
   };
 }
 
-export class SupabaseFolbitStore implements FolbitIntegrationStore {
-  private readonly client: SupabaseLikeClient;
+export class PostgresFolbitStore implements FolbitIntegrationStore {
+  private readonly sql: SqlExecutor;
 
-  constructor(client: SupabaseLikeClient) {
-    this.client = client;
-  }
-
-  private get priv() {
-    return this.client.schema('integracoes_privado');
+  constructor(sql: SqlExecutor) {
+    this.sql = sql;
   }
 
   async findOAuthClient(clientId: string): Promise<OAuthClientRecord | null> {
-    const { data, error } = await this.priv
-      .from('oauth_clients')
-      .select('client_id, name, client_secret_hash, redirect_uris, allowed_scopes, active')
-      .eq('client_id', clientId)
-      .maybeSingle();
-    if (error) throw new Error(`oauth_clients: ${error.message}`);
-    if (!data) return null;
-    const row = data as Row;
+    const rows = await this.sql`
+      select client_id, name, client_secret_hash, redirect_uris, allowed_scopes, active
+        from integracoes_privado.oauth_clients
+       where client_id = ${clientId}
+       limit 1
+    `;
+    const row = rows[0];
+    if (!row) return null;
     return {
       clientId: String(row.client_id),
       name: String(row.name),
@@ -113,261 +122,429 @@ export class SupabaseFolbitStore implements FolbitIntegrationStore {
   }
 
   async savePkceCode(record: OAuthPkceCodeRecord): Promise<void> {
-    const { error } = await this.priv.from('oauth_pkce_codes').insert({
-      id: record.id,
-      direction: record.direction,
-      user_id: record.userId,
-      client_id: record.clientId,
-      state_hash: record.stateHash,
-      code_hash: record.codeHash,
-      code_challenge: record.codeChallenge,
-      code_challenge_method: record.codeChallengeMethod,
-      code_verifier_enc: record.codeVerifierEnc,
-      redirect_uri: record.redirectUri,
-      scope: record.scope,
-      share_unlinked_readings: record.shareUnlinkedReadings,
-      expires_at: record.expiresAt,
-      consumed_at: record.consumedAt,
+    await this.sql`
+      insert into integracoes_privado.oauth_pkce_codes (
+        id, direction, user_id, client_id, state_hash, code_hash,
+        code_challenge, code_challenge_method, code_verifier_enc,
+        redirect_uri, scope, share_unlinked_readings, expires_at, consumed_at
+      ) values (
+        ${record.id}::uuid,
+        ${record.direction},
+        ${record.userId}::uuid,
+        ${record.clientId},
+        ${record.stateHash},
+        ${record.codeHash},
+        ${record.codeChallenge},
+        ${record.codeChallengeMethod},
+        ${record.codeVerifierEnc},
+        ${record.redirectUri},
+        ${record.scope},
+        ${record.shareUnlinkedReadings},
+        ${record.expiresAt}::timestamptz,
+        ${record.consumedAt}::timestamptz
+      )
+    `;
+  }
+
+  async consumeBridgePkceState(
+    stateHash: string,
+    userId: string,
+    nowIso: string,
+  ): Promise<OAuthPkceCodeRecord | null> {
+    return this.sql.begin(async tx => {
+      const rows = await tx`
+        select *
+          from integracoes_privado.oauth_pkce_codes
+         where state_hash = ${stateHash}
+           and direction = 'criaki_to_folbit'
+           for update
+      `;
+      const row = rows[0];
+      if (!row) return null;
+      const pkce = mapPkce(row);
+      if (
+        pkce.userId !== userId ||
+        pkce.consumedAt !== null ||
+        Date.parse(pkce.expiresAt) <= Date.parse(nowIso) ||
+        !pkce.codeVerifierEnc
+      ) {
+        return null;
+      }
+      const updated = await tx`
+        update integracoes_privado.oauth_pkce_codes
+           set consumed_at = ${nowIso}::timestamptz
+         where id = ${pkce.id}::uuid
+           and consumed_at is null
+         returning *
+      `;
+      return updated[0] ? mapPkce(updated[0]) : null;
     });
-    if (error) throw new Error(`savePkceCode: ${error.message}`);
   }
 
-  async findPkceByCodeHash(codeHash: string): Promise<OAuthPkceCodeRecord | null> {
-    const { data, error } = await this.priv
-      .from('oauth_pkce_codes')
-      .select('*')
-      .eq('code_hash', codeHash)
-      .maybeSingle();
-    if (error) throw new Error(`findPkceByCodeHash: ${error.message}`);
-    return data ? mapPkce(data as Row) : null;
+  async consumeAuthorizationCodeAndIssueTokens(
+    input: ConsumeAuthCodeInput,
+  ): Promise<ConsumeAuthCodeResult> {
+    const rows = await this.sql`
+      select result_code, connection_id, user_id, share_unlinked_readings
+        from integracoes_privado.consume_authorization_code(
+          ${input.codeHash},
+          ${input.clientId},
+          ${input.redirectUri},
+          ${input.expectedChallenge},
+          ${input.defaultExternalSubject},
+          ${input.familyId}::uuid,
+          ${input.accessTokenId}::uuid,
+          ${input.accessTokenHash},
+          ${input.accessExpiresAt}::timestamptz,
+          ${input.refreshTokenId}::uuid,
+          ${input.refreshTokenHash},
+          ${input.refreshExpiresAt}::timestamptz,
+          ${input.nowIso}::timestamptz
+        )
+    `;
+    const row = rows[0];
+    if (!row || row.result_code !== 'OK') {
+      const reason = row?.result_code === 'PKCE_MISMATCH' ? 'PKCE_MISMATCH' : 'INVALID_CODE';
+      return { ok: false, reason };
+    }
+    return {
+      ok: true,
+      connectionId: String(row.connection_id),
+      userId: String(row.user_id),
+      shareUnlinkedReadings: Boolean(row.share_unlinked_readings),
+    };
   }
 
-  async findPkceByStateHash(stateHash: string): Promise<OAuthPkceCodeRecord | null> {
-    const { data, error } = await this.priv
-      .from('oauth_pkce_codes')
-      .select('*')
-      .eq('state_hash', stateHash)
-      .maybeSingle();
-    if (error) throw new Error(`findPkceByStateHash: ${error.message}`);
-    return data ? mapPkce(data as Row) : null;
+  async rotateRefreshTokenAndIssueTokens(
+    input: RotateRefreshTokenInput,
+  ): Promise<RotateRefreshTokenResult> {
+    const rows = await this.sql`
+      select result_code, connection_id, user_id
+        from integracoes_privado.rotate_refresh_token(
+          ${input.refreshTokenHash},
+          ${input.clientId},
+          ${input.nextAccessId}::uuid,
+          ${input.nextAccessHash},
+          ${input.nextAccessExpiresAt}::timestamptz,
+          ${input.nextRefreshId}::uuid,
+          ${input.nextRefreshHash},
+          ${input.nextRefreshExpiresAt}::timestamptz,
+          ${input.nowIso}::timestamptz
+        )
+    `;
+    const row = rows[0];
+    if (!row || row.result_code !== 'OK') {
+      const reason = row?.result_code === 'TOKEN_REUSE_DETECTED' ? 'TOKEN_REUSE_DETECTED' : 'TOKEN_REVOKED';
+      return { ok: false, reason };
+    }
+    return {
+      ok: true,
+      connectionId: String(row.connection_id),
+      userId: String(row.user_id),
+    };
   }
 
-  async markPkceConsumed(id: string, consumedAt: string): Promise<void> {
-    const { error } = await this.priv
-      .from('oauth_pkce_codes')
-      .update({ consumed_at: consumedAt })
-      .eq('id', id);
-    if (error) throw new Error(`markPkceConsumed: ${error.message}`);
+  async revokeForClient(input: {
+    clientId: string;
+    tokenHash: string | null;
+    connectionId: string | null;
+    revokedAt: string;
+  }): Promise<RevokeByClientResult> {
+    return this.sql.begin(async tx => {
+      let targetConnectionId: string | null = null;
+
+      if (input.tokenHash) {
+        const tokRows = await tx`
+          select connection_id, client_id
+            from integracoes_privado.oauth_tokens
+           where token_hash = ${input.tokenHash}
+             for update
+        `;
+        const tok = tokRows[0];
+        if (tok) {
+          if (String(tok.client_id) !== input.clientId) {
+            return { ok: false, reason: 'FORBIDDEN_CLIENT' };
+          }
+          if (input.connectionId && String(tok.connection_id) !== input.connectionId) {
+            return { ok: false, reason: 'FORBIDDEN_CLIENT' };
+          }
+          targetConnectionId = String(tok.connection_id);
+        }
+      }
+
+      if (!targetConnectionId && input.connectionId) {
+        const connRows = await tx`
+          select id, incoming_client_id
+            from integracoes_privado.conexoes
+           where id = ${input.connectionId}::uuid
+             for update
+        `;
+        const conn = connRows[0];
+        if (!conn) return { ok: true, revoked: false };
+        if (String(conn.incoming_client_id ?? '') !== input.clientId) {
+          return { ok: false, reason: 'FORBIDDEN_CLIENT' };
+        }
+        targetConnectionId = String(conn.id);
+      }
+
+      if (!targetConnectionId) {
+        return { ok: true, revoked: false };
+      }
+
+      await tx`
+        update integracoes_privado.oauth_tokens
+           set revoked_at = ${input.revokedAt}::timestamptz
+         where connection_id = ${targetConnectionId}::uuid
+           and revoked_at is null
+      `;
+      await tx`
+        update integracoes_privado.conexoes
+           set status = 'revoked',
+               revoked_at = ${input.revokedAt}::timestamptz,
+               updated_at = ${input.revokedAt}::timestamptz,
+               outgoing_access_token_enc = null,
+               outgoing_refresh_token_enc = null,
+               outgoing_token_expires_at = null
+         where id = ${targetConnectionId}::uuid
+      `;
+      await tx`
+        update public.integracao_conexoes_resumo
+           set status = 'revoked',
+               revoked_at = ${input.revokedAt}::timestamptz,
+               updated_at = ${input.revokedAt}::timestamptz
+         where connection_id = ${targetConnectionId}::uuid
+      `;
+
+      return { ok: true, revoked: true };
+    });
   }
 
   async findActiveConnectionByUser(userId: string, provider: 'folbit'): Promise<ConnectionRecord | null> {
-    const { data, error } = await this.priv
-      .from('conexoes')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('provider', provider)
-      .eq('status', 'active')
-      .is('revoked_at', null)
-      .maybeSingle();
-    if (error) throw new Error(`findActiveConnectionByUser: ${error.message}`);
-    return data ? mapConnection(data as Row) : null;
+    const rows = await this.sql`
+      select *
+        from integracoes_privado.conexoes
+       where user_id = ${userId}::uuid
+         and provider = ${provider}
+         and status = 'active'
+         and revoked_at is null
+       limit 1
+    `;
+    return rows[0] ? mapConnection(rows[0]) : null;
   }
 
   async findConnectionById(connectionId: string): Promise<ConnectionRecord | null> {
-    const { data, error } = await this.priv
-      .from('conexoes')
-      .select('*')
-      .eq('id', connectionId)
-      .maybeSingle();
-    if (error) throw new Error(`findConnectionById: ${error.message}`);
-    return data ? mapConnection(data as Row) : null;
+    const rows = await this.sql`
+      select *
+        from integracoes_privado.conexoes
+       where id = ${connectionId}::uuid
+       limit 1
+    `;
+    return rows[0] ? mapConnection(rows[0]) : null;
   }
 
   async upsertActiveConnection(connection: ConnectionRecord): Promise<ConnectionRecord> {
-    const { data, error } = await this.priv
-      .from('conexoes')
-      .upsert({
-        id: connection.id,
-        user_id: connection.userId,
-        provider: connection.provider,
-        status: connection.status,
-        external_subject: connection.externalSubject,
-        external_account_label: connection.externalAccountLabel,
-        outgoing_scopes: connection.outgoingScopes,
-        incoming_scopes: connection.incomingScopes,
-        share_unlinked_readings: connection.shareUnlinkedReadings,
-        outgoing_access_token_enc: connection.outgoingAccessTokenEnc,
-        outgoing_refresh_token_enc: connection.outgoingRefreshTokenEnc,
-        outgoing_token_expires_at: connection.outgoingTokenExpiresAt,
-        last_catalog_sync_at: connection.lastCatalogSyncAt,
-        last_reading_pull_at: connection.lastReadingPullAt,
-        updated_at: connection.updatedAt,
-        revoked_at: connection.revokedAt,
-      })
-      .select('*')
-      .single();
-    if (error) throw new Error(`upsertActiveConnection: ${error.message}`);
+    return this.sql.begin(async tx => {
+      const rows = await tx`
+        insert into integracoes_privado.conexoes (
+          id, user_id, provider, status, incoming_client_id, external_subject,
+          external_account_label, outgoing_scopes, incoming_scopes,
+          share_unlinked_readings, outgoing_access_token_enc,
+          outgoing_refresh_token_enc, outgoing_token_expires_at,
+          last_catalog_sync_at, last_reading_pull_at, updated_at, revoked_at
+        ) values (
+          ${connection.id}::uuid,
+          ${connection.userId}::uuid,
+          ${connection.provider},
+          ${connection.status},
+          ${connection.incomingClientId},
+          ${connection.externalSubject},
+          ${connection.externalAccountLabel},
+          ${connection.outgoingScopes},
+          ${connection.incomingScopes},
+          ${connection.shareUnlinkedReadings},
+          ${connection.outgoingAccessTokenEnc},
+          ${connection.outgoingRefreshTokenEnc},
+          ${connection.outgoingTokenExpiresAt}::timestamptz,
+          ${connection.lastCatalogSyncAt}::timestamptz,
+          ${connection.lastReadingPullAt}::timestamptz,
+          ${connection.updatedAt}::timestamptz,
+          ${connection.revokedAt}::timestamptz
+        )
+        on conflict (id) do update set
+          status = excluded.status,
+          incoming_client_id = coalesce(excluded.incoming_client_id, integracoes_privado.conexoes.incoming_client_id),
+          external_subject = excluded.external_subject,
+          external_account_label = excluded.external_account_label,
+          outgoing_scopes = excluded.outgoing_scopes,
+          incoming_scopes = excluded.incoming_scopes,
+          share_unlinked_readings = excluded.share_unlinked_readings,
+          outgoing_access_token_enc = excluded.outgoing_access_token_enc,
+          outgoing_refresh_token_enc = excluded.outgoing_refresh_token_enc,
+          outgoing_token_expires_at = excluded.outgoing_token_expires_at,
+          last_catalog_sync_at = excluded.last_catalog_sync_at,
+          last_reading_pull_at = excluded.last_reading_pull_at,
+          updated_at = excluded.updated_at,
+          revoked_at = excluded.revoked_at
+        returning *
+      `;
 
-    // Atualiza projeção pública sanitizada (zero credenciais)
-    await this.client.from('integracao_conexoes_resumo').upsert({
-      connection_id: connection.id,
-      user_id: connection.userId,
-      provider: connection.provider,
-      status: connection.status,
-      external_account_label: connection.externalAccountLabel,
-      outgoing_scopes: connection.outgoingScopes,
-      incoming_scopes: connection.incomingScopes,
-      share_unlinked_readings: connection.shareUnlinkedReadings,
-      last_catalog_sync_at: connection.lastCatalogSyncAt,
-      last_reading_pull_at: connection.lastReadingPullAt,
-      updated_at: connection.updatedAt,
-      revoked_at: connection.revokedAt,
+      await tx`
+        insert into public.integracao_conexoes_resumo (
+          connection_id, user_id, provider, status, external_account_label,
+          outgoing_scopes, incoming_scopes, share_unlinked_readings,
+          last_catalog_sync_at, last_reading_pull_at, updated_at, revoked_at
+        ) values (
+          ${connection.id}::uuid,
+          ${connection.userId}::uuid,
+          ${connection.provider},
+          ${connection.status},
+          ${connection.externalAccountLabel},
+          ${connection.outgoingScopes},
+          ${connection.incomingScopes},
+          ${connection.shareUnlinkedReadings},
+          ${connection.lastCatalogSyncAt}::timestamptz,
+          ${connection.lastReadingPullAt}::timestamptz,
+          ${connection.updatedAt}::timestamptz,
+          ${connection.revokedAt}::timestamptz
+        )
+        on conflict (connection_id) do update set
+          status = excluded.status,
+          external_account_label = excluded.external_account_label,
+          outgoing_scopes = excluded.outgoing_scopes,
+          incoming_scopes = excluded.incoming_scopes,
+          share_unlinked_readings = excluded.share_unlinked_readings,
+          last_catalog_sync_at = excluded.last_catalog_sync_at,
+          last_reading_pull_at = excluded.last_reading_pull_at,
+          updated_at = excluded.updated_at,
+          revoked_at = excluded.revoked_at
+      `;
+
+      return mapConnection(rows[0]);
     });
-
-    return mapConnection(data as Row);
   }
 
   async revokeConnection(connectionId: string, revokedAt: string): Promise<void> {
-    const { error } = await this.priv
-      .from('conexoes')
-      .update({
-        status: 'revoked',
-        revoked_at: revokedAt,
-        updated_at: revokedAt,
-        outgoing_access_token_enc: null,
-        outgoing_refresh_token_enc: null,
-        outgoing_token_expires_at: null,
-      })
-      .eq('id', connectionId);
-    if (error) throw new Error(`revokeConnection: ${error.message}`);
-
-    await this.client
-      .from('integracao_conexoes_resumo')
-      .update({ status: 'revoked', revoked_at: revokedAt, updated_at: revokedAt })
-      .eq('connection_id', connectionId);
+    await this.sql.begin(async tx => {
+      await tx`
+        update integracoes_privado.conexoes
+           set status = 'revoked',
+               revoked_at = ${revokedAt}::timestamptz,
+               updated_at = ${revokedAt}::timestamptz,
+               outgoing_access_token_enc = null,
+               outgoing_refresh_token_enc = null,
+               outgoing_token_expires_at = null
+         where id = ${connectionId}::uuid
+      `;
+      await tx`
+        update public.integracao_conexoes_resumo
+           set status = 'revoked',
+               revoked_at = ${revokedAt}::timestamptz,
+               updated_at = ${revokedAt}::timestamptz
+         where connection_id = ${connectionId}::uuid
+      `;
+    });
   }
 
   async touchReadingPull(connectionId: string, at: string): Promise<void> {
-    await this.priv
-      .from('conexoes')
-      .update({ last_reading_pull_at: at, updated_at: at })
-      .eq('id', connectionId);
-    await this.client
-      .from('integracao_conexoes_resumo')
-      .update({ last_reading_pull_at: at, updated_at: at })
-      .eq('connection_id', connectionId);
-  }
-
-  async saveTokens(tokens: OAuthTokenRecord[]): Promise<void> {
-    const { error } = await this.priv.from('oauth_tokens').insert(
-      tokens.map(t => ({
-        id: t.id,
-        connection_id: t.connectionId,
-        user_id: t.userId,
-        client_id: t.clientId,
-        family_id: t.familyId,
-        token_kind: t.tokenKind,
-        token_hash: t.tokenHash,
-        scope: t.scope,
-        expires_at: t.expiresAt,
-        rotated_at: t.rotatedAt,
-        revoked_at: t.revokedAt,
-      })),
-    );
-    if (error) throw new Error(`saveTokens: ${error.message}`);
+    await this.sql`
+      update integracoes_privado.conexoes
+         set last_reading_pull_at = ${at}::timestamptz,
+             updated_at = ${at}::timestamptz
+       where id = ${connectionId}::uuid
+    `;
+    await this.sql`
+      update public.integracao_conexoes_resumo
+         set last_reading_pull_at = ${at}::timestamptz,
+             updated_at = ${at}::timestamptz
+       where connection_id = ${connectionId}::uuid
+    `;
   }
 
   async findTokenByHash(tokenHash: string): Promise<OAuthTokenRecord | null> {
-    const { data, error } = await this.priv
-      .from('oauth_tokens')
-      .select('*')
-      .eq('token_hash', tokenHash)
-      .maybeSingle();
-    if (error) throw new Error(`findTokenByHash: ${error.message}`);
-    return data ? mapToken(data as Row) : null;
-  }
-
-  async markTokenRotated(tokenId: string, rotatedAt: string): Promise<void> {
-    const { error } = await this.priv
-      .from('oauth_tokens')
-      .update({ rotated_at: rotatedAt })
-      .eq('id', tokenId);
-    if (error) throw new Error(`markTokenRotated: ${error.message}`);
-  }
-
-  async revokeTokenFamily(familyId: string, revokedAt: string): Promise<void> {
-    const { error } = await this.priv
-      .from('oauth_tokens')
-      .update({ revoked_at: revokedAt })
-      .eq('family_id', familyId)
-      .is('revoked_at', null);
-    if (error) throw new Error(`revokeTokenFamily: ${error.message}`);
+    const rows = await this.sql`
+      select *
+        from integracoes_privado.oauth_tokens
+       where token_hash = ${tokenHash}
+       limit 1
+    `;
+    return rows[0] ? mapToken(rows[0]) : null;
   }
 
   async revokeAllTokensForConnection(connectionId: string, revokedAt: string): Promise<void> {
-    const { error } = await this.priv
-      .from('oauth_tokens')
-      .update({ revoked_at: revokedAt })
-      .eq('connection_id', connectionId)
-      .is('revoked_at', null);
-    if (error) throw new Error(`revokeAllTokensForConnection: ${error.message}`);
+    await this.sql`
+      update integracoes_privado.oauth_tokens
+         set revoked_at = ${revokedAt}::timestamptz
+       where connection_id = ${connectionId}::uuid
+         and revoked_at is null
+    `;
   }
 
   async pullReadingChanges(query: PullChangesQuery): Promise<StoredChangeRow[]> {
-    const { data, error } = await this.priv.rpc('pull_reading_changes', {
-      p_user_id: query.userId,
-      p_after_txid: query.afterTxid !== null ? String(query.afterTxid) : null,
-      p_after_seq: query.afterSeq,
-      p_linked_only: query.linkedOnly,
-      p_limit: query.limit,
-    });
-    if (error) throw new Error(`pull_reading_changes: ${error.message}`);
-    return ((data as Row[]) ?? []).map(row => ({
+    const rows = await this.sql`
+      select commit_txid::text as commit_txid, sync_seq::text as sync_seq, entity, action, payload
+        from integracoes_privado.pull_reading_changes(
+          ${query.userId}::uuid,
+          ${query.afterTxid !== null ? String(query.afterTxid) : null}::xid8,
+          ${query.afterSeq}::bigint,
+          ${query.linkedOnly}::boolean,
+          ${query.limit}::integer
+        )
+    `;
+    return rows.map(row => ({
       commitTxid: Number(row.commit_txid),
       syncSeq: Number(row.sync_seq),
       entity: row.entity as StoredChangeRow['entity'],
       action: row.action as StoredChangeRow['action'],
-      payload: row.payload as ReadingCycleV1 | ProgressEventV1,
+      payload: (typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as
+        | ReadingCycleV1
+        | ProgressEventV1,
     }));
   }
 
   async listReadingCycles(query: ListCyclesQuery): Promise<StoredCycleRow[]> {
-    const { data, error } = await this.priv.rpc('list_reading_cycles', {
-      p_user_id: query.userId,
-      p_folbit_work_id: query.folbitWorkId,
-      p_folbit_edition_id: query.folbitEditionId,
-      p_status: query.status,
-      p_linked_only: query.linkedOnly,
-      p_include_deleted: query.includeDeleted,
-      p_after_txid: query.afterTxid !== null ? String(query.afterTxid) : null,
-      p_after_seq: query.afterSeq,
-      p_limit: query.limit,
-    });
-    if (error) throw new Error(`list_reading_cycles: ${error.message}`);
-    return ((data as Row[]) ?? []).map(row => ({
+    const rows = await this.sql`
+      select commit_txid::text as commit_txid, sync_seq::text as sync_seq, payload
+        from integracoes_privado.list_reading_cycles(
+          ${query.userId}::uuid,
+          ${query.folbitWorkId}::text,
+          ${query.folbitEditionId}::text,
+          ${query.status}::text,
+          ${query.linkedOnly}::boolean,
+          ${query.includeDeleted}::boolean,
+          ${query.afterTxid !== null ? String(query.afterTxid) : null}::xid8,
+          ${query.afterSeq}::bigint,
+          ${query.limit}::integer
+        )
+    `;
+    return rows.map(row => ({
       commitTxid: Number(row.commit_txid),
       syncSeq: Number(row.sync_seq),
-      payload: row.payload as ReadingCycleV1,
+      payload: (typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as ReadingCycleV1,
     }));
   }
 
   async listProgressEvents(query: ListEventsQuery): Promise<StoredEventRow[]> {
-    const { data, error } = await this.priv.rpc('list_progress_events', {
-      p_user_id: query.userId,
-      p_reading_id: query.readingId,
-      p_from_date: query.fromDate,
-      p_to_date: query.toDate,
-      p_linked_only: query.linkedOnly,
-      p_include_deleted: query.includeDeleted,
-      p_after_txid: query.afterTxid !== null ? String(query.afterTxid) : null,
-      p_after_seq: query.afterSeq,
-      p_limit: query.limit,
-    });
-    if (error) throw new Error(`list_progress_events: ${error.message}`);
-    return ((data as Row[]) ?? []).map(row => ({
+    const rows = await this.sql`
+      select commit_txid::text as commit_txid, sync_seq::text as sync_seq, payload
+        from integracoes_privado.list_progress_events(
+          ${query.userId}::uuid,
+          ${query.readingId}::uuid,
+          ${query.fromDate}::date,
+          ${query.toDate}::date,
+          ${query.linkedOnly}::boolean,
+          ${query.includeDeleted}::boolean,
+          ${query.afterTxid !== null ? String(query.afterTxid) : null}::xid8,
+          ${query.afterSeq}::bigint,
+          ${query.limit}::integer
+        )
+    `;
+    return rows.map(row => ({
       commitTxid: Number(row.commit_txid),
       syncSeq: Number(row.sync_seq),
-      payload: row.payload as ProgressEventV1,
+      payload: (typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload) as ProgressEventV1,
     }));
   }
 }
+
+/** Alias mantido para compatibilidade de importação interna. */
+export const SupabaseFolbitStore = PostgresFolbitStore;

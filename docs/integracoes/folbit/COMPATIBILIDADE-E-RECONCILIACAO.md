@@ -112,3 +112,37 @@ Para evitar duplicidade nas estatísticas do Folbit:
 - **Dados importados congelados + limpeza opcional separada:**
   - Ao desconectar, metadados bibliográficos já copiados (no Criaki) e estatísticas já sincronizadas (no Folbit) permanecem **congelados** (`frozen_at = now()`).
   - Cada aplicativo oferece uma **ação secundária separada e explícita** caso o usuário queira remover **somente** o que foi importado pela integração (no Criaki: limpar vínculo + snapshot/classificações importadas sem tocar dados de leitura; no Folbit: remover estatísticas sincronizadas do Criaki sem tocar o acervo).
+
+---
+
+## 5. Alinhamento OAuth / OIDC Nativo do Supabase (Folbit) e Hardening do Servidor
+
+Para alinhar o fluxo **Criaki → Folbit** quando o Folbit usa o **OAuth Server nativo do Supabase (OIDC)** com escopos padrão (`openid`) e uma autorização lógica separada para `folbit:catalog.read`, o servidor da Edge Function (`folbit-integration`) **não assume** que o token endpoint do Folbit aceitará escopo customizado diretamente nem que retornará um campo `subject` no nível raiz.
+
+### Variáveis de ambiente de alinhamento (Criaki → Folbit)
+
+| Variável | Obrigatória | Padrão / Comportamento |
+| --- | --- | --- |
+| `FOLBIT_INTEGRATION_ENABLED` | Sim | `false` por padrão; quando `false`, bloqueia com `503` todos os endpoints OAuth, Reading API, Bridge e Webhooks (exceto `GET /v1/bridge/connection` autenticado → `{ available: false, connected: false }`). |
+| `FOLBIT_INTEGRATION_DB_URL` (ou `SUPABASE_DB_URL`) | Sim | Conexão SQL direta restrita (`postgres`, `prepare: false`) para acessar `integracoes_privado` **sem expor o schema no PostgREST**. |
+| `INTEGRATION_SUBJECT_SECRET`, `INTEGRATION_CURSOR_SECRET`, `INTEGRATION_ENCRYPTION_KEY`, `FOLBIT_WEBHOOK_SECRET` | Sim | Mínimo de 32 caracteres cada; sem fallback padrão (`fail-closed` com `503`). |
+| `CRIAKI_APP_URL` | Sim (navegador) | Base da SPA do Criaki (ex.: `https://app.criaki.com.br`) usada no redirect `302` de `GET /v1/oauth/authorize` (`Accept: text/html`) para `/oauth/folbit`. |
+| `FOLBIT_OAUTH_AUTHORIZE_URL` | Sim* | Endpoint de autorização OIDC do Folbit (ex.: `https://<ref>.supabase.co/auth/v1/oauth/authorize`); fallback `${FOLBIT_AUTH_BASE_URL}/oauth/authorize`. |
+| `FOLBIT_OAUTH_TOKEN_URL` | Sim* | Endpoint de token OIDC do Folbit (ex.: `https://<ref>.supabase.co/auth/v1/oauth/token`); fallback `${FOLBIT_AUTH_BASE_URL}/oauth/token`. |
+| `FOLBIT_OAUTH_USERINFO_URL` | Opcional | Endpoint OIDC `/userinfo` usado como fallback quando `id_token` não estiver presente. |
+| `FOLBIT_OAUTH_REVOKE_URL` | Opcional | Endpoint de revogação do Folbit; fallback `${FOLBIT_AUTH_BASE_URL}/oauth/revoke`. |
+| `FOLBIT_OAUTH_SCOPE` | Opcional | Padrão `openid` (compatível com OAuth nativo Supabase). |
+| `FOLBIT_OAUTH_TOKEN_AUTH_METHOD` | Opcional | `client_secret_post` (padrão), `client_secret_basic` ou `none` (PKCE público). |
+| `FOLBIT_LOGICAL_GRANT_URL` | Opcional | Endpoint do servidor do Folbit para confirmar a autorização lógica `folbit:catalog.read` usando o Bearer OIDC recém-trocado (`POST { requested_scope: "folbit:catalog.read", criaki_subject }`). |
+| `CRIAKI_FOLBIT_REDIRECT_URI` | Sim | Callback do Criaki a registrar no cliente OAuth do Folbit: `<CRIAKI_APP_URL>/integracoes/folbit/callback`. |
+
+### Resolução do `external_subject` opaco (sem e-mail)
+
+1. Se o Folbit retornar um `subject` opaco não-e-mail na resposta de autorização lógica (`FOLBIT_LOGICAL_GRANT_URL`) ou no token endpoint (`tokenData.subject`), ele é preservado.
+2. Caso contrário (resposta padrão OIDC do Supabase sem campo `subject` no topo), o servidor extrai `sub` de `id_token` → fallback `FOLBIT_OAUTH_USERINFO_URL` → fallback `sub` do `access_token` JWT, e deriva um identificador opaco irreversível `flb_sub_<hmac_sha256>` usando `INTEGRATION_SUBJECT_SECRET`. E-mails nunca são aceitos como `subject`.
+
+### Gateway da Edge Function (`supabase/config.toml`)
+
+- `[functions.folbit-integration] verify_jwt = false` é configurado explicitamente para que tokens opacos (`crk_at_...`), credenciais de cliente OAuth e webhooks assinados via HMAC não sejam rejeitados pelo gateway antes de chegarem ao handler.
+- A verificação obrigatória de JWT Supabase (`auth/v1/user`) é aplicada no próprio handler em todas as rotas de usuário (`POST /v1/oauth/authorize` e `/v1/bridge/*`), enquanto `/v1/reading/*` exige Bearer opaco ativo com escopo `criaki:reading.read`, `/v1/oauth/token` e `/v1/oauth/revoke` exigem autenticação de cliente OAuth (e posse da conexão/token em `/revoke`), e `/v1/webhooks/folbit` exige assinatura HMAC-SHA256 válida.
+

@@ -29,6 +29,8 @@ const loadRecording = () => importPage(() => import('../../features/recording/pa
 const loadRecordingBlock = () => importPage(() => import('../../features/recording/pages/RecordingBlockPage'));
 const loadCampanhaPublica = () => importPage(() => import('../../features/projects/pages/CampanhaPublicaPage'));
 const loadMcpOAuth = () => importPage(() => import('../../features/auth/pages/McpOAuthPage'));
+const loadFolbitOAuthConsent = () => importPage(() => import('../../features/auth/pages/FolbitOAuthConsentPage'));
+const loadFolbitOAuthCallback = () => importPage(() => import('../../features/auth/pages/FolbitOAuthCallbackPage'));
 const loadMenuMobile = () => importPage(() => import('../../mobile/screens/menu/MenuMobileScreen'));
 
 /** Same import functions React.lazy uses, so a prefetch fills the module cache. */
@@ -59,6 +61,8 @@ export const routeLoaders = {
   recordingBlock: loadRecordingBlock,
   campanhaPublica: loadCampanhaPublica,
   mcpOAuth: loadMcpOAuth,
+  folbitOAuthConsent: loadFolbitOAuthConsent,
+  folbitOAuthCallback: loadFolbitOAuthCallback,
   menuMobile: loadMenuMobile,
 } as const;
 

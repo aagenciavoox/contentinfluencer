@@ -168,6 +168,7 @@ export interface ConnectionRecord {
   userId: string;
   provider: 'folbit';
   status: 'active' | 'revoked' | 'error';
+  incomingClientId: string | null;
   externalSubject: string;
   externalAccountLabel: string | null;
   outgoingScopes: string[];
@@ -195,6 +196,46 @@ export interface OAuthTokenRecord {
   rotatedAt: string | null;
   revokedAt: string | null;
 }
+
+export interface ConsumeAuthCodeInput {
+  codeHash: string;
+  clientId: string;
+  redirectUri: string;
+  expectedChallenge: string;
+  defaultExternalSubject: string;
+  familyId: string;
+  accessTokenId: string;
+  accessTokenHash: string;
+  accessExpiresAt: string;
+  refreshTokenId: string;
+  refreshTokenHash: string;
+  refreshExpiresAt: string;
+  nowIso: string;
+}
+
+export type ConsumeAuthCodeResult =
+  | { ok: true; connectionId: string; userId: string; shareUnlinkedReadings: boolean }
+  | { ok: false; reason: 'INVALID_CODE' | 'PKCE_MISMATCH' };
+
+export interface RotateRefreshTokenInput {
+  refreshTokenHash: string;
+  clientId: string;
+  nextAccessId: string;
+  nextAccessHash: string;
+  nextAccessExpiresAt: string;
+  nextRefreshId: string;
+  nextRefreshHash: string;
+  nextRefreshExpiresAt: string;
+  nowIso: string;
+}
+
+export type RotateRefreshTokenResult =
+  | { ok: true; connectionId: string; userId: string }
+  | { ok: false; reason: 'TOKEN_REVOKED' | 'TOKEN_REUSE_DETECTED' };
+
+export type RevokeByClientResult =
+  | { ok: true; revoked: boolean }
+  | { ok: false; reason: 'FORBIDDEN_CLIENT' };
 
 export interface StoredChangeRow {
   commitTxid: number;
@@ -252,9 +293,19 @@ export interface FolbitIntegrationStore {
   // OAuth Clients & PKCE
   findOAuthClient(clientId: string): Promise<OAuthClientRecord | null>;
   savePkceCode(record: OAuthPkceCodeRecord): Promise<void>;
-  findPkceByCodeHash(codeHash: string): Promise<OAuthPkceCodeRecord | null>;
-  findPkceByStateHash(stateHash: string): Promise<OAuthPkceCodeRecord | null>;
-  markPkceConsumed(id: string, consumedAt: string): Promise<void>;
+  /** Consome atomicamente state do fluxo Criaki → Folbit verificando userId, direção e TTL. */
+  consumeBridgePkceState(stateHash: string, userId: string, nowIso: string): Promise<OAuthPkceCodeRecord | null>;
+
+  // Operações OAuth 2.1 transacionais e atômicas (FOR UPDATE)
+  consumeAuthorizationCodeAndIssueTokens(input: ConsumeAuthCodeInput): Promise<ConsumeAuthCodeResult>;
+  rotateRefreshTokenAndIssueTokens(input: RotateRefreshTokenInput): Promise<RotateRefreshTokenResult>;
+  /** Revoga por token ou connection_id validando posse estrita do cliente autenticado. */
+  revokeForClient(input: {
+    clientId: string;
+    tokenHash: string | null;
+    connectionId: string | null;
+    revokedAt: string;
+  }): Promise<RevokeByClientResult>;
 
   // Connections
   findActiveConnectionByUser(userId: string, provider: 'folbit'): Promise<ConnectionRecord | null>;
@@ -263,11 +314,8 @@ export interface FolbitIntegrationStore {
   revokeConnection(connectionId: string, revokedAt: string): Promise<void>;
   touchReadingPull(connectionId: string, at: string): Promise<void>;
 
-  // OAuth Tokens (Folbit → Criaki)
-  saveTokens(tokens: OAuthTokenRecord[]): Promise<void>;
+  // OAuth Token lookup (para validação de Bearer em /v1/reading/*)
   findTokenByHash(tokenHash: string): Promise<OAuthTokenRecord | null>;
-  markTokenRotated(tokenId: string, rotatedAt: string): Promise<void>;
-  revokeTokenFamily(familyId: string, revokedAt: string): Promise<void>;
   revokeAllTokensForConnection(connectionId: string, revokedAt: string): Promise<void>;
 
   // Allowlisted Reading Queries (apenas tipos bibliográficos, nunca tabelas privadas)
