@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Layers, SlidersHorizontal } from 'lucide-react';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { DisclosureButton } from '../../../../components/ui/DisclosureButton';
+import { ExpandSearchAction } from '../../../../components/ui/ExpandSearchAction';
 import { EmptyState } from '../../../../components/ui/EmptyState';
 import { MoreMenu } from '../../../../components/ui/MoreMenu';
 import { Surface } from '../../../../components/ui/Surface';
@@ -88,13 +89,21 @@ function CorpoDaLista({
   const grade = celular ? 'grid grid-cols-1 gap-3' : 'grid-content';
   if (fonte.length === 0) {
     const busca = filtros.busca.trim();
+    const outroTipo = filtros.tipo === 'quadro' ? 'serie' : 'quadro';
+    const alternativas = lista.elegiveis.filter(item => item.tipo === outroTipo).length;
+    const escopo = filtros.tipo === 'quadro' ? 'Quadros' : 'Séries';
     return (
       <EmptyState
         compact
         icon={<Layers className="h-8 w-8" />}
-        title={busca ? `Nada encontrado para “${busca}”` : 'Nenhuma série ou quadro com estes filtros'}
-        description="Ajuste o termo pesquisado ou limpe os filtros para ver outras séries e quadros."
-        action={<AppButton variant="secondary" onClick={modelo.limparFiltros}>Limpar busca e filtros</AppButton>}
+        title={busca ? `Nenhum resultado em ${escopo} para “${busca}”` : `Nenhum resultado em ${escopo}`}
+        description={alternativas ? 'Veja os resultados em outra categoria com os mesmos filtros.' : 'Ajuste a busca ou limpe os filtros.'}
+        action={alternativas ? (
+          <ExpandSearchAction
+            label={`Ver em ${outroTipo === 'serie' ? 'Séries' : 'Quadros'} (${alternativas})`}
+            onExpand={() => modelo.atualizarFiltro('tipo', outroTipo === 'serie' ? 'todos' : 'quadro')}
+          />
+        ) : <AppButton variant="secondary" onClick={modelo.limparFiltros}>Limpar busca e filtros</AppButton>}
       />
     );
   }

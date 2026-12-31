@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Layers, Plus } from 'lucide-react';
 import { AppButton } from '../../../components/ui/AppButton';
+import { FilterChips } from '../../../components/ui/FilterChips';
 import { QueryViewState } from '../../../components/ui/QueryViewState';
 import { Text } from '../../../components/ui/Text';
 import { useScrollMemory } from '../../../hooks/useSessionState';
@@ -49,32 +50,24 @@ export function SeriesMobileScreen({
           <MobileSearchBar
             value={filtros.busca}
             onChange={valor => atualizarFiltro('busca', valor)}
-            placeholder="Buscar séries"
+            placeholder="Buscar séries e quadros"
             onFilterClick={() => setFiltrosAbertos(true)}
             filterLabel={ativos.length > 0 ? `Abrir filtros (${ativos.length} ativos)` : 'Abrir filtros'}
             activeFilterCount={ativos.length}
           />
           {modelo.familias.length > 0 ? (
-            <div className="mobile-h-scroll scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Filtrar por família">
-              {[{ id: 'todas', label: 'Todas' }, ...modelo.familias.map(item => ({ id: item.serie.id, label: item.serie.name.trim() || 'Sem nome' }))].map(chip => {
-                const ativo = filtros.familia === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    aria-pressed={ativo}
-                    onClick={() => atualizarFiltro('familia', chip.id)}
-                    className={`shrink-0 rounded-full border px-3 py-1.5 ${
-                      ativo
-                        ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-primary)]'
-                        : 'border-[var(--border-color)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <span className="t-button">{chip.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <FilterChips
+              ariaLabel="Filtrar por família"
+              size="sm"
+              layout="scroll"
+              className="[&_.filter-chip]:min-h-11"
+              value={filtros.familia}
+              onChange={valor => atualizarFiltro('familia', valor)}
+              options={[
+                { id: 'todas', label: 'Todas' },
+                ...modelo.familias.map(item => ({ id: item.serie.id, label: item.serie.name.trim() || 'Sem nome' })),
+              ]}
+            />
           ) : null}
           {ativos.length > 0 ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
@@ -91,7 +84,7 @@ export function SeriesMobileScreen({
         </section>
       ) : null}
 
-      <ClubesSecao grande celular />
+      {!filtros.busca.trim() && <ClubesSecao grande celular colapsavel />}
 
       <QueryViewState
         status={modelo.status}

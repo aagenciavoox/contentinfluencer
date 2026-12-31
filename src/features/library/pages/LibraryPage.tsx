@@ -19,6 +19,7 @@ import { PAGE_SECTION } from '../../../layouts/navigation/navConfig';
 import { DesktopPageHeader } from '../../../layouts/page/DesktopPageHeader';
 import { AppButton } from '../../../components/ui/AppButton';
 import { FilterChips, type FilterChipOption } from '../../../components/ui/FilterChips';
+import { ExpandSearchAction } from '../../../components/ui/ExpandSearchAction';
 import { PageToolbar } from '../../../components/ui/PageToolbar';
 import { PaginationBar } from '../../../components/ui/PaginationBar';
 import { QueryViewState, resolveQueryViewStatus } from '../../../components/ui/QueryViewState';
@@ -581,6 +582,8 @@ export function LibraryPage() {
     || filtroCapa !== 'Todos' || filtroSemData || filtroSemAvaliacao || searchTerm.trim() !== '';
   const bibliotecaVazia = contagem ? contagem.obras === 0 : !filtrosAtivos && libraryTotal === 0;
   const emptyCopy = bibliotecaVazia ? EMPTY.biblioteca : EMPTY.bibliotecaSemResultado;
+  const faseRestrita = !bibliotecaVazia && filtroFase !== 'Todos' && searchTerm.trim()
+    ? rotuloDaFase(filtroFase, filtroTipo) : null;
   const contagemTexto = libraryQueryStatus !== 'ready'
     ? null
     : filtrosAtivos && contagem
@@ -760,8 +763,11 @@ export function LibraryPage() {
         skeletonCount={12}
         skeletonVariant="card"
         emptyIcon={<BookOpen className="h-8 w-8" />}
-        emptyTitle={emptyCopy.title}
-        emptyDescription={emptyCopy.description}
+        emptyTitle={faseRestrita ? `Nenhum resultado no filtro “${faseRestrita}”` : emptyCopy.title}
+        emptyDescription={faseRestrita ? 'Mantenha a busca e os outros filtros ao consultar todos os status.' : emptyCopy.description}
+        emptyAction={faseRestrita ? (
+          <ExpandSearchAction label="Buscar em todos os status" onExpand={() => setFiltroFase('Todos')} />
+        ) : undefined}
         errorMessage={libraryError}
         onRetry={() => void reloadLibrary()}
       >

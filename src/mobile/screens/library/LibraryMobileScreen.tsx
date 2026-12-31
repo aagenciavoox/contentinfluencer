@@ -6,6 +6,7 @@ import { MobileReadingSummary } from './MobileReadingSummary';
 import { normalizarProgressoLivro } from '../../../features/library/lib/readingGoal';
 import { rotuloContinuar } from '../../../features/library/lib/libraryStatus';
 import { cn } from '../../../lib/utils';
+import { ExpandSearchAction } from '../../../components/ui/ExpandSearchAction';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { QueryViewState, type QueryViewStatus } from '../../../components/ui/QueryViewState';
 import { MobileFilterSelect, MobileFilterSheet } from '../../components/MobileFilterSheet';
@@ -28,7 +29,7 @@ import {
 
 type BibliotecaTipo = BibliotecaItem['tipo'];
 type StatusLeitura = BibliotecaItem['status'];
-type LibraryMobileTab = 'current' | 'wishlist' | 'done';
+type LibraryMobileTab = 'all' | 'current' | 'wishlist' | 'done';
 
 interface LibraryMobileScreenProps {
   items: BibliotecaItem[];
@@ -55,6 +56,12 @@ const TYPE_LABELS: Record<BibliotecaTipo, string> = {
   manga: 'Mangá',
   quadrinho: 'Quadrinho',
   outro: 'Outro',
+};
+
+const TAB_LABELS: Record<Exclude<LibraryMobileTab, 'all'>, string> = {
+  current: 'Em andamento',
+  wishlist: 'Próximas',
+  done: 'Concluídas',
 };
 
 function isWishlistStatus(status: StatusLeitura) {
@@ -265,6 +272,7 @@ export function LibraryMobileScreen({
 
     return items
       .filter((item) => {
+        if (activeTab === 'all') return true;
         if (activeTab === 'current') return isCurrentStatus(item.status);
         if (activeTab === 'wishlist') return isWishlistStatus(item.status);
         return isDoneStatus(item.status);
@@ -409,6 +417,7 @@ export function LibraryMobileScreen({
         size="sm"
         layout="scroll"
         options={[
+          { id: 'all', label: 'Todas', count: items.length },
           { id: 'current', label: 'Em andamento', count: tabCounts.current },
           { id: 'wishlist', label: 'Próximas', count: tabCounts.wishlist },
           { id: 'done', label: 'Concluídas', count: tabCounts.done },
@@ -432,20 +441,58 @@ export function LibraryMobileScreen({
         errorMessage={errorMessage}
         onRetry={onRetry}
       >
-        {filteredItems.length === 0 ? (
-          <EmptyState compact
-            title="Nada nessa visão da biblioteca"
-            description={hasActiveFilters ? 'Nada com essa busca ou filtro.' : 'Troque o momento acima ou adicione uma nova obra.'}
-            action={
-              hasActiveFilters ? (
-                <AppButton variant="secondary" onClick={clearSearchAndFilters}>
-                  Limpar busca e filtros
-                </AppButton>
-              ) : focusAction
-            }
-            icon={<SearchCheck className="h-8 w-8" />}
-          />
-        ) : (
+        {filteredItems.length === 0 ? (() => {
+          const tabLabel = activeTab !== 'all' ? TAB_LABELS[activeTab] : null;
+          const statusRestrito = search.trim() && (activeTab !== 'all' || statusFilter !== 'all')
+            ? statusFilter !== 'all' && tabLabel
+              ? `${tabLabel} · ${statusFilter}`
+              : statusFilter !== 'all'
+                ? statusFilter
+                : tabLabel
+            : null;
+          const filtrosRestritos = [
+            tabLabel,
+            statusFilter !== 'all' ? statusFilter : null,
+            typeFilter !== 'all' ? TYPE_LABELS[typeFilter] : null,
+            filtroCapa === 'sem' ? 'Sem capa' : filtroCapa === 'com' ? 'Com capa' : null,
+          ].filter((label): label is string => Boolean(label));
+
+          const emptyTitle = statusRestrito
+            ? `Nenhum resultado no filtro “${statusRestrito}”`
+            : hasActiveFilters
+              ? filtrosRestritos.length > 0
+                ? `Nenhum resultado no filtro “${filtrosRestritos.join(' · ')}”`
+                : EMPTY.bibliotecaSemResultado.title
+              : tabLabel
+                ? `Nenhuma obra em “${tabLabel}”`
+                : 'Nada nessa visão da biblioteca';
+
+          const emptyDescription = statusRestrito
+            ? 'Mantenha a busca e os outros filtros ao consultar todos os status.'
+            : hasActiveFilters
+              ? EMPTY.bibliotecaSemResultado.description
+              : 'Troque o momento acima ou adicione uma nova obra.';
+
+          return (
+            <EmptyState compact
+              title={emptyTitle}
+              description={emptyDescription}
+              action={
+                statusRestrito ? (
+                  <ExpandSearchAction
+                    label="Buscar em todos os status"
+                    onExpand={() => { setActiveTab('all'); setStatusFilter('all'); }}
+                  />
+                ) : hasActiveFilters ? (
+                  <AppButton variant="secondary" onClick={clearSearchAndFilters}>
+                    Limpar busca e filtros
+                  </AppButton>
+                ) : focusAction
+              }
+              icon={<SearchCheck className="h-8 w-8" />}
+            />
+          );
+        })() : (
         <>
           <div className="grid grid-cols-2 gap-3">
             {visibleItems.map((item) => (

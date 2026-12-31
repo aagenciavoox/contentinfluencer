@@ -119,6 +119,29 @@ Applies to `AppButton`, `Surface` (interactive), `ListItem`, `IconButton`, and r
 
 `--focus-ring` is a 2px gap in `--bg-elevated` plus a solid 2px ring in `--focus-ring-color` (blue). It stays ≥ 3:1 on every page background, including around the pink primary button. `--focus-ring-brand` is an alias of the same blue ring, kept only so old call sites keep working.
 
+## Busca e recuperação de resultados
+
+Quando a busca termina sem resultados, explicitar o recorte que está ativo. Usar
+`ExpandSearchAction` em `QueryViewState.emptyAction` ou `EmptyState.action`.
+A ação secundária mantém o termo, altera apenas o recorte anunciado e volta à
+primeira página. Nunca ampliar automaticamente uma busca local. Reservar o
+estado de lista vazia para uma coleção realmente vazia e manter carregamento e
+erro separados. Só prometer um número de correspondências que a consulta atual
+consegue confirmar.
+
+| Superfície | Recorte | Saída |
+| --- | --- | --- |
+| Biblioteca | Status | Buscar em todos os status, mantendo o termo e os demais filtros |
+| Criação | Etapa | Buscar em todas as etapas ativas, sem abrir lixeira ou arquivo |
+| Séries e quadros | Tipo | Mostrar a alternativa com a contagem filtrada se houver correspondência |
+| Editorial | Total por tema | Abrir Criação em Todos com o tema aplicado |
+
+No desktop, colocar a busca e os filtros antes da vista em `PageToolbar`.
+Diagnósticos vão logo abaixo, somente quando aplicáveis. No celular, manter a
+busca no cabeçalho existente e a ação de ampliação junto à mensagem. A paleta
+global prioriza títulos exatos e distingue obra, roteiro, série, quadro, família
+e temporada. Identificar a série de origem das temporadas homônimas.
+
 ## Clicabilidade
 
 O que clica tem que parecer clicável, e o que não clica não pode parecer. Auditoria de 14/10/2026 com as regras abaixo.

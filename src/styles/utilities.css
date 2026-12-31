@@ -501,7 +501,7 @@
 }
 
 .creation-hub-toolbar > div:first-child {
-  flex-basis: 24rem;
+  flex: 1 1 32rem;
 }
 
 .creation-hub-toolbar .filter-bar--fluid-search .filter-bar-search {

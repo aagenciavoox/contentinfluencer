@@ -1,8 +1,9 @@
+import { findCommands, normalizeCommand, seriesCommands } from './commandSearch';
 import { Text } from '../ui/Text';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, FileText, Sparkles, Handshake, ChevronRight, Command, X, Library, Settings } from 'lucide-react';
+import { Search, FileText, Sparkles, Handshake, ChevronRight, Command, X, Library, Settings, Layers } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -62,12 +63,17 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
   // Com busca, a obra vem antes dos roteiros sobre ela para não sumir no corte de 10 resultados.
   const hasSearch = search.trim().length > 0;
 
+  const key = normalizeCommand(search);
   const matches = (item: { title: string; category: string }) =>
-    item.title.toLowerCase().includes(search.toLowerCase()) ||
-    item.category.toLowerCase().includes(search.toLowerCase());
+    normalizeCommand(item.title).includes(key) || normalizeCommand(item.category).includes(key);
+  const catalog = React.useMemo(
+    () => isOpen && hasSearch ? seriesCommands(state.series, state.temporadas ?? []) : [],
+    [isOpen, hasSearch, state.series, state.temporadas],
+  );
 
-  const itemResults = [
+  const itemResults = findCommands([
     ...(hasSearch ? libraryResults : []),
+    ...catalog.map(item => ({ ...item, icon: <Layers className="w-4 h-4" /> })),
     ...state.contents.map(c => ({
       id: c.id,
       title: c.title,
@@ -80,10 +86,18 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
     })),
     ...(state.projetos || []).map(p => ({ id: p.id, title: p.brand ? `${p.brand}: ${p.nome}` : p.nome, path: `/projetos/${p.id}`, icon: <Handshake className="w-4 h-4" />, category: 'Projetos', data: p })),
     ...(hasSearch ? [] : libraryResults),
-  ].filter(matches).slice(0, hasSearch ? 10 : 5);
+  ], search, hasSearch ? 10 : 5);
 
-  // Destinos aparecem inteiros (são poucos); o corte vale só para obras, roteiros e projetos.
+  // Destinos aparecem inteiros (são poucos); o corte vale apenas para os registros.
   const filteredResults = [...navigation.filter(matches), ...itemResults];
+
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  useEffect(() => {
+    if (isOpen) optionRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, selectedIndex, search]);
+  useEffect(() => {
+    if (isOpen && hasSearch) void ensureDataDomains(['production']).catch(() => undefined);
+  }, [isOpen, hasSearch, ensureDataDomains]);
 
   const selectedPath = filteredResults[selectedIndex]?.path;
 
@@ -102,7 +116,8 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) return;
+      if (!isOpen || e.isComposing) return;
+      if (e.key !== 'Escape' && (filteredResults.length === 0 || e.target !== inputRef.current)) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -172,9 +187,9 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
               ref={inputRef}
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Buscar telas, roteiros, ideias, obras e projetos"
-              placeholder={isMobile ? "Buscar…" : "Busque telas, roteiros, ideias e projetos…"}
+              onChange={(e) => { setSearch(e.target.value); setSelectedIndex(0); }}
+              aria-label="Buscar telas, roteiros, ideias, obras, séries, quadros, famílias, temporadas e projetos"
+              placeholder={isMobile ? "Buscar…" : "Buscar telas, obras, séries, conteúdos e projetos…"}
               className="input-plain flex-1 h-14 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] px-3"
             />
             {!showKeyboardHints ? (
@@ -207,6 +222,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
                 {filteredResults.map((item, index) => (
                   <button
                     key={`${item.category}-${item.id}`}
+                    ref={node => { optionRefs.current[index] = node; }}
                     onClick={() => handleSelect(item)}
                     onPointerDown={() => warmRoute(item.path, ensureDataDomains)}
                     onMouseEnter={() => {

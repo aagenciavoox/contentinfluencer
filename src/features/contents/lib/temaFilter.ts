@@ -16,6 +16,11 @@ export function chaveTemaFiltro(nome: string): string {
 }
 const chave = chaveTemaFiltro;
 
+/** O total do catálogo cobre todas as etapas, inclusive ideias e publicados. */
+export function creationUrlForTema(id: string) {
+  return '/criacao?' + new URLSearchParams({ tab: 'todos', [TEMA_FILTER_PARAM]: serializeTemaFilterParam([id]) });
+}
+
 /**
  * Temas repetidos com o mesmo nome (ex.: "Vampiro" e "vampiro" criados em momentos
  * diferentes) contam como um so: escolher um seleciona todos os ids desse nome.

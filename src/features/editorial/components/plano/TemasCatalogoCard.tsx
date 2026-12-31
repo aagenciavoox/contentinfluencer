@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { creationUrlForTema } from '../../../contents/lib/temaFilter';
 import { useNavigate } from 'react-router-dom';
 import { Check, ExternalLink, GitMerge, Pencil, Search, Tag, Trash2, X } from 'lucide-react';
 import { ConfirmModal } from '../../../../components/feedback/modals/ConfirmModal';
@@ -21,7 +22,7 @@ import type { Tema } from '../../../../lib/databaseTypes';
 /**
  * Catálogo de temas dentro de Direção Editorial (Identidade).
  * Permite buscar, filtrar temas sem uso, renomear inline, mesclar A -> B com confirmação,
- * excluir temas sem uso e abrir os conteúdos filtrados em /criacao?tema=<id>.
+ * excluir temas sem uso e abrir os conteúdos filtrados em /criacao?tab=todos&temas=<id>.
  */
 export function TemasCatalogoCard() {
   const { state, dispatch } = useAppContext();
@@ -260,23 +261,23 @@ export function TemasCatalogoCard() {
                           <div className="flex min-w-0 flex-1 items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => navigate(`/criacao?tema=${encodeURIComponent(item.temaId)}`)}
-                              className="group inline-flex min-w-0 items-center gap-1.5 text-left hover:underline"
+                              onClick={() => navigate(creationUrlForTema(item.temaId))}
+                              className="group inline-flex min-h-10 min-w-0 items-center gap-2 rounded-[var(--radius-input)] text-left focus-visible:shadow-[var(--focus-ring)] pointer-coarse:min-h-11"
                               title={`Ver conteúdos com o tema "${item.nome}"`}
                             >
-                              <Text variant="bodyStrong" as="span" className="truncate text-[var(--text-primary)]">
+                              <Text variant="bodyStrong" as="span" className="truncate text-[var(--text-primary)] group-hover:underline">
                                 {item.nome}
                               </Text>
                               <ExternalLink
-                                className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100"
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
                                 aria-hidden
                               />
+                              <Badge variant={item.semUso ? 'warning' : 'neutral'} className="shrink-0 tabular-nums">
+                                {item.semUso
+                                  ? 'Sem uso'
+                                  : `${item.contagem} ${item.contagem === 1 ? 'conteúdo' : 'conteúdos'}`}
+                              </Badge>
                             </button>
-                            <Badge variant={item.semUso ? 'warning' : 'neutral'} className="shrink-0 tabular-nums">
-                              {item.semUso
-                                ? 'Sem uso'
-                                : `${item.contagem} ${item.contagem === 1 ? 'conteúdo' : 'conteúdos'}`}
-                            </Badge>
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1">

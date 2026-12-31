@@ -12,6 +12,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppButton } from '../../../components/ui/AppButton';
 import { FilterBar } from '../../../components/ui/FilterBar';
 import { FilterChips } from '../../../components/ui/FilterChips';
+import { ExpandSearchAction } from '../../../components/ui/ExpandSearchAction';
 import { PageToolbar } from '../../../components/ui/PageToolbar';
 import { PaginationBar } from '../../../components/ui/PaginationBar';
 import { SegmentTabs } from '../../../components/ui/SegmentTabs';
@@ -1389,7 +1390,8 @@ export function CreationHubPage() {
     { key: 'data-vencida', label: 'Data vencida' },
   ];
 
-  const diagnosticChips = !isStorageTab && activeTab !== 'Ideias' ? (
+  const hasDiagnostics = pendenciaChipsConfig.some(({ key }) => pendenciaCounts[key] > 0 || pendenciaFilter === key);
+  const diagnosticChips = hasDiagnostics && !isStorageTab && activeTab !== 'Ideias' ? (
     <div
       role="group"
       aria-label="Filtros rápidos de diagnóstico"
@@ -1509,6 +1511,7 @@ export function CreationHubPage() {
     />
   ) : null;
 
+  const canExpandSearch = !isStorageTab && activeTab !== 'Todos' && Boolean(search.trim() || temaFilter.length);
   const hasFilters = Boolean(search || pilarId || seriesId || temFiltroFormato || temFiltroRede || temaFilter.length > 0 || originId || funcaoId || filtroData || pendenciaFilter);
 
   return (
@@ -1543,12 +1546,10 @@ export function CreationHubPage() {
         )}
         navigation={desktopTabs}
         toolbar={(
-          <PageToolbar
-            className="creation-hub-toolbar"
-            filters={filters}
-            chips={diagnosticChips}
-            view={toolbarView}
-          />
+          <div className="stack-sm">
+            <PageToolbar className="creation-hub-toolbar" filters={filters} view={toolbarView} />
+            {diagnosticChips}
+          </div>
         )}
         mobileHeader={isStorageTab ? (
           <div className="stack-sm">
@@ -1596,9 +1597,9 @@ export function CreationHubPage() {
           })}
           skeletonCount={8}
           skeletonVariant="content"
-          emptyTitle={hasFilters ? 'Nenhum resultado' : `Nenhum item em ${activeTab}`}
+          emptyTitle={canExpandSearch ? `Nenhum resultado em ${activeTab}` : hasFilters ? 'Nenhum resultado' : `Nenhum item em ${activeTab}`}
           emptyDescription={
-            hasFilters
+            canExpandSearch ? 'Procure nas outras etapas mantendo a busca e os filtros.' : hasFilters
               ? 'Ajuste a busca ou limpe os filtros para encontrar outros itens.'
               : activeTab === 'Lixeira'
                 ? 'Roteiros movidos para a lixeira ficam aqui até você restaurar ou excluir.'
@@ -1609,7 +1610,12 @@ export function CreationHubPage() {
                   : 'Crie uma ideia ou um roteiro para começar a preencher esta etapa.'
           }
           emptyAction={
-            !isMobile && !hasFilters && !isStorageTab ? (
+            canExpandSearch ? (
+              <ExpandSearchAction
+                label="Buscar em todas as etapas"
+                onExpand={() => updateSearchParam('tab', TAB_QUERY.Todos, 'roteiros')}
+              />
+            ) : !isMobile && !hasFilters && !isStorageTab ? (
               <div className="flex flex-wrap justify-center gap-2">{creationActions}</div>
             ) : undefined
           }

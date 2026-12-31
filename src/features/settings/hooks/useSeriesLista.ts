@@ -29,7 +29,7 @@ function validarFiltros(valor: unknown): FiltrosLista | null {
   const bruto = valor as Partial<FiltrosLista>;
   return {
     busca: typeof bruto.busca === 'string' ? bruto.busca : '',
-    tipo: bruto.tipo === 'serie' || bruto.tipo === 'quadro' ? bruto.tipo : 'todos',
+    tipo: bruto.tipo === 'quadro' ? 'quadro' : 'todos',
     pilar: typeof bruto.pilar === 'string' && bruto.pilar ? bruto.pilar : 'todos',
     familia: typeof bruto.familia === 'string' && bruto.familia ? bruto.familia : 'todas',
     situacao: bruto.situacao === 'inativas' || bruto.situacao === 'rascunho' || bruto.situacao === 'todas' || bruto.situacao === 'abertas'
@@ -130,12 +130,12 @@ export function useSeriesLista(onAbrirModalCriacao?: (target: SerieCreateModalTa
     },
   }), [alternarAtiva, arquivarSerie, mudarStatus, navigate, onAbrirModalCriacao, pausarSerie, restaurarSerie, retomarSerie, state.series]);
 
-  // Todos = só as séries, agrupadas por família; os quadros aparecem na visão Quadros.
-  const opcoesTipo = [
-    { value: 'todos', label: 'Todos' },
-    ...(['serie', 'quadro'] as const)
-      .map(tipo => ({ value: tipo, label: TIPO_AGRUPAMENTO_PLURAL[tipo] })),
-  ];
+  // 'todos' é o valor histórico da vitrine de séries. As contagens respeitam
+  // os filtros comuns e ignoram apenas o tipo, para permitir a troca de vista.
+  const opcoesTipo: { value: 'todos' | 'quadro'; label: string }[] = (['serie', 'quadro'] as const).map(tipo => ({
+    value: tipo === 'serie' ? 'todos' : 'quadro',
+    label: `${TIPO_AGRUPAMENTO_PLURAL[tipo]} (${lista.elegiveis.filter(item => item.tipo === tipo).length})`,
+  }));
   const familias = familiasParaFiltro(lista.itens);
   const pilaresUsados = new Set([...lista.itens.values()].map(item => item.pilar.pilarId).filter(Boolean));
   const opcoesPilar = [

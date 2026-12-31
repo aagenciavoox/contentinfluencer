@@ -40,7 +40,7 @@ export function PageToolbar({
       {startSlot ? <div className="flex min-w-0 items-center">{startSlot}</div> : null}
       {search ? <div className="min-w-0 basis-64 flex-1">{search}</div> : null}
       {chips ? <div className="flex min-w-0 flex-wrap items-center gap-2">{chips}</div> : null}
-      {filters ? <div className="min-w-0 flex-1">{filters}</div> : null}
+      {filters ? <div className={search ? 'flex min-w-0 flex-wrap items-center gap-2' : 'min-w-0 flex-1'}>{filters}</div> : null}
       {sort ? <div className="flex shrink-0 items-center">{sort}</div> : null}
       {view ? <div className="ml-auto flex shrink-0 items-center gap-2">{view}</div> : null}
     </div>

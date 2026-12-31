@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  creationUrlForTema,
   dedupeTemasPorNome,
   matchesTemaFilter,
   migrateLegacyTemaParams,
@@ -41,3 +42,7 @@ console.log('ok - tema filter (multi, legacy ?tema/?tags) and immediate tema sav
   assert.equal(matchesTemaFilter(['c', 'b'], ['a', 'c'], repetidos), true);
   assert.deepEqual(dedupeTemasPorNome(repetidos).map(tema => tema.id), ['a', 'c']);
 }
+const catalog = new URL(creationUrlForTema('tema-1'), 'https://example.org');
+assert.equal(catalog.pathname, '/criacao');
+assert.equal(catalog.searchParams.get('tab'), 'todos');
+assert.deepEqual(parseTemaFilterParam(catalog.searchParams.get('temas')), ['tema-1']);
