@@ -290,6 +290,7 @@ const UNIT_LABELS: Record<LibraryConsumptionUnit, string> = {
   capitulos: 'Capítulos',
   episodios: 'Episódios',
   minutos: 'Minutos',
+  segundos: 'Áudio',
   percentual: 'Progresso em %',
 };
 

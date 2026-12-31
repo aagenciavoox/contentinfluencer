@@ -33,6 +33,7 @@ function collectTests(dir: string, out: string[] = []): string[] {
 const discovered = [
   ...collectTests(srcDir),
   join(rootDir, 'supabase', 'functions', 'transcrever', 'handler.test.ts'),
+  join(rootDir, 'supabase', 'functions', 'folbit-integration', 'handler.test.ts'),
 ]
   .map(abs => ({ abs, rel: relative(rootDir, abs).replace(/\\/g, '/') }))
   .filter(({ rel }) => !TSX_TESTS.has(rel))

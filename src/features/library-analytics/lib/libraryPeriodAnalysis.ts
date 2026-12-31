@@ -42,7 +42,7 @@ export const LIBRARY_FORMATS: ReadonlyArray<{ id: Exclude<LibraryFormatFilter, '
   { id: 'anime', label: 'Animes', singular: 'Anime', unit: 'episodios' },
 ];
 
-const UNIT_ORDER: readonly LibraryConsumptionUnit[] = ['paginas', 'capitulos', 'episodios', 'minutos', 'percentual'];
+const UNIT_ORDER: readonly LibraryConsumptionUnit[] = ['paginas', 'capitulos', 'episodios', 'minutos', 'segundos', 'percentual'];
 
 const OUTRO_FORMAT = { id: 'outro' as const, label: 'Outros', singular: 'Outro', unit: 'percentual' as LibraryConsumptionUnit };
 
@@ -653,6 +653,7 @@ export function formatUnitAmount(unit: LibraryConsumptionUnit, amount: number, m
   if (unit === 'paginas') return `${formatted} ${amount === 1 ? 'página' : 'páginas'}`;
   if (unit === 'capitulos') return `${formatted} ${amount === 1 ? 'capítulo' : 'capítulos'}`;
   if (unit === 'minutos') return formatDuration(amount);
+  if (unit === 'segundos') return formatDuration(Math.max(1, Math.round(amount / 60)));
   const episodes = `${formatted} ${amount === 1 ? 'episódio' : 'episódios'}`;
   return minutes && minutes > 0 ? `${episodes} · ${formatDuration(minutes)}` : episodes;
 }
@@ -684,6 +685,13 @@ export function formatConsumption(row: Pick<LibraryFormatRow, 'unit' | 'amount' 
 
 export function formatProgress(current: number, total: number, unit: LibraryConsumptionUnit) {
   if (unit === 'percentual') return current > 0 ? `${current.toLocaleString('pt-BR')}%` : '—';
+  if (unit === 'segundos') {
+    const currentMin = Math.round(current / 60);
+    const totalMin = Math.round(total / 60);
+    if (total > 0) return `${formatDuration(currentMin)} / ${formatDuration(totalMin)}`;
+    if (current > 0) return formatDuration(Math.max(1, currentMin));
+    return '—';
+  }
   const label = unit === 'paginas' ? 'páginas' : unit === 'capitulos' ? 'capítulos' : unit === 'minutos' ? 'min' : 'episódios';
   if (total > 0) return `${current.toLocaleString('pt-BR')} / ${total.toLocaleString('pt-BR')} ${label}`;
   if (current > 0) return `${current.toLocaleString('pt-BR')} ${label}`;

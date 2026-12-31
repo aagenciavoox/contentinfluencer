@@ -50,6 +50,10 @@ import { createIdeaContent } from '../../contents/lib/creationContent';
 import { pilarEscolhidoDaBiblioteca } from '../lib/pilarDeItemDaBiblioteca';
 import { LibrarySectionTabs } from '../components/LibrarySectionTabs';
 import { LibraryCreateForm, type LibraryCreateFormValue } from '../components/LibraryCreateForm';
+import { FolbitCatalogPicker } from '../components/FolbitCatalogPicker';
+import { getFolbitConnectionStatus } from '../lib/folbitBridge';
+import type { FolbitCreateFormPatch } from '../lib/folbitCatalogMap';
+import type { FolbitClassification, FolbitExternalLink, FormatoLeitura } from '../../../lib/databaseTypes';
 
 type StatusLeitura = BibliotecaItem['status'];
 type GeneroLivro = string;
@@ -74,6 +78,7 @@ interface NovoLivroForm {
   generos: GeneroLivro[];
   capaUrl: string;
   statusLeitura: StatusLeitura;
+  formatoLeitura: FormatoLeitura | null;
   tagsPersonalizadas: string[];
   editora: string;
   anoPublicacao: string;
@@ -81,6 +86,7 @@ interface NovoLivroForm {
   idioma: string;
   traducao: string;
   serieColecao: string;
+  volumeSerie: string;
   colecaoStatus: 'sim' | 'nao';
   colecaoNome: string;
   generoAutor: string;
@@ -97,6 +103,9 @@ interface NovoLivroForm {
   fazParteDeSerie: 'sim' | 'nao';
   nomeDaSerie: string;
   avaliacao: '' | '1' | '2' | '3' | '4' | '5';
+  totalPaginas: number | null;
+  classificacoesBibliograficas: FolbitClassification[];
+  folbitVinculo: FolbitExternalLink | null;
 }
 
 
@@ -196,6 +205,7 @@ const INITIAL_FORM: NovoLivroForm = {
   generos: [],
   capaUrl: '',
   statusLeitura: STATUS_BY_TYPE.livro[0],
+  formatoLeitura: null,
   tagsPersonalizadas: [],
   editora: '',
   anoPublicacao: '',
@@ -203,6 +213,7 @@ const INITIAL_FORM: NovoLivroForm = {
   idioma: '',
   traducao: '',
   serieColecao: '',
+  volumeSerie: '',
   colecaoStatus: 'nao',
   colecaoNome: '',
   generoAutor: '',
@@ -219,6 +230,9 @@ const INITIAL_FORM: NovoLivroForm = {
   fazParteDeSerie: 'nao',
   nomeDaSerie: '',
   avaliacao: '',
+  totalPaginas: null,
+  classificacoesBibliograficas: [],
+  folbitVinculo: null,
 };
 
 export function LibraryPage() {
@@ -229,6 +243,18 @@ export function LibraryPage() {
   const isMobile = useIsMobile();
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<NovoLivroForm>(INITIAL_FORM);
+  const [folbitConnected, setFolbitConnected] = useState(false);
+
+  useEffect(() => {
+    if (!modalAberto || !user?.id) return;
+    let cancelled = false;
+    void getFolbitConnectionStatus().then(status => {
+      if (!cancelled) setFolbitConnected(Boolean(status.available && status.connected));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [modalAberto, user?.id]);
 
   // Filtros, busca, ordem e página moram no endereço: voltar de uma obra devolve a mesma grade.
   const filtroTipo = tipoDaUrl(searchParams.get('tipo'));
@@ -504,6 +530,27 @@ export function LibraryPage() {
     }));
   };
 
+  const handleSelectFolbit = (patch: FolbitCreateFormPatch) => {
+    setForm(prev => {
+      const nextTipo = patch.tipo ?? prev.tipo;
+      const statusValidos = STATUS_BY_TYPE[nextTipo];
+      return {
+        ...prev,
+        ...patch,
+        tipo: nextTipo,
+        statusLeitura: statusValidos.includes(prev.statusLeitura) ? prev.statusLeitura : statusValidos[0],
+      };
+    });
+  };
+
+  const handleClearFolbitLink = () => {
+    setForm(prev => ({
+      ...prev,
+      folbitVinculo: null,
+      classificacoesBibliograficas: [],
+    }));
+  };
+
   const [criando, setCriando] = useState(false);
   const handleCriarLivro = async () => {
     if (!form.titulo.trim() || criando) return;
@@ -513,7 +560,9 @@ export function LibraryPage() {
         ? (form.duracao ? Number(form.duracao) : null)
         : form.tipo === 'série' || form.tipo === 'anime'
           ? (form.episodios ? Number(form.episodios) : null)
-          : null;
+          : form.formatoLeitura === 'audiobook'
+            ? null
+            : form.totalPaginas;
 
     const metadata: BibliotecaItemMeta = {
       editora: form.editora,
@@ -522,6 +571,7 @@ export function LibraryPage() {
       idioma: form.idioma,
       traducao: form.traducao,
       serieColecao: form.serieColecao || form.nomeDaSerie,
+      volumeSerie: form.volumeSerie || undefined,
       colecaoStatus: form.colecaoStatus,
       colecaoNome: form.colecaoNome,
       generoAutor: form.generoAutor,
@@ -540,6 +590,10 @@ export function LibraryPage() {
       tagsPersonalizadas: form.tagsPersonalizadas,
     };
 
+    const capaCustomizadaUsuario = Boolean(
+      form.capaUrl.trim() && form.capaUrl.includes('/library-covers/'),
+    );
+
     const novoLivro: BibliotecaItem = {
       id: generateUUID(),
       userId: '',
@@ -556,6 +610,13 @@ export function LibraryPage() {
       potencialConteudo: null,
       totalPaginas,
       paginasLidas: null,
+      ...(form.formatoLeitura ? { formatoLeitura: form.formatoLeitura } : {}),
+      ...(form.formatoLeitura === 'audiobook' ? { unidadeProgresso: 'segundos' as const } : {}),
+      ...(capaCustomizadaUsuario ? { capaCustomizadaUsuario: true } : {}),
+      ...(form.classificacoesBibliograficas.length > 0
+        ? { classificacoesBibliograficas: form.classificacoesBibliograficas }
+        : {}),
+      ...(form.folbitVinculo ? { folbitVinculo: form.folbitVinculo } : {}),
       anotacoes: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -620,6 +681,14 @@ export function LibraryPage() {
       ? `${libraryTotal.toLocaleString('pt-BR')} de ${contarObras(contagem.obras)}`
       : contarObras(libraryTotal);
 
+  const existingFolbitWorkIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of state.bibliotecaItems) {
+      if (item.folbitVinculo?.externalWorkId) ids.add(item.folbitVinculo.externalWorkId);
+    }
+    return ids;
+  }, [state.bibliotecaItems]);
+
   const createFormNode = (
     <LibraryCreateForm
       value={form}
@@ -632,6 +701,17 @@ export function LibraryPage() {
       creatorLabel={selectedTypeConfig.creatorLabel}
       creatorPlaceholder={selectedTypeConfig.creatorPlaceholder}
       typeLabel={selectedTypeConfig.label}
+      folbitSlot={
+        folbitConnected ? (
+          <FolbitCatalogPicker
+            selectedLink={form.folbitVinculo}
+            selectedTitle={form.titulo}
+            existingWorkIds={existingFolbitWorkIds}
+            onSelect={handleSelectFolbit}
+            onClearLink={handleClearFolbitLink}
+          />
+        ) : null
+      }
     />
   );
 

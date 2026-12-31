@@ -1,10 +1,11 @@
 import { Text } from '../../../components/ui/Text';
 import type { ReactNode } from 'react';
-import { Ban, BookOpen, BookOpenText, Check, Clapperboard, Clock, Film, LucideIcon, MessageSquare, Tv } from 'lucide-react';
-import type { BibliotecaItem } from '../../../lib/databaseTypes';
+import { Ban, BookOpen, BookOpenText, Check, Clapperboard, Clock, Film, Headphones, LucideIcon, MessageSquare, Smartphone, Tv } from 'lucide-react';
+import type { BibliotecaItem, FormatoLeitura } from '../../../lib/databaseTypes';
 import { TagSelect, type TagSelectOption } from '../../../components/ui/TagSelect';
 import { cn } from '../../../lib/utils';
 import { CoverUploadField } from './CoverUploadField';
+import { isBibliographicType } from '../lib/folbitCatalogMap';
 
 type BibliotecaTipo = BibliotecaItem['tipo'];
 type StatusLeitura = BibliotecaItem['status'];
@@ -16,6 +17,12 @@ const CREATE_TYPES: { tipo: BibliotecaTipo; label: string; icon: LucideIcon }[] 
   { tipo: 'anime', label: 'Anime', icon: Clapperboard },
   { tipo: 'manga', label: 'Mangá', icon: BookOpenText },
   { tipo: 'quadrinho', label: 'Quadrinho', icon: MessageSquare },
+];
+
+const READING_FORMATS: { value: FormatoLeitura; label: string; icon: LucideIcon }[] = [
+  { value: 'physical', label: 'Físico', icon: BookOpen },
+  { value: 'ebook', label: 'E-book', icon: Smartphone },
+  { value: 'audiobook', label: 'Audiobook', icon: Headphones },
 ];
 
 const STATUS_ICONS: Partial<Record<StatusLeitura, LucideIcon>> = {
@@ -40,6 +47,7 @@ export interface LibraryCreateFormValue {
   autor: string;
   capaUrl: string;
   statusLeitura: StatusLeitura;
+  formatoLeitura?: FormatoLeitura | null;
   generos: string[];
   tagsPersonalizadas: string[];
 }
@@ -55,6 +63,7 @@ interface LibraryCreateFormProps {
   creatorLabel: string;
   creatorPlaceholder: string;
   typeLabel: string;
+  folbitSlot?: ReactNode;
 }
 
 function FieldLabel({ children, optional, htmlFor }: { children: ReactNode; optional?: boolean; htmlFor?: string }) {
@@ -79,7 +88,10 @@ export function LibraryCreateForm({
   creatorLabel,
   creatorPlaceholder,
   typeLabel,
+  folbitSlot,
 }: LibraryCreateFormProps) {
+  const showBibliographicExtras = isBibliographicType(value.tipo);
+
   return (
     <div className="stack-lg">
       <div>
@@ -111,6 +123,8 @@ export function LibraryCreateForm({
           })}
         </div>
       </div>
+
+      {showBibliographicExtras && folbitSlot ? folbitSlot : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         <div>
@@ -171,6 +185,32 @@ export function LibraryCreateForm({
           })}
         </div>
       </div>
+
+      {showBibliographicExtras ? (
+        <div>
+          <FieldLabel optional>Formato lido</FieldLabel>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Formato lido">
+            {READING_FORMATS.map(({ value: fmt, label, icon: Icon }) => {
+              const active = value.formatoLeitura === fmt;
+              return (
+                <button
+                  key={fmt}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onPatch({ formatoLeitura: active ? null : fmt })}
+                  className={cn(
+                    'inline-flex items-center gap-2 rounded-full border px-4 py-2 t-body-strong transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                    active ? SELECTED : IDLE,
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       <div>
         <FieldLabel optional>Gêneros</FieldLabel>

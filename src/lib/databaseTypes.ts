@@ -437,6 +437,45 @@ export interface Anotacao {
 
 export type BookProgress = Required<Pick<BibliotecaItem, 'paginasLidas' | 'totalPaginas' | 'percentualLido'>>;
 
+export type FormatoLeitura = 'physical' | 'ebook' | 'audiobook';
+
+export interface FolbitClassification {
+  scheme: 'thema' | 'arco';
+  code: string;
+  label: string;
+  version: string;
+  source_level: 'work' | 'edition';
+  is_primary?: boolean;
+}
+
+export interface FolbitAuthorCredit {
+  author_id?: string | null;
+  name: string;
+  role: 'author' | 'coauthor' | 'translator' | 'illustrator' | 'editor' | 'narrator' | 'contributor';
+}
+
+export interface FolbitCoverAsset {
+  asset_id: string;
+  url: string;
+  url_type: 'public_stable' | 'signed_renewable';
+  expires_at?: string | null;
+  etag?: string | null;
+}
+
+export interface FolbitExternalLink {
+  provider: 'folbit';
+  externalWorkId: string;
+  externalEditionId: string | null;
+  matchMethod: 'selected_on_create' | 'manual_link' | 'reconciled_isbn' | 'reconciled_title_author';
+  editionFormat: FormatoLeitura | null;
+  authorsStructured: FolbitAuthorCredit[];
+  coverAsset: FolbitCoverAsset | null;
+  classifications: FolbitClassification[];
+  bibliographicSnapshot?: Record<string, unknown> | null;
+  externalEtag?: string | null;
+  externalUpdatedAt?: string | null;
+}
+
 export interface BibliotecaItem {
   id: string;
   userId: string;
@@ -469,6 +508,14 @@ export interface BibliotecaItem {
   metaDataInicio?: string | null;
   metaDataFim?: string | null;
   metaProgressoInicial?: number | null;
+  /** Formato efetivamente lido (null quando não informado). */
+  formatoLeitura?: FormatoLeitura | null;
+  /** Marca capa customizada enviada no Criaki para não ser sobrescrita em sync bibliográfico. */
+  capaCustomizadaUsuario?: boolean;
+  /** Classificações estruturadas Thema + ARCO recebidas do Folbit (nunca misturadas em tags livres). */
+  classificacoesBibliograficas?: FolbitClassification[];
+  /** Vínculo opcional com obra/edição do Folbit (preserva biblioteca_items.id interno). */
+  folbitVinculo?: FolbitExternalLink | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -482,7 +529,7 @@ export interface BibliotecaItem {
   progressoEventos?: BibliotecaProgressoEvento[];
 }
 
-export type BibliotecaUnidadeProgresso = 'paginas' | 'capitulos' | 'episodios' | 'minutos' | 'percentual';
+export type BibliotecaUnidadeProgresso = 'paginas' | 'capitulos' | 'episodios' | 'minutos' | 'segundos' | 'percentual';
 
 export interface BibliotecaProgressoEvento {
   id: string;
@@ -510,6 +557,7 @@ export interface BibliotecaItemMeta {
   idioma?: string;
   traducao?: string;
   serieColecao?: string;
+  volumeSerie?: string;
   colecaoStatus?: 'sim' | 'nao';
   colecaoNome?: string;
   generoAutor?: string;

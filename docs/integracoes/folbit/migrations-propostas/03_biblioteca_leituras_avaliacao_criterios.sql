@@ -1,18 +1,21 @@
 -- ============================================================================
--- PROPOSTA 03: Ciclos de leitura / releitura + Avaliação literária de 6 critérios
--- NÃO APLICAR EM PRODUÇÃO SEM APROVAÇÃO E TESTES EM AMBIENTE ISOLADO.
+-- Folbit ↔ Criaki (3/4): Ciclos de leitura/releitura + Avaliação de 6 critérios
+-- Migration aditiva preparada para revisão (NÃO aplicar sem aprovação).
 -- ============================================================================
 -- Princípios:
 -- 1. Um ciclo independente por leitura/releitura sem duplicar `biblioteca_items`.
--- 2. Avaliação preserva os 6 critérios (0..5 em passos de 0,5) com `0` distinto de `NULL`,
---    `rating_mean` exata sobre os critérios preenchidos e `rating_legacy` preservado.
--- 3. Backfill aditivo do Ciclo 1 sem inventar datas, formatos ou releituras.
--- 4. Projeção automática do ciclo ativo sobre `biblioteca_items` para manter
---    desktop, mobile, analytics, projetos e MCP 100% compatíveis.
+-- 2. Avaliação preserva integralmente os 6 critérios (0..5 em passos de 0,5)
+--    distinguindo `0` de `NULL`, com `rating_mean` exata sobre os preenchidos.
+-- 3. `rating_legacy` mantém compatibilidade estrita com a escala 1..5 existente
+--    em `public.biblioteca_items.avaliacao` (`CHECK (avaliacao >= 1 AND avaliacao <= 5)`):
+--    quando `rating_mean < 0.5` (ex.: critérios avaliados com 0), `rating_mean` = 0,
+--    `rating_method` = 'criteria', e `rating_legacy` permanece NULL para não violar
+--    a constraint 1..5 nem distorcer nota 0 em 1 estrela.
+-- 4. Backfill aditivo do Ciclo 1 sem inventar datas, formatos, releituras ou
+--    histórico diário a partir do progresso acumulado.
 
 create sequence if not exists public.biblioteca_sync_seq as bigint start with 1 increment by 1;
 
--- 1) Validação e cálculo da média dos 6 critérios literários (sem arredondar para inteiro)
 create or replace function public.normalizar_rating_criteria(raw jsonb)
 returns jsonb
 language plpgsql
@@ -68,19 +71,16 @@ begin
   if contagem = 0 then
     return null;
   end if;
-  -- Mantém precisão decimal exata (até 4 casas), nunca arredondando para inteiro
   return round(soma / contagem, 4);
 end;
 $$;
 
--- 2) Tabela de ciclos de leitura / releitura
 create table if not exists public.biblioteca_leituras (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   item_id text not null references public.biblioteca_items (id) on delete cascade,
   cycle_number integer not null default 1 check (cycle_number >= 1),
   is_reread boolean generated always as (cycle_number > 1) stored,
-  -- Edição específica lida neste ciclo (permite releitura em outro formato/edição do Folbit)
   external_edition_id text,
   status text not null default 'Quero ler' check (
     status in ('Quero ler', 'Lendo', 'Pausado', 'Lido', 'Abandonado')
@@ -88,12 +88,10 @@ create table if not exists public.biblioteca_leituras (
   reading_format text check (
     reading_format is null or reading_format in ('physical', 'ebook', 'audiobook')
   ),
-  -- Datas civis reais (sem deslocamento de fuso UTC) + timezone IANA do leitor
   started_on date,
   finished_on date,
   abandoned_on date,
   timezone text not null default 'America/Sao_Paulo',
-  -- Unidade canônica do ciclo (audiobook usa 'seconds')
   progress_unit text not null default 'pages' check (
     progress_unit in ('pages', 'chapters', 'percent', 'seconds')
   ),
@@ -102,15 +100,14 @@ create table if not exists public.biblioteca_leituras (
   progress_percent smallint check (
     progress_percent is null or (progress_percent >= 0 and progress_percent <= 100)
   ),
-  -- Avaliação literária por ciclo (6 critérios preservados integralmente)
+  -- Avaliação literária por ciclo (6 critérios preservados + rating_legacy compatível 1..5)
   rating_schema_version text not null default '1.0',
   rating_scale_max smallint not null default 5 check (rating_scale_max = 5),
   rating_method text not null default 'none' check (rating_method in ('criteria', 'direct', 'none')),
   rating_criteria jsonb not null default '{"personagens":null,"escrita":null,"cenario":null,"divertimento":null,"envolvimento":null,"plot":null}'::jsonb,
   rating_mean numeric(5, 4) check (rating_mean is null or (rating_mean >= 0 and rating_mean <= 5)),
-  rating_legacy smallint check (rating_legacy is null or (rating_legacy >= 0 and rating_legacy <= 5)),
+  rating_legacy smallint check (rating_legacy is null or (rating_legacy >= 1 and rating_legacy <= 5)),
   rating_updated_at timestamptz,
-  -- Controle de revisão e sincronização incremental resistente a commits concorrentes
   revision integer not null default 1 check (revision >= 1),
   commit_txid xid8 not null default pg_current_xact_id(),
   sync_seq bigint not null default nextval('public.biblioteca_sync_seq'),
@@ -165,7 +162,6 @@ create policy "biblioteca_leituras_delete_own"
   to authenticated
   using ((select auth.uid()) = user_id);
 
--- 3) Trigger de integridade de avaliação + incremento de revisão/sync_seq
 create or replace function public.biblioteca_leituras_before_write()
 returns trigger
 language plpgsql
@@ -182,9 +178,14 @@ begin
   if computed_mean is not null then
     new.rating_method := 'criteria';
     new.rating_mean := computed_mean;
-    -- Mantém rating_legacy coerente quando não explicitado, preservando zero se média = 0
+    -- Compatibilidade estrita com escala legada 1..5 de biblioteca_items.avaliacao:
+    -- Se média < 0.5 (ex.: critérios = 0), mantém rating_legacy = NULL (sem inventar 1 nem gravar 0).
     if new.rating_legacy is null then
-      new.rating_legacy := least(5, greatest(0, round(computed_mean)::smallint));
+      if computed_mean >= 0.5 then
+        new.rating_legacy := least(5, greatest(1, round(computed_mean)::smallint));
+      else
+        new.rating_legacy := null;
+      end if;
     end if;
   elsif new.rating_legacy is not null then
     new.rating_method := 'direct';
@@ -211,8 +212,7 @@ create trigger trg_biblioteca_leituras_before_write
   for each row
   execute function public.biblioteca_leituras_before_write();
 
--- 4) Backfill idempotente e não destrutivo do Ciclo 1 para itens bibliográficos legados.
---    Não inventa datas ausentes, não inventa formato lido e não inventa releituras.
+-- Backfill idempotente e não destrutivo do Ciclo 1 (apenas obras bibliográficas)
 insert into public.biblioteca_leituras (
   user_id,
   item_id,
@@ -272,14 +272,14 @@ select
   bi.percentual_lido,
   case
     when public.calcular_media_rating_criteria(public.normalizar_rating_criteria(bi.avaliacao_criterios)) is not null then 'criteria'
-    when bi.avaliacao is not null then 'direct'
+    when bi.avaliacao between 1 and 5 then 'direct'
     else 'none'
   end as rating_method,
   public.normalizar_rating_criteria(bi.avaliacao_criterios),
   public.calcular_media_rating_criteria(public.normalizar_rating_criteria(bi.avaliacao_criterios)),
-  bi.avaliacao::smallint,
+  case when bi.avaliacao between 1 and 5 then bi.avaliacao::smallint else null end,
   case
-    when bi.avaliacao_criterios is not null or bi.avaliacao is not null then bi.updated_at
+    when bi.avaliacao_criterios is not null or (bi.avaliacao between 1 and 5) then bi.updated_at
     else null
   end as rating_updated_at,
   bi.created_at,
@@ -292,8 +292,7 @@ where bi.tipo in ('livro', 'quadrinho', 'manga')
     where bl.item_id = bi.id and bl.cycle_number = 1
   );
 
--- 5) Projeção do ciclo ativo de volta para `biblioteca_items` (retrocompatibilidade)
---    Mantém telas atuais, library-analytics, projetos e MCP operando sobre o ciclo mais recente.
+-- Projeção do ciclo ativo de volta em `biblioteca_items` (mantém telas/analytics/MCP compatíveis)
 create or replace function public.projetar_ciclo_ativo_em_biblioteca_items()
 returns trigger
 language plpgsql
@@ -315,7 +314,6 @@ begin
     return new;
   end if;
 
-  -- Recompõe objeto compacto de critérios somente com valores preenchidos (compatível com lerAvaliacaoCriterios)
   select coalesce(jsonb_object_agg(k, v), null)
     into criterios_nao_nulos
     from jsonb_each(ativo.rating_criteria) as e(k, v)
@@ -326,7 +324,7 @@ begin
          formato_leitura_padrao = ativo.reading_format,
          data_inicio = case when ativo.started_on is not null then (ativo.started_on::text || 'T00:00:00Z')::timestamptz else null end,
          data_fim = case when ativo.finished_on is not null then (ativo.finished_on::text || 'T00:00:00Z')::timestamptz else null end,
-         avaliacao = ativo.rating_legacy,
+         avaliacao = ativo.rating_legacy, -- garantidamente NULL ou 1..5
          avaliacao_criterios = criterios_nao_nulos,
          paginas_lidas = case
            when ativo.progress_unit = 'percent' then paginas_lidas
@@ -357,3 +355,5 @@ create trigger trg_projetar_ciclo_ativo
   after insert or update on public.biblioteca_leituras
   for each row
   execute function public.projetar_ciclo_ativo_em_biblioteca_items();
+
+notify pgrst, 'reload schema';

@@ -96,6 +96,17 @@ export function formatarProgressoUnidade(
   unidade: BibliotecaUnidadeProgresso,
 ): string {
   if (unidade === 'percentual') return `${atual}%`;
+  if (unidade === 'segundos') {
+    const fmt = (sec: number) => {
+      const mins = Math.round(sec / 60);
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      if (h > 0 && m > 0) return `${h}h ${m}min`;
+      if (h > 0) return `${h}h`;
+      return `${m}min`;
+    };
+    return total != null && total > 0 ? `${fmt(atual)} / ${fmt(total)}` : fmt(atual);
+  }
   if (total != null && total > 0) {
     if (unidade === 'capitulos') return `${atual} / ${total} caps.`;
     if (unidade === 'episodios') return `${atual} / ${total} eps.`;

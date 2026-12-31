@@ -280,7 +280,7 @@ describe('3. Avaliação literária de 6 critérios (0 vs null, média exata, re
     assert.equal(zeroRating.rating_method, 'criteria');
     assert.equal(zeroRating.rating_criteria.personagens, 0);
     assert.equal(zeroRating.rating_mean, 0);
-    assert.equal(zeroRating.rating_legacy, 0);
+    assert.equal(zeroRating.rating_legacy, null);
   });
 
   it('em avaliação direta (legada), mantém todos os 6 critérios como null sem preenchê-los com a nota geral', () => {

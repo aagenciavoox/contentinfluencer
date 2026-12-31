@@ -213,9 +213,15 @@ export function buildLiteraryRating({ criteria = null, legacyRating = null, upda
 
   if (filledValues.length > 0) {
     const exactMean = Number((filledValues.reduce((acc, v) => acc + v, 0) / filledValues.length).toFixed(4));
-    const resolvedLegacy = legacyRating !== null && legacyRating !== undefined
-      ? legacyRating
-      : Math.min(5, Math.max(0, Math.round(exactMean)));
+    let resolvedLegacy = null;
+    if (legacyRating !== null && legacyRating !== undefined) {
+      if (!Number.isInteger(legacyRating) || legacyRating < 1 || legacyRating > 5) {
+        throw new Error(`rating_legacy inválido (escala 1..5): ${legacyRating}`);
+      }
+      resolvedLegacy = legacyRating;
+    } else if (exactMean >= 0.5) {
+      resolvedLegacy = Math.min(5, Math.max(1, Math.round(exactMean)));
+    }
     return {
       rating_schema_version: '1.0',
       rating_scale_max: 5,
@@ -228,8 +234,8 @@ export function buildLiteraryRating({ criteria = null, legacyRating = null, upda
   }
 
   if (legacyRating !== null && legacyRating !== undefined) {
-    if (!Number.isInteger(legacyRating) || legacyRating < 0 || legacyRating > 5) {
-      throw new Error(`rating_legacy inválido: ${legacyRating}`);
+    if (!Number.isInteger(legacyRating) || legacyRating < 1 || legacyRating > 5) {
+      throw new Error(`rating_legacy inválido (escala 1..5): ${legacyRating}`);
     }
     return {
       rating_schema_version: '1.0',

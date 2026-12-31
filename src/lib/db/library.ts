@@ -213,7 +213,26 @@ export async function saveBibliotecaItem(
     meta_data_fim: item.metaDataFim ?? null,
     meta_progresso_inicial: item.metaProgressoInicial ?? null,
   };
-  let { error } = await supabase.from('biblioteca_items').upsert({ ...baseRow, ...metaCols });
+  const folbitCols = {
+    ...(item.ficha?.volumeSerie !== undefined ? { volume_serie: colunaTextoFicha(item.ficha.volumeSerie) } : {}),
+    ...(item.formatoLeitura !== undefined ? { formato_leitura_padrao: item.formatoLeitura } : {}),
+    ...(item.capaCustomizadaUsuario !== undefined ? { capa_customizada_usuario: Boolean(item.capaCustomizadaUsuario) } : {}),
+    ...(item.classificacoesBibliograficas !== undefined
+      ? { classificacoes_bibliograficas: item.classificacoesBibliograficas }
+      : {}),
+  };
+  let { error } = await supabase.from('biblioteca_items').upsert({ ...baseRow, ...metaCols, ...folbitCols });
+  if (
+    error
+    && (
+      isMissingNamedColumn(error.message ?? '', 'volume_serie')
+      || isMissingNamedColumn(error.message ?? '', 'formato_leitura_padrao')
+      || isMissingNamedColumn(error.message ?? '', 'capa_customizada_usuario')
+      || isMissingNamedColumn(error.message ?? '', 'classificacoes_bibliograficas')
+    )
+  ) {
+    ({ error } = await supabase.from('biblioteca_items').upsert({ ...baseRow, ...metaCols }));
+  }
   if (
     error
     && (
@@ -226,6 +245,28 @@ export async function saveBibliotecaItem(
     ({ error } = await supabase.from('biblioteca_items').upsert(baseRow));
   }
   if (error) throw new Error(`biblioteca_items: ${error.message}`);
+  if (item.folbitVinculo) {
+    try {
+      await supabase.from('biblioteca_vinculos_externos').insert({
+        user_id: item.userId,
+        item_id: item.id,
+        provider: 'folbit',
+        external_work_id: item.folbitVinculo.externalWorkId,
+        external_edition_id: item.folbitVinculo.externalEditionId,
+        match_method: item.folbitVinculo.matchMethod,
+        edition_format: item.folbitVinculo.editionFormat,
+        authors_structured: item.folbitVinculo.authorsStructured,
+        cover_asset: item.folbitVinculo.coverAsset,
+        classifications: item.folbitVinculo.classifications,
+        bibliographic_snapshot: item.folbitVinculo.bibliographicSnapshot ?? null,
+        external_etag: item.folbitVinculo.externalEtag ?? null,
+        external_updated_at: item.folbitVinculo.externalUpdatedAt ?? null,
+        last_synced_at: new Date().toISOString(),
+      });
+    } catch {
+      // Tabela opcional enquanto as migrations não foram aplicadas no banco.
+    }
+  }
   // Item novo (sem linha antes) com progresso também registra, a partir de zero.
   if (progressoAnterior !== undefined || (item.paginasLidas ?? 0) > 0 || (item.percentualLido ?? 0) > 0) {
     await registrarProgressoEvento(item, progressoAnterior ?? null, percentualAnterior ?? null);

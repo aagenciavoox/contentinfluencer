@@ -254,6 +254,7 @@ function fichaDaLinha(r: Row): BibliotecaItemMeta {
   texto('idioma', 'idioma');
   texto('traducao', 'traducao');
   texto('serie_colecao', 'serieColecao');
+  texto('volume_serie', 'volumeSerie');
   texto('colecao_nome', 'colecaoNome');
   texto('genero_autor', 'generoAutor');
   texto('pais_autor', 'paisAutor');
@@ -486,6 +487,16 @@ export const mp = {
     metaDataInicio: r.meta_data_inicio ?? null,
     metaDataFim: r.meta_data_fim ?? null,
     metaProgressoInicial: r.meta_progresso_inicial ?? null,
+    formatoLeitura:
+      r.formato_leitura_padrao === 'physical' ||
+      r.formato_leitura_padrao === 'ebook' ||
+      r.formato_leitura_padrao === 'audiobook'
+        ? r.formato_leitura_padrao
+        : null,
+    capaCustomizadaUsuario: Boolean(r.capa_customizada_usuario),
+    classificacoesBibliograficas: Array.isArray(r.classificacoes_bibliograficas)
+      ? r.classificacoes_bibliograficas
+      : [],
     createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at,
     generoIds: (r.item_generos || []).map((g: Row) => g.biblioteca_generos?.nome || g.genero_id),
     anotacoes: (r.anotacoes || []).filter((a: Row) => !a.deleted_at).map(mp.anotacao),
