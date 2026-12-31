@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.criaki-folbit.dev/schemas/v1/catalog-item.schema.json",
+  "title": "CatalogEditionRecord v1 (Folbit → Criaki)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "work_id",
+    "edition_id",
+    "title",
+    "authors",
+    "format",
+    "classifications",
+    "updated_at"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "work_id": { "type": "string", "minLength": 1 },
+    "edition_id": { "type": "string", "minLength": 1 },
+    "item_type": { "$ref": "common.schema.json#/$defs/BibliographicItemType" },
+    "title": { "type": "string", "minLength": 1 },
+    "subtitle": { "type": ["string", "null"] },
+    "authors": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/AuthorCredit" }
+    },
+    "cover": {
+      "oneOf": [
+        { "$ref": "common.schema.json#/$defs/CoverAsset" },
+        { "type": "null" }
+      ]
+    },
+    "isbn13": { "type": ["string", "null"], "pattern": "^[0-9]{13}$" },
+    "isbn10": { "type": ["string", "null"], "pattern": "^[0-9]{9}[0-9X]$" },
+    "publisher": { "type": ["string", "null"] },
+    "publication_year": { "type": ["integer", "null"], "minimum": 1000, "maximum": 2200 },
+    "language": { "type": ["string", "null"] },
+    "format": { "$ref": "common.schema.json#/$defs/ReadingFormat" },
+    "pages": { "type": ["integer", "null"], "minimum": 1 },
+    "audio_duration_seconds": { "type": ["integer", "null"], "minimum": 1 },
+    "series": {
+      "oneOf": [
+        { "$ref": "common.schema.json#/$defs/SeriesRef" },
+        { "type": "null" }
+      ]
+    },
+    "classifications": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/ClassificationItem" }
+    },
+    "etag": { "type": ["string", "null"] },
+    "updated_at": { "type": "string", "format": "date-time" }
+  }
+}

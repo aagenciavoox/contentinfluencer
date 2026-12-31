@@ -1,0 +1,451 @@
+{
+  "catalog_edition_physical": {
+    "schema_version": "1.0",
+    "work_id": "fb_wrk_01J9A0DUNA0001",
+    "edition_id": "fb_edn_01J9A0DUNA_PHYS",
+    "item_type": "livro",
+    "title": "Duna",
+    "subtitle": null,
+    "authors": [
+      { "author_id": "fb_aut_01HERBERT", "name": "Frank Herbert", "role": "author" },
+      { "author_id": "fb_aut_01ALEPH_TR", "name": "Maria do Carmo Zanini", "role": "translator" }
+    ],
+    "cover": {
+      "asset_id": "fb_cov_01DUNA_PHYS",
+      "url": "https://cdn.folbit.example/covers/fb_cov_01DUNA_PHYS.webp",
+      "url_type": "public_stable",
+      "expires_at": null,
+      "etag": "\"cov-duna-v2\""
+    },
+    "isbn13": "9788576573135",
+    "isbn10": "857657313X",
+    "publisher": "Aleph",
+    "publication_year": 2017,
+    "language": "pt-BR",
+    "format": "physical",
+    "pages": 680,
+    "audio_duration_seconds": null,
+    "series": {
+      "series_id": "fb_ser_01DUNA",
+      "name": "Crônicas de Duna",
+      "volume": "1"
+    },
+    "classifications": [
+      {
+        "scheme": "thema",
+        "code": "FL",
+        "label": "Ficção científica",
+        "version": "1.5",
+        "source_level": "work",
+        "is_primary": true
+      },
+      {
+        "scheme": "arco",
+        "code": "ARCO-FIC-SCIFI-EPICO",
+        "label": "Ficção científica épica e política",
+        "version": "2026.1",
+        "source_level": "edition",
+        "is_primary": false
+      }
+    ],
+    "etag": "\"edn-duna-phys-v4\"",
+    "updated_at": "2026-09-12T14:20:00Z"
+  },
+  "catalog_edition_audiobook": {
+    "schema_version": "1.0",
+    "work_id": "fb_wrk_01J9A0DUNA0001",
+    "edition_id": "fb_edn_01J9A0DUNA_AUDIO",
+    "item_type": "livro",
+    "title": "Duna",
+    "subtitle": "Edição em áudio integral",
+    "authors": [
+      { "author_id": "fb_aut_01HERBERT", "name": "Frank Herbert", "role": "author" },
+      { "author_id": "fb_aut_01NARRATOR", "name": "Narrador Fictício", "role": "narrator" }
+    ],
+    "cover": {
+      "asset_id": "fb_cov_01DUNA_AUDIO",
+      "url": "https://signed.folbit.example/covers/fb_cov_01DUNA_AUDIO.webp?sig=demo",
+      "url_type": "signed_renewable",
+      "expires_at": "2026-10-20T15:00:00Z",
+      "etag": "\"cov-duna-audio-v1\""
+    },
+    "isbn13": null,
+    "isbn10": null,
+    "publisher": "Editora Áudio Fictícia",
+    "publication_year": 2024,
+    "language": "pt-BR",
+    "format": "audiobook",
+    "pages": null,
+    "audio_duration_seconds": 75600,
+    "series": {
+      "series_id": "fb_ser_01DUNA",
+      "name": "Crônicas de Duna",
+      "volume": "1"
+    },
+    "classifications": [
+      {
+        "scheme": "thema",
+        "code": "FL",
+        "label": "Ficção científica",
+        "version": "1.5",
+        "source_level": "work",
+        "is_primary": true
+      }
+    ],
+    "etag": "\"edn-duna-audio-v1\"",
+    "updated_at": "2026-09-20T10:00:00Z"
+  },
+  "reading_cycle_criteria_with_zero_and_null": {
+    "schema_version": "1.0",
+    "reading_id": "11111111-1111-4111-8111-111111111111",
+    "criaki_item_id": "crk_item_duna_001",
+    "item_type": "livro",
+    "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+    "folbit_edition_id": "fb_edn_01J9A0DUNA_PHYS",
+    "cycle_number": 1,
+    "is_reread": false,
+    "status": "completed",
+    "substatus": null,
+    "reading_format": "physical",
+    "started_on": "2026-01-10",
+    "finished_on": "2026-01-24",
+    "abandoned_on": null,
+    "timezone": "America/Sao_Paulo",
+    "progress": {
+      "unit": "pages",
+      "current": 680,
+      "total": 680,
+      "percent": 100
+    },
+    "rating": {
+      "rating_schema_version": "1.0",
+      "rating_scale_max": 5,
+      "rating_method": "criteria",
+      "rating_criteria": {
+        "personagens": 4.5,
+        "escrita": 5,
+        "cenario": 5,
+        "divertimento": 0,
+        "envolvimento": 4,
+        "plot": null
+      },
+      "rating_mean": 3.7,
+      "rating_legacy": 4,
+      "rating_updated_at": "2026-01-24T22:10:00-03:00"
+    },
+    "unlinked_book_ref": null,
+    "revision": 2,
+    "updated_at": "2026-01-24T22:10:00-03:00",
+    "deleted_at": null
+  },
+  "reading_cycle_reread_audiobook": {
+    "schema_version": "1.0",
+    "reading_id": "22222222-2222-4222-8222-222222222222",
+    "criaki_item_id": "crk_item_duna_001",
+    "item_type": "livro",
+    "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+    "folbit_edition_id": "fb_edn_01J9A0DUNA_AUDIO",
+    "cycle_number": 2,
+    "is_reread": true,
+    "status": "in_progress",
+    "substatus": null,
+    "reading_format": "audiobook",
+    "started_on": "2026-10-12",
+    "finished_on": null,
+    "abandoned_on": null,
+    "timezone": "America/Sao_Paulo",
+    "progress": {
+      "unit": "seconds",
+      "current": 2700,
+      "total": 75600,
+      "percent": 4
+    },
+    "rating": {
+      "rating_schema_version": "1.0",
+      "rating_scale_max": 5,
+      "rating_method": "none",
+      "rating_criteria": {
+        "personagens": null,
+        "escrita": null,
+        "cenario": null,
+        "divertimento": null,
+        "envolvimento": null,
+        "plot": null
+      },
+      "rating_mean": null,
+      "rating_legacy": null,
+      "rating_updated_at": null
+    },
+    "unlinked_book_ref": null,
+    "revision": 1,
+    "updated_at": "2026-10-12T20:45:00-03:00",
+    "deleted_at": null
+  },
+  "reading_cycle_unlinked_direct_rating": {
+    "schema_version": "1.0",
+    "reading_id": "33333333-3333-4333-8333-333333333333",
+    "criaki_item_id": "crk_item_local_sem_folbit",
+    "item_type": "livro",
+    "folbit_work_id": null,
+    "folbit_edition_id": null,
+    "cycle_number": 1,
+    "is_reread": false,
+    "status": "completed",
+    "substatus": null,
+    "reading_format": null,
+    "started_on": "2026-08-01",
+    "finished_on": "2026-08-09",
+    "abandoned_on": null,
+    "timezone": "America/Sao_Paulo",
+    "progress": {
+      "unit": "percent",
+      "current": 100,
+      "total": 100,
+      "percent": 100
+    },
+    "rating": {
+      "rating_schema_version": "1.0",
+      "rating_scale_max": 5,
+      "rating_method": "direct",
+      "rating_criteria": {
+        "personagens": null,
+        "escrita": null,
+        "cenario": null,
+        "divertimento": null,
+        "envolvimento": null,
+        "plot": null
+      },
+      "rating_mean": null,
+      "rating_legacy": 5,
+      "rating_updated_at": "2026-08-09T19:00:00-03:00"
+    },
+    "unlinked_book_ref": {
+      "item_type": "livro",
+      "title": "Contos de Areia Fictícia",
+      "authors": ["Autora Independente Fictícia"],
+      "isbn": null,
+      "publisher": "Publicação Independente",
+      "publication_year": 2025,
+      "language": "pt-BR",
+      "pages": null,
+      "series_name": null,
+      "volume": null
+    },
+    "revision": 1,
+    "updated_at": "2026-08-09T19:00:00-03:00",
+    "deleted_at": null
+  },
+  "progress_event_pages_monday": {
+    "schema_version": "1.0",
+    "event_id": "aaaa1111-1111-4111-8111-111111111111",
+    "reading_id": "11111111-1111-4111-8111-111111111111",
+    "criaki_item_id": "crk_item_duna_001",
+    "item_type": "livro",
+    "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+    "folbit_edition_id": "fb_edn_01J9A0DUNA_PHYS",
+    "occurred_at": "2026-01-12T21:10:00-03:00",
+    "local_date": "2026-01-12",
+    "timezone": "America/Sao_Paulo",
+    "unit": "pages",
+    "position": 40,
+    "previous_position": 0,
+    "delta": 40,
+    "total": 680,
+    "duration_seconds": null,
+    "revision": 1,
+    "updated_at": "2026-01-12T21:10:05-03:00",
+    "deleted_at": null
+  },
+  "progress_event_pages_tuesday_late_night": {
+    "schema_version": "1.0",
+    "event_id": "aaaa2222-2222-4222-8222-222222222222",
+    "reading_id": "11111111-1111-4111-8111-111111111111",
+    "criaki_item_id": "crk_item_duna_001",
+    "item_type": "livro",
+    "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+    "folbit_edition_id": "fb_edn_01J9A0DUNA_PHYS",
+    "occurred_at": "2026-01-13T23:30:00-03:00",
+    "local_date": "2026-01-13",
+    "timezone": "America/Sao_Paulo",
+    "unit": "pages",
+    "position": 70,
+    "previous_position": 40,
+    "delta": 30,
+    "total": 680,
+    "duration_seconds": 2100,
+    "revision": 1,
+    "updated_at": "2026-01-14T11:00:00-03:00",
+    "deleted_at": null
+  },
+  "progress_event_audiobook_1_5x_speed": {
+    "schema_version": "1.0",
+    "event_id": "bbbb1111-1111-4111-8111-111111111111",
+    "reading_id": "22222222-2222-4222-8222-222222222222",
+    "criaki_item_id": "crk_item_duna_001",
+    "item_type": "livro",
+    "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+    "folbit_edition_id": "fb_edn_01J9A0DUNA_AUDIO",
+    "occurred_at": "2026-10-12T20:45:00-03:00",
+    "local_date": "2026-10-12",
+    "timezone": "America/Sao_Paulo",
+    "unit": "seconds",
+    "position": 2700,
+    "previous_position": 0,
+    "delta": 2700,
+    "total": 75600,
+    "duration_seconds": 1800,
+    "revision": 1,
+    "updated_at": "2026-10-12T20:45:00-03:00",
+    "deleted_at": null
+  },
+  "progress_event_tombstone_delete": {
+    "schema_version": "1.0",
+    "event_id": "aaaa3333-3333-4333-8333-333333333333",
+    "reading_id": "11111111-1111-4111-8111-111111111111",
+    "criaki_item_id": "crk_item_duna_001",
+    "item_type": "livro",
+    "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+    "folbit_edition_id": "fb_edn_01J9A0DUNA_PHYS",
+    "occurred_at": "2026-01-14T18:00:00-03:00",
+    "local_date": "2026-01-14",
+    "timezone": "America/Sao_Paulo",
+    "unit": "pages",
+    "position": 95,
+    "previous_position": 70,
+    "delta": 25,
+    "total": 680,
+    "duration_seconds": null,
+    "revision": 2,
+    "updated_at": "2026-01-15T09:10:00-03:00",
+    "deleted_at": "2026-01-15T09:10:00-03:00"
+  },
+  "sync_changes_response": {
+    "schema_version": "1.0",
+    "connection_id": "99999999-9999-4999-8999-999999999999",
+    "linked_only": false,
+    "resync_required": false,
+    "changes": [
+      {
+        "sync_seq": 1001,
+        "entity": "reading_cycle",
+        "action": "upsert",
+        "payload": {
+          "schema_version": "1.0",
+          "reading_id": "22222222-2222-4222-8222-222222222222",
+          "criaki_item_id": "crk_item_duna_001",
+          "item_type": "livro",
+          "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+          "folbit_edition_id": "fb_edn_01J9A0DUNA_AUDIO",
+          "cycle_number": 2,
+          "is_reread": true,
+          "status": "in_progress",
+          "substatus": null,
+          "reading_format": "audiobook",
+          "started_on": "2026-10-12",
+          "finished_on": null,
+          "abandoned_on": null,
+          "timezone": "America/Sao_Paulo",
+          "progress": {
+            "unit": "seconds",
+            "current": 2700,
+            "total": 75600,
+            "percent": 4
+          },
+          "rating": {
+            "rating_schema_version": "1.0",
+            "rating_scale_max": 5,
+            "rating_method": "none",
+            "rating_criteria": {
+              "personagens": null,
+              "escrita": null,
+              "cenario": null,
+              "divertimento": null,
+              "envolvimento": null,
+              "plot": null
+            },
+            "rating_mean": null,
+            "rating_legacy": null,
+            "rating_updated_at": null
+          },
+          "unlinked_book_ref": null,
+          "revision": 1,
+          "updated_at": "2026-10-12T20:45:00-03:00",
+          "deleted_at": null
+        }
+      },
+      {
+        "sync_seq": 1002,
+        "entity": "progress_event",
+        "action": "upsert",
+        "payload": {
+          "schema_version": "1.0",
+          "event_id": "bbbb1111-1111-4111-8111-111111111111",
+          "reading_id": "22222222-2222-4222-8222-222222222222",
+          "criaki_item_id": "crk_item_duna_001",
+          "item_type": "livro",
+          "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+          "folbit_edition_id": "fb_edn_01J9A0DUNA_AUDIO",
+          "occurred_at": "2026-10-12T20:45:00-03:00",
+          "local_date": "2026-10-12",
+          "timezone": "America/Sao_Paulo",
+          "unit": "seconds",
+          "position": 2700,
+          "previous_position": 0,
+          "delta": 2700,
+          "total": 75600,
+          "duration_seconds": 1800,
+          "revision": 1,
+          "updated_at": "2026-10-12T20:45:00-03:00",
+          "deleted_at": null
+        }
+      },
+      {
+        "sync_seq": 1003,
+        "entity": "progress_event",
+        "action": "delete",
+        "payload": {
+          "schema_version": "1.0",
+          "event_id": "aaaa3333-3333-4333-8333-333333333333",
+          "reading_id": "11111111-1111-4111-8111-111111111111",
+          "criaki_item_id": "crk_item_duna_001",
+          "item_type": "livro",
+          "folbit_work_id": "fb_wrk_01J9A0DUNA0001",
+          "folbit_edition_id": "fb_edn_01J9A0DUNA_PHYS",
+          "occurred_at": "2026-01-14T18:00:00-03:00",
+          "local_date": "2026-01-14",
+          "timezone": "America/Sao_Paulo",
+          "unit": "pages",
+          "position": 95,
+          "previous_position": 70,
+          "delta": 25,
+          "total": 680,
+          "duration_seconds": null,
+          "revision": 2,
+          "updated_at": "2026-01-15T09:10:00-03:00",
+          "deleted_at": "2026-01-15T09:10:00-03:00"
+        }
+      }
+    ],
+    "page": {
+      "next_cursor": "v1.eyJjb25uZWN0aW9uX2lkIjoiOTk5OTk5OTktOTk5OS00OTk5LTg5OTktOTk5OTk5OTk5OTk5IiwidHhpZCI6IjU1MDIwMCIsInNlcSI6MTAwM30.demo_sig",
+      "has_more": false
+    }
+  },
+  "webhook_notice_reading": {
+    "schema_version": "1.0",
+    "event_type": "reading.changes_available",
+    "connection_id": "99999999-9999-4999-8999-999999999999",
+    "subject": "crk_sub_01J9A0USER0001",
+    "latest_sync_seq": 1003,
+    "emitted_at": "2026-10-12T20:45:02Z"
+  },
+  "error_cursor_expired": {
+    "error": {
+      "code": "CURSOR_EXPIRED",
+      "message": "O cursor de sincronização expirou. Execute uma ressíncronia com resync=true.",
+      "retryable": false,
+      "details": { "action": "resync" },
+      "request_id": "req_01J9A0ERR0001"
+    }
+  }
+}

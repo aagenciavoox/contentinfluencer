@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.criaki-folbit.dev/schemas/v1/common.schema.json",
+  "title": "Tipos Comuns v1 (Folbit ↔ Criaki)",
+  "$defs": {
+    "BibliographicItemType": {
+      "type": "string",
+      "enum": ["livro", "quadrinho", "manga"]
+    },
+    "ReadingFormat": {
+      "type": ["string", "null"],
+      "enum": ["physical", "ebook", "audiobook", null]
+    },
+    "ReadingStatus": {
+      "type": "string",
+      "enum": ["not_started", "in_progress", "completed", "abandoned"]
+    },
+    "ReadingSubstatus": {
+      "type": ["string", "null"],
+      "enum": ["paused", null]
+    },
+    "ProgressUnit": {
+      "type": "string",
+      "enum": ["pages", "chapters", "percent", "seconds"]
+    },
+    "CursorPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["next_cursor", "has_more"],
+      "properties": {
+        "next_cursor": { "type": ["string", "null"] },
+        "has_more": { "type": "boolean" }
+      }
+    },
+    "ClassificationItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheme", "code", "label", "version", "source_level"],
+      "properties": {
+        "scheme": { "type": "string", "enum": ["thema", "arco"] },
+        "code": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "source_level": { "type": "string", "enum": ["work", "edition"] },
+        "is_primary": { "type": "boolean" }
+      }
+    },
+    "CoverAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "url", "url_type"],
+      "properties": {
+        "asset_id": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri" },
+        "url_type": { "type": "string", "enum": ["public_stable", "signed_renewable"] },
+        "expires_at": { "type": ["string", "null"], "format": "date-time" },
+        "etag": { "type": ["string", "null"] }
+      }
+    },
+    "AuthorCredit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "role"],
+      "properties": {
+        "author_id": { "type": ["string", "null"] },
+        "name": { "type": "string", "minLength": 1 },
+        "role": {
+          "type": "string",
+          "enum": ["author", "coauthor", "translator", "illustrator", "editor", "narrator", "contributor"]
+        }
+      }
+    },
+    "SeriesRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "series_id": { "type": ["string", "null"] },
+        "name": { "type": "string", "minLength": 1 },
+        "volume": { "type": ["string", "null"] }
+      }
+    },
+    "CriterionScore": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 5,
+      "multipleOf": 0.5
+    },
+    "RatingCriteria": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["personagens", "escrita", "cenario", "divertimento", "envolvimento", "plot"],
+      "properties": {
+        "personagens": { "$ref": "#/$defs/CriterionScore" },
+        "escrita": { "$ref": "#/$defs/CriterionScore" },
+        "cenario": { "$ref": "#/$defs/CriterionScore" },
+        "divertimento": { "$ref": "#/$defs/CriterionScore" },
+        "envolvimento": { "$ref": "#/$defs/CriterionScore" },
+        "plot": { "$ref": "#/$defs/CriterionScore" }
+      }
+    },
+    "LiteraryRating": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rating_schema_version",
+        "rating_scale_max",
+        "rating_method",
+        "rating_criteria",
+        "rating_mean",
+        "rating_legacy",
+        "rating_updated_at"
+      ],
+      "properties": {
+        "rating_schema_version": { "type": "string", "const": "1.0" },
+        "rating_scale_max": { "type": "integer", "const": 5 },
+        "rating_method": { "type": "string", "enum": ["criteria", "direct", "none"] },
+        "rating_criteria": { "$ref": "#/$defs/RatingCriteria" },
+        "rating_mean": { "type": ["number", "null"], "minimum": 0, "maximum": 5 },
+        "rating_legacy": { "type": ["integer", "null"], "minimum": 0, "maximum": 5 },
+        "rating_updated_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message", "retryable", "request_id"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "VALIDATION_ERROR",
+                "TOKEN_EXPIRED",
+                "TOKEN_REVOKED",
+                "TOKEN_REUSE_DETECTED",
+                "INSUFFICIENT_SCOPE",
+                "UNLINKED_CONSENT_REQUIRED",
+                "RESOURCE_NOT_FOUND",
+                "LINK_CONFLICT",
+                "INVALID_CURSOR",
+                "CURSOR_EXPIRED",
+                "RATE_LIMITED",
+                "UPSTREAM_UNAVAILABLE",
+                "INVALID_SIGNATURE"
+              ]
+            },
+            "message": { "type": "string", "minLength": 1 },
+            "retryable": { "type": "boolean" },
+            "details": { "type": ["object", "null"] },
+            "request_id": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

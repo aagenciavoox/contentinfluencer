@@ -1,0 +1,1442 @@
+openapi: 3.1.0
+info:
+  title: Contrato de Integração Folbit ↔ Criaki
+  version: 1.0.0
+  summary: Contrato bidirecional opcional, autorizado via OAuth 2.1 (PKCE S256), para compartilhamento de catálogo bibliográfico (Folbit → Criaki) e registros de leitura e avaliação (Criaki → Folbit).
+  description: |
+    Este contrato define dois conjuntos de endpoints independentes sob o modelo **Opção A (consultas nos dois sentidos com consentimento explícito)**:
+
+    - **Folbit Catalog API (`folbit:catalog.read`)**: consumida exclusivamente pelo backend do Criaki para buscar obras/edições do acervo autorizado do usuário, ler metadados bibliográficos (incluindo Thema + ARCO e capas) e reconciliar livros já existentes.
+    - **Criaki Reading API (`criaki:reading.read`)**: consumida exclusivamente pelo backend do Folbit para ler ciclos de leitura/releitura, avaliações por 6 critérios, eventos de progresso estáveis e tombstones via pull incremental com cursor opaco resistente a commits concorrentes.
+
+    ### Garantias de Privacidade e Fronteira de Domínio
+    - Contas nunca são vinculadas por e-mail; o vínculo usa `subject` opaco via OAuth 2.1.
+    - O Criaki nunca compartilha anotações, notas gerais, conteúdos, roteiros, ideias, planejamento, parcerias, potencial de conteúdo, dados pessoais sensíveis de autoria ou obras não bibliográficas (`filme`, `série`, `anime`, `outro`).
+    - O Folbit nunca compartilha localização física, estantes, posse ou exemplares e uma leitura no Criaki nunca cria exemplar físico automaticamente.
+    - Credenciais OAuth residem exclusivamente no servidor, nunca no frontend.
+
+servers:
+  - url: https://api.folbit.example/v1
+    description: Folbit Catalog API v1 (servidor de homologação/produção do Folbit)
+  - url: https://api.criaki.example/v1
+    description: Criaki Reading API v1 (Supabase Edge Function dedicada, separada do MCP)
+
+tags:
+  - name: OAuth2
+    description: Autorização OAuth 2.1 (Authorization Code + PKCE S256), rotação de refresh token e revogação mútua.
+  - name: FolbitCatalog
+    description: Endpoints do Folbit consumidos pelo backend do Criaki (`folbit:catalog.read`).
+  - name: CriakiReading
+    description: Endpoints do Criaki consumidos pelo backend do Folbit (`criaki:reading.read`).
+  - name: Webhooks
+    description: Avisos leves assinados via HMAC-SHA256 indicando disponibilidade de novas mudanças para pull incremental.
+
+paths:
+  /oauth/authorize:
+    get:
+      tags: [OAuth2]
+      operationId: oauthAuthorize
+      summary: Inicia o fluxo OAuth 2.1 Authorization Code + PKCE S256
+      description: Implementado independentemente pelo Authorization Server de cada aplicativo (Folbit para `folbit:catalog.read` e Criaki para `criaki:reading.read`).
+      parameters:
+        - name: response_type
+          in: query
+          required: true
+          schema:
+            type: string
+            const: code
+        - name: client_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: redirect_uri
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+        - name: scope
+          in: query
+          required: true
+          description: "Escopo mínimo solicitado: `folbit:catalog.read` (no Folbit) ou `criaki:reading.read` (no Criaki)."
+          schema:
+            type: string
+            enum:
+              - folbit:catalog.read
+              - criaki:reading.read
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 24
+        - name: code_challenge
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 43
+            maxLength: 128
+        - name: code_challenge_method
+          in: query
+          required: true
+          schema:
+            type: string
+            const: S256
+      responses:
+        "302":
+          description: Redireciona para `redirect_uri` com `code` e `state` após consentimento explícito.
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /oauth/token:
+    post:
+      tags: [OAuth2]
+      operationId: oauthToken
+      summary: Troca authorization code ou refresh token por tokens curtos com rotação obrigatória
+      description: |
+        - `access_token`: curta duração recomendada (900 a 3600 segundos).
+        - `refresh_token`: rotativo a cada uso. Reuso de um `refresh_token` já rotacionado deve revogar imediatamente toda a família de tokens da conexão (`TOKEN_REUSE_DETECTED`).
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              oneOf:
+                - type: object
+                  required: [grant_type, code, redirect_uri, client_id, code_verifier]
+                  properties:
+                    grant_type:
+                      type: string
+                      const: authorization_code
+                    code:
+                      type: string
+                    redirect_uri:
+                      type: string
+                      format: uri
+                    client_id:
+                      type: string
+                    client_secret:
+                      type: string
+                    code_verifier:
+                      type: string
+                      minLength: 43
+                      maxLength: 128
+                - type: object
+                  required: [grant_type, refresh_token, client_id]
+                  properties:
+                    grant_type:
+                      type: string
+                      const: refresh_token
+                    refresh_token:
+                      type: string
+                    client_id:
+                      type: string
+                    client_secret:
+                      type: string
+      responses:
+        "200":
+          description: Tokens emitidos com `subject` opaco e escopo concedido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthTokenResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /oauth/revoke:
+    post:
+      tags: [OAuth2]
+      operationId: oauthRevoke
+      summary: Revoga individualmente a conexão e invalida access/refresh tokens (RFC 7009)
+      description: |
+        Chamado quando o usuário desconecta em qualquer um dos dois aplicativos.
+        A revogação interrompe novos acessos nos dois sentidos sem excluir registros originais do usuário.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token, client_id]
+              properties:
+                token:
+                  type: string
+                token_type_hint:
+                  type: string
+                  enum: [access_token, refresh_token]
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                connection_id:
+                  type: string
+      responses:
+        "200":
+          description: Token e conexão revogados de forma idempotente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked]
+                properties:
+                  revoked:
+                    type: boolean
+                    const: true
+                  revoked_at:
+                    type: string
+                    format: date-time
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /catalog/search:
+    get:
+      tags: [FolbitCatalog]
+      operationId: searchFolbitCatalog
+      summary: Pesquisa obras e edições no acervo autorizado do usuário no Folbit
+      security:
+        - FolbitOAuth: [folbit:catalog.read]
+      parameters:
+        - name: q
+          in: query
+          description: Busca combinada por título, autoria ou ISBN.
+          schema:
+            type: string
+            maxLength: 200
+        - name: title
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: author
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: isbn
+          in: query
+          description: ISBN-10 ou ISBN-13 (com ou sem hífens).
+          schema:
+            type: string
+            maxLength: 32
+        - name: format
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReadingFormatNonNull"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lista paginada de obras/edições autorizadas (sem dados de exemplar, posse ou localização física).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogSearchResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /catalog/works/{work_id}:
+    get:
+      tags: [FolbitCatalog]
+      operationId: getFolbitWork
+      summary: Obtém detalhes de uma obra e suas edições disponíveis para seleção
+      security:
+        - FolbitOAuth: [folbit:catalog.read]
+      parameters:
+        - name: work_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Obra autorizada com lista de edições (para escolha explícita quando houver múltiplas edições/formatos).
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogWorkDetail"
+        "304":
+          description: Metadados inalterados.
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /catalog/editions/{edition_id}:
+    get:
+      tags: [FolbitCatalog]
+      operationId: getFolbitEdition
+      summary: Obtém metadados bibliográficos autorizados de uma edição específica
+      security:
+        - FolbitOAuth: [folbit:catalog.read]
+      parameters:
+        - name: edition_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Metadados autorizados da edição (com Thema + ARCO estruturados e referência de capa).
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogEditionRecord"
+        "304":
+          description: Metadados inalterados.
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /catalog/reconcile:
+    post:
+      tags: [FolbitCatalog]
+      operationId: reconcileFolbitCatalog
+      summary: Sugere correspondências no acervo do Folbit para livros já cadastrados no Criaki
+      description: Suporta até 50 itens por lote. Nunca altera o acervo nem cria exemplares.
+      security:
+        - FolbitOAuth: [folbit:catalog.read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CatalogReconcileRequest"
+      responses:
+        "200":
+          description: Candidatos rankeados por item local para confirmação explícita do usuário.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogReconcileResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /catalog/changes:
+    get:
+      tags: [FolbitCatalog]
+      operationId: listFolbitCatalogChanges
+      summary: Pull incremental de alterações bibliográficas (obras/edições) no Folbit
+      security:
+        - FolbitOAuth: [folbit:catalog.read]
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Alterações bibliográficas incrementais (incluindo `edition.merged` e `work.merged`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogChangesResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "410":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /reading/sync/changes:
+    get:
+      tags: [CriakiReading]
+      operationId: pullCriakiReadingChanges
+      summary: Pull incremental idempotente de ciclos de leitura, avaliações, eventos de progresso e tombstones
+      description: |
+        Endpoint principal consumido pelo backend do Folbit.
+        - Cursor opaco scoped à conexão/conta e resistente a commits concorrentes via watermark `(commit_txid, sync_seq)` limitado a `commit_txid < pg_snapshot_xmin(pg_current_snapshot())`.
+        - Apenas tipos bibliográficos (`livro`, `quadrinho`, `manga`) são incluídos; filmes, séries, animes e outros são sempre excluídos.
+        - `linked_only=false` só é permitido quando o usuário autorizou o compartilhamento de leituras ainda não vinculadas ao Folbit.
+      security:
+        - CriakiOAuth: [criaki:reading.read]
+      parameters:
+        - name: cursor
+          in: query
+          description: Cursor opaco retornado na resposta anterior. Omita (ou passe `resync=true`) para ressíncronia completa.
+          schema:
+            type: string
+        - name: resync
+          in: query
+          description: Quando `true`, inicia uma ressíncronia completa a partir da origem retornando um novo cursor consistente.
+          schema:
+            type: boolean
+            default: false
+        - name: linked_only
+          in: query
+          description: "`true` retorna apenas leituras vinculadas a obra/edição do Folbit; `false` inclui leituras bibliográficas ainda não vinculadas (sujeito ao consentimento da conexão)."
+          schema:
+            type: boolean
+            default: true
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
+      responses:
+        "200":
+          description: Lote ordenado de mudanças (`reading_cycle` e `progress_event`) com upserts e tombstones.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadingSyncChangesResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "410":
+          description: Cursor expirado ou fora da janela de retenção; o cliente deve executar `resync=true`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /reading/cycles:
+    get:
+      tags: [CriakiReading]
+      operationId: listCriakiReadingCycles
+      summary: Lista ciclos de leitura e releitura autorizados (bootstrap ou inspeção)
+      security:
+        - CriakiOAuth: [criaki:reading.read]
+      parameters:
+        - name: folbit_work_id
+          in: query
+          schema:
+            type: string
+        - name: folbit_edition_id
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReadingStatus"
+        - name: linked_only
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: include_deleted
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Lista paginada de ciclos de leitura/releitura.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [schema_version, data, page]
+                properties:
+                  schema_version:
+                    type: string
+                    const: "1.0"
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReadingCycle"
+                  page:
+                    $ref: "#/components/schemas/CursorPage"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /reading/events:
+    get:
+      tags: [CriakiReading]
+      operationId: listCriakiProgressEvents
+      summary: Lista eventos de progresso de um ciclo ou período
+      security:
+        - CriakiOAuth: [criaki:reading.read]
+      parameters:
+        - name: reading_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from_date
+          in: query
+          description: Data civil inicial (`YYYY-MM-DD`).
+          schema:
+            type: string
+            format: date
+        - name: to_date
+          in: query
+          description: Data civil final (`YYYY-MM-DD`).
+          schema:
+            type: string
+            format: date
+        - name: linked_only
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: include_deleted
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Lista paginada de eventos de progresso estáveis.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [schema_version, data, page]
+                properties:
+                  schema_version:
+                    type: string
+                    const: "1.0"
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProgressEvent"
+                  page:
+                    $ref: "#/components/schemas/CursorPage"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+webhooks:
+  integrationChangesAvailable:
+    post:
+      tags: [Webhooks]
+      operationId: notifyChangesAvailable
+      summary: Aviso leve assinado indicando novas mudanças disponíveis para pull incremental
+      description: |
+        O webhook **nunca** transporta dados sensíveis nem substitui o pull incremental.
+        Assinatura obrigatória:
+        - `X-Integration-Signature`: `v1=<hmac_sha256_hex(secret, timestamp + "." + raw_body)>`
+        - `X-Integration-Timestamp`: Unix epoch em segundos (rejeitar desvios > 300s)
+        - `X-Integration-Delivery-Id`: UUID idempotente da entrega
+      parameters:
+        - name: X-Integration-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^v1=[a-f0-9]{64}$"
+        - name: X-Integration-Timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{10,}$"
+        - name: X-Integration-Delivery-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookNotice"
+      responses:
+        "202":
+          description: Aviso aceito; o receptor agendará pull em `/reading/sync/changes` ou `/catalog/changes`.
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+
+components:
+  securitySchemes:
+    FolbitOAuth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.folbit.example/oauth/authorize
+          tokenUrl: https://auth.folbit.example/oauth/token
+          scopes:
+            folbit:catalog.read: Pesquisar e ler metadados bibliográficos autorizados de obras e edições no Folbit.
+    CriakiOAuth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.criaki.example/oauth/authorize
+          tokenUrl: https://auth.criaki.example/oauth/token
+          scopes:
+            criaki:reading.read: Ler ciclos de leitura, releituras, avaliações literárias e eventos de progresso bibliográfico no Criaki.
+
+  responses:
+    ErrorResponse:
+      description: Resposta de erro padronizada.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    OAuthTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, expires_in, refresh_token, scope, subject, connection_id]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          const: Bearer
+        expires_in:
+          type: integer
+          minimum: 60
+          maximum: 3600
+        refresh_token:
+          type: string
+        scope:
+          type: string
+        subject:
+          type: string
+          description: Identificador opaco e estável da conta (nunca e-mail).
+        connection_id:
+          type: string
+          format: uuid
+        account_label:
+          type: [string, "null"]
+          description: Rótulo exibível opcional (ex. nome de exibição), nunca usado como chave de vínculo.
+
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, retryable, request_id]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - TOKEN_EXPIRED
+                - TOKEN_REVOKED
+                - TOKEN_REUSE_DETECTED
+                - INSUFFICIENT_SCOPE
+                - UNLINKED_CONSENT_REQUIRED
+                - RESOURCE_NOT_FOUND
+                - LINK_CONFLICT
+                - INVALID_CURSOR
+                - CURSOR_EXPIRED
+                - RATE_LIMITED
+                - UPSTREAM_UNAVAILABLE
+                - INVALID_SIGNATURE
+            message:
+              type: string
+            retryable:
+              type: boolean
+            details:
+              type: [object, "null"]
+            request_id:
+              type: string
+
+    CursorPage:
+      type: object
+      additionalProperties: false
+      required: [next_cursor, has_more]
+      properties:
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    BibliographicItemType:
+      type: string
+      enum: [livro, quadrinho, manga]
+      description: Apenas tipos bibliográficos integram com o Folbit (filmes, séries, animes e outros são excluídos).
+
+    ReadingFormatNonNull:
+      type: string
+      enum: [physical, ebook, audiobook]
+
+    ReadingFormat:
+      type: [string, "null"]
+      enum: [physical, ebook, audiobook, null]
+      description: Formato efetivamente lido. `null` quando o usuário não informou.
+
+    ReadingStatus:
+      type: string
+      enum: [not_started, in_progress, completed, abandoned]
+
+    ReadingSubstatus:
+      type: [string, "null"]
+      enum: [paused, null]
+
+    ProgressUnit:
+      type: string
+      enum: [pages, chapters, percent, seconds]
+      description: |
+        Unidades independentes e não convertíveis entre si:
+        - `pages`: páginas lidas
+        - `chapters`: capítulos (ex. mangás/quadrinhos)
+        - `percent`: percentual (0..100)
+        - `seconds`: posição/avanço canônico de audiobooks em segundos
+
+    ClassificationItem:
+      type: object
+      additionalProperties: false
+      required: [scheme, code, label, version, source_level]
+      properties:
+        scheme:
+          type: string
+          enum: [thema, arco]
+        code:
+          type: string
+          minLength: 1
+          description: Código oficial Thema ou identificador/código ARCO.
+        label:
+          type: string
+          minLength: 1
+        version:
+          type: string
+          minLength: 1
+          description: Versão do vocabulário/esquema (ex. "1.5" para Thema, "2026.1" para ARCO).
+        source_level:
+          type: string
+          enum: [work, edition]
+          description: Proveniência da classificação no Folbit (obra ou edição).
+        is_primary:
+          type: boolean
+          default: false
+
+    CoverAsset:
+      type: object
+      additionalProperties: false
+      required: [asset_id, url, url_type]
+      properties:
+        asset_id:
+          type: string
+          minLength: 1
+          description: Referência estável autorizada do ativo de capa no Folbit.
+        url:
+          type: string
+          format: uri
+        url_type:
+          type: string
+          enum: [public_stable, signed_renewable]
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Obrigatório quando `url_type` for `signed_renewable`; `null` quando pública estável.
+        etag:
+          type: [string, "null"]
+
+    AuthorCredit:
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      description: Somente créditos bibliográficos autorizados (sem dados pessoais sensíveis de autoria).
+      properties:
+        author_id:
+          type: [string, "null"]
+        name:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum: [author, coauthor, translator, illustrator, editor, narrator, contributor]
+
+    SeriesRef:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        series_id:
+          type: [string, "null"]
+        name:
+          type: string
+          minLength: 1
+        volume:
+          type: [string, "null"]
+          description: Texto preservado (ex. "1", "2.5", "Vol. 3").
+
+    CatalogEditionRecord:
+      type: object
+      additionalProperties: false
+      description: Metadados bibliográficos autorizados de uma edição (sem exemplares, posse, estantes ou localização).
+      required:
+        - schema_version
+        - work_id
+        - edition_id
+        - title
+        - authors
+        - format
+        - classifications
+        - updated_at
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        work_id:
+          type: string
+          minLength: 1
+        edition_id:
+          type: string
+          minLength: 1
+        item_type:
+          $ref: "#/components/schemas/BibliographicItemType"
+        title:
+          type: string
+          minLength: 1
+        subtitle:
+          type: [string, "null"]
+        authors:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthorCredit"
+        cover:
+          oneOf:
+            - $ref: "#/components/schemas/CoverAsset"
+            - type: "null"
+        isbn13:
+          type: [string, "null"]
+          pattern: "^[0-9]{13}$"
+        isbn10:
+          type: [string, "null"]
+          pattern: "^[0-9]{9}[0-9X]$"
+        publisher:
+          type: [string, "null"]
+        publication_year:
+          type: [integer, "null"]
+          minimum: 1000
+          maximum: 2200
+        language:
+          type: [string, "null"]
+          description: Código BCP-47 (ex. "pt-BR", "en") ou nome padronizado.
+        format:
+          $ref: "#/components/schemas/ReadingFormat"
+        pages:
+          type: [integer, "null"]
+          minimum: 1
+        audio_duration_seconds:
+          type: [integer, "null"]
+          minimum: 1
+          description: Duração total do audiobook em segundos (`null` para não-audiobooks ou quando desconhecida).
+        series:
+          oneOf:
+            - $ref: "#/components/schemas/SeriesRef"
+            - type: "null"
+        classifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClassificationItem"
+        etag:
+          type: [string, "null"]
+        updated_at:
+          type: string
+          format: date-time
+
+    CatalogWorkDetail:
+      type: object
+      additionalProperties: false
+      required: [schema_version, work_id, title, authors, classifications, editions, updated_at]
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        work_id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        subtitle:
+          type: [string, "null"]
+        authors:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthorCredit"
+        series:
+          oneOf:
+            - $ref: "#/components/schemas/SeriesRef"
+            - type: "null"
+        classifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClassificationItem"
+        editions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogEditionRecord"
+        etag:
+          type: [string, "null"]
+        updated_at:
+          type: string
+          format: date-time
+
+    CatalogSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, data, page]
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogEditionRecord"
+        page:
+          $ref: "#/components/schemas/CursorPage"
+
+    CatalogReconcileRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [local_ref, title]
+            properties:
+              local_ref:
+                type: string
+                minLength: 1
+              title:
+                type: string
+                minLength: 1
+              author:
+                type: [string, "null"]
+              isbn:
+                type: [string, "null"]
+              publisher:
+                type: [string, "null"]
+              publication_year:
+                type: [integer, "null"]
+              pages:
+                type: [integer, "null"]
+              format:
+                $ref: "#/components/schemas/ReadingFormat"
+
+    CatalogReconcileResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, results]
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [local_ref, candidates]
+            properties:
+              local_ref:
+                type: string
+              candidates:
+                type: array
+                maxItems: 5
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [match_type, confidence, score, work_id, title, authors]
+                  properties:
+                    match_type:
+                      type: string
+                      enum: [exact_isbn, work_only_edition_mismatch, title_author_exact, title_author_fuzzy]
+                    confidence:
+                      type: string
+                      enum: [high, medium, low]
+                    score:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    work_id:
+                      type: string
+                    edition_id:
+                      type: [string, "null"]
+                    title:
+                      type: string
+                    authors:
+                      type: array
+                      items:
+                        $ref: "#/components/schemas/AuthorCredit"
+                    edition:
+                      oneOf:
+                        - $ref: "#/components/schemas/CatalogEditionRecord"
+                        - type: "null"
+
+    CatalogChangesResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, changes, page]
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [change_id, event_type, work_id, occurred_at]
+            properties:
+              change_id:
+                type: string
+              event_type:
+                type: string
+                enum: [work.updated, edition.updated, work.merged, edition.merged, edition.deleted]
+              work_id:
+                type: string
+              edition_id:
+                type: [string, "null"]
+              merged_into_work_id:
+                type: [string, "null"]
+              merged_into_edition_id:
+                type: [string, "null"]
+              edition:
+                oneOf:
+                  - $ref: "#/components/schemas/CatalogEditionRecord"
+                  - type: "null"
+              occurred_at:
+                type: string
+                format: date-time
+        page:
+          $ref: "#/components/schemas/CursorPage"
+
+    CriterionScore:
+      type: [number, "null"]
+      minimum: 0
+      maximum: 5
+      multipleOf: 0.5
+      description: Nota de 0 a 5 em incrementos de 0,5. `0` é nota válida; `null` significa critério não avaliado.
+
+    RatingCriteria:
+      type: object
+      additionalProperties: false
+      required: [personagens, escrita, cenario, divertimento, envolvimento, plot]
+      properties:
+        personagens:
+          $ref: "#/components/schemas/CriterionScore"
+        escrita:
+          $ref: "#/components/schemas/CriterionScore"
+        cenario:
+          $ref: "#/components/schemas/CriterionScore"
+        divertimento:
+          $ref: "#/components/schemas/CriterionScore"
+        envolvimento:
+          $ref: "#/components/schemas/CriterionScore"
+        plot:
+          $ref: "#/components/schemas/CriterionScore"
+
+    LiteraryRating:
+      type: object
+      additionalProperties: false
+      required:
+        - rating_schema_version
+        - rating_scale_max
+        - rating_method
+        - rating_criteria
+        - rating_mean
+        - rating_legacy
+        - rating_updated_at
+      properties:
+        rating_schema_version:
+          type: string
+          const: "1.0"
+        rating_scale_max:
+          type: integer
+          const: 5
+        rating_method:
+          type: string
+          enum: [criteria, direct, none]
+        rating_criteria:
+          $ref: "#/components/schemas/RatingCriteria"
+        rating_mean:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 5
+          description: Média exata (sem arredondar para inteiro) calculada somente sobre critérios não nulos. `null` se nenhum critério preenchido.
+        rating_legacy:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 5
+          description: Nota inteira legada (para compatibilidade histórica ou avaliação direta).
+        rating_updated_at:
+          type: [string, "null"]
+          format: date-time
+
+    UnlinkedBookRef:
+      type: object
+      additionalProperties: false
+      description: Metadados bibliográficos mínimos de uma obra ainda não vinculada ao Folbit (sem notas privadas nem dados sensíveis de autoria).
+      required: [item_type, title]
+      properties:
+        item_type:
+          $ref: "#/components/schemas/BibliographicItemType"
+        title:
+          type: string
+          minLength: 1
+        authors:
+          type: array
+          items:
+            type: string
+        isbn:
+          type: [string, "null"]
+        publisher:
+          type: [string, "null"]
+        publication_year:
+          type: [integer, "null"]
+        language:
+          type: [string, "null"]
+        pages:
+          type: [integer, "null"]
+          minimum: 1
+        series_name:
+          type: [string, "null"]
+        volume:
+          type: [string, "null"]
+
+    ReadingProgressSnapshot:
+      type: object
+      additionalProperties: false
+      required: [unit, current, total, percent]
+      properties:
+        unit:
+          $ref: "#/components/schemas/ProgressUnit"
+        current:
+          type: [number, "null"]
+          minimum: 0
+        total:
+          type: [number, "null"]
+          minimum: 1
+        percent:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+
+    ReadingCycle:
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - reading_id
+        - criaki_item_id
+        - item_type
+        - folbit_work_id
+        - folbit_edition_id
+        - cycle_number
+        - is_reread
+        - status
+        - substatus
+        - reading_format
+        - started_on
+        - finished_on
+        - abandoned_on
+        - timezone
+        - progress
+        - rating
+        - unlinked_book_ref
+        - revision
+        - updated_at
+        - deleted_at
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        reading_id:
+          type: string
+          format: uuid
+        criaki_item_id:
+          type: string
+          minLength: 1
+        item_type:
+          $ref: "#/components/schemas/BibliographicItemType"
+        folbit_work_id:
+          type: [string, "null"]
+        folbit_edition_id:
+          type: [string, "null"]
+        cycle_number:
+          type: integer
+          minimum: 1
+        is_reread:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/ReadingStatus"
+        substatus:
+          $ref: "#/components/schemas/ReadingSubstatus"
+        reading_format:
+          $ref: "#/components/schemas/ReadingFormat"
+        started_on:
+          type: [string, "null"]
+          format: date
+        finished_on:
+          type: [string, "null"]
+          format: date
+        abandoned_on:
+          type: [string, "null"]
+          format: date
+        timezone:
+          type: string
+          minLength: 1
+          description: Identificador IANA (ex. "America/Sao_Paulo").
+        progress:
+          $ref: "#/components/schemas/ReadingProgressSnapshot"
+        rating:
+          $ref: "#/components/schemas/LiteraryRating"
+        unlinked_book_ref:
+          oneOf:
+            - $ref: "#/components/schemas/UnlinkedBookRef"
+            - type: "null"
+        revision:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, "null"]
+          format: date-time
+
+    ProgressEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - event_id
+        - reading_id
+        - criaki_item_id
+        - item_type
+        - folbit_work_id
+        - folbit_edition_id
+        - occurred_at
+        - local_date
+        - timezone
+        - unit
+        - position
+        - previous_position
+        - delta
+        - total
+        - duration_seconds
+        - revision
+        - updated_at
+        - deleted_at
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        event_id:
+          type: string
+          format: uuid
+        reading_id:
+          type: string
+          format: uuid
+        criaki_item_id:
+          type: string
+          minLength: 1
+        item_type:
+          $ref: "#/components/schemas/BibliographicItemType"
+        folbit_work_id:
+          type: [string, "null"]
+        folbit_edition_id:
+          type: [string, "null"]
+        occurred_at:
+          type: string
+          format: date-time
+        local_date:
+          type: string
+          format: date
+          description: Dia civil real da leitura no fuso do leitor (nunca substituído pela data de sincronização).
+        timezone:
+          type: string
+          minLength: 1
+        unit:
+          $ref: "#/components/schemas/ProgressUnit"
+        position:
+          type: number
+          minimum: 0
+          description: Posição alcançada no ciclo nesta unidade (ex. pág. 70 ou 2700s de áudio). Nunca somar posições acumuladas entre dias.
+        previous_position:
+          type: [number, "null"]
+          minimum: 0
+        delta:
+          type: number
+          description: Avanço efetivo do evento na unidade (`position - previous_position`). Pode ser negativo em correções explícitas.
+        total:
+          type: [number, "null"]
+          minimum: 1
+        duration_seconds:
+          type: [integer, "null"]
+          minimum: 1
+          description: Tempo efetivo gasto na sessão de leitura, em segundos (`null` quando não informado; distinto do avanço em segundos do audiobook).
+        revision:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, "null"]
+          format: date-time
+
+    SyncChangeItem:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [sync_seq, entity, action, payload]
+          properties:
+            sync_seq:
+              type: integer
+              minimum: 1
+            entity:
+              type: string
+              const: reading_cycle
+            action:
+              type: string
+              enum: [upsert, delete]
+            payload:
+              $ref: "#/components/schemas/ReadingCycle"
+        - type: object
+          additionalProperties: false
+          required: [sync_seq, entity, action, payload]
+          properties:
+            sync_seq:
+              type: integer
+              minimum: 1
+            entity:
+              type: string
+              const: progress_event
+            action:
+              type: string
+              enum: [upsert, delete]
+            payload:
+              $ref: "#/components/schemas/ProgressEvent"
+
+    ReadingSyncChangesResponse:
+      type: object
+      additionalProperties: false
+      required: [schema_version, connection_id, linked_only, resync_required, changes, page]
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        connection_id:
+          type: string
+          format: uuid
+        linked_only:
+          type: boolean
+        resync_required:
+          type: boolean
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChangeItem"
+        page:
+          $ref: "#/components/schemas/CursorPage"
+
+    WebhookNotice:
+      type: object
+      additionalProperties: false
+      required: [schema_version, event_type, connection_id, subject, emitted_at]
+      properties:
+        schema_version:
+          type: string
+          const: "1.0"
+        event_type:
+          type: string
+          enum: [reading.changes_available, catalog.changes_available, connection.revoked]
+        connection_id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+          minLength: 1
+        latest_sync_seq:
+          type: [integer, "null"]
+          minimum: 1
+        emitted_at:
+          type: string
+          format: date-time

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.criaki-folbit.dev/schemas/v1/sync-changes.schema.json",
+  "title": "ReadingSyncChangesResponse v1 (Criaki → Folbit)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "connection_id", "linked_only", "resync_required", "changes", "page"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "connection_id": { "type": "string", "format": "uuid" },
+    "linked_only": { "type": "boolean" },
+    "resync_required": { "type": "boolean" },
+    "changes": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sync_seq", "entity", "action", "payload"],
+            "properties": {
+              "sync_seq": { "type": "integer", "minimum": 1 },
+              "entity": { "type": "string", "const": "reading_cycle" },
+              "action": { "type": "string", "enum": ["upsert", "delete"] },
+              "payload": { "$ref": "reading-cycle.schema.json" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sync_seq", "entity", "action", "payload"],
+            "properties": {
+              "sync_seq": { "type": "integer", "minimum": 1 },
+              "entity": { "type": "string", "const": "progress_event" },
+              "action": { "type": "string", "enum": ["upsert", "delete"] },
+              "payload": { "$ref": "progress-event.schema.json" }
+            }
+          }
+        ]
+      }
+    },
+    "page": { "$ref": "common.schema.json#/$defs/CursorPage" }
+  }
+}
