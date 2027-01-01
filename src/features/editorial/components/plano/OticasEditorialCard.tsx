@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Archive, ChevronDown, ChevronUp, Eye, Pencil, Plus, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Eye, FlaskConical, Landmark, MessageSquare, Plus, Pencil, Users, Heart, Scale, GitCompare, Laugh, CheckCircle } from 'lucide-react';
 import { AppButton } from '../../../../components/ui/AppButton';
-import { Badge } from '../../../../components/ui/Badge';
+import { Ajuda } from '../../../../components/ui/Ajuda';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
+import { SegmentTabs } from '../../../../components/ui/SegmentTabs';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import { generateUUID } from '../../../../utils/uuid';
@@ -9,13 +11,32 @@ import { listOticas, saveOtica } from '../../../../lib/db/editorialAvancado';
 import type { OticaEditorial } from '../../lib/oticas';
 import { PILAR_PRESET_CORES } from '../../../settings/lib/pilarConstants';
 
+function IconeOtica({ nome }: { nome: string }) {
+  const normalizado = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const Icone = /cient|psicolog|pesquis/.test(normalizado) ? FlaskConical
+    : /narrativ|literar|livro/.test(normalizado) ? BookOpen
+    : /critic|opiniao|analise/.test(normalizado) ? MessageSquare
+    : /cultur|histor/.test(normalizado) ? Landmark
+    : /compor|social|humana/.test(normalizado) ? Users
+    : /afet|emoc/.test(normalizado) ? Heart
+    : /etic|moral/.test(normalizado) ? Scale
+    : /compara/.test(normalizado) ? GitCompare
+    : /humor|comic/.test(normalizado) ? Laugh
+    : /pratic|recomenda/.test(normalizado) ? CheckCircle : Eye;
+  return <Icone aria-hidden className="h-5 w-5" />;
+}
+
 export function OticasEditorialCard() {
   const [oticas, setOticas] = useState<OticaEditorial[]>([]);
   const [loading, setLoading] = useState(true);
   const [aberto, setAberto] = useState(false);
-  const [mostrarArquivadas, setMostrarArquivadas] = useState(false);
+  const [aba, setAba] = useState<'ativas' | 'arquivadas'>('ativas');
   const [editandoId, setEditandoId] = useState<string | 'nova' | null>(null);
   const [nome, setNome] = useState('');
+  const nomeInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (aberto && editandoId) nomeInput.current?.focus();
+  }, [aberto, editandoId]);
   const [descricao, setDescricao] = useState('');
   const [cor, setCor] = useState<string>(PILAR_PRESET_CORES[0] ?? 'var(--brand-accent)');
   const [salvando, setSalvando] = useState(false);
@@ -38,9 +59,9 @@ export function OticasEditorialCard() {
 
   const ativas = oticas.filter(o => o.ativo);
   const arquivadas = oticas.filter(o => !o.ativo);
-  const visiveis = mostrarArquivadas ? oticas : ativas;
 
   const abrirNova = () => {
+    setAba('ativas');
     setEditandoId('nova');
     setNome('');
     setDescricao('');
@@ -89,6 +110,7 @@ export function OticasEditorialCard() {
     setErro(null);
     try {
       await saveOtica({ ...o, ativo: !o.ativo });
+      setEditandoId(null);
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao atualizar status da ótica');
@@ -97,43 +119,54 @@ export function OticasEditorialCard() {
     }
   };
 
+  const oticaEmEdicao = oticas.find(o => o.id === editandoId);
+  const renderOtica = (o: OticaEditorial) => (
+    <button
+      key={o.id}
+      type="button"
+      aria-label={`Editar ${o.nome}`}
+      disabled={salvando}
+      onClick={() => abrirEdicao(o)}
+      className="flex min-w-0 w-full items-start gap-3 border-b border-[var(--border-subtle)] p-4 text-left hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] md:odd:border-r"
+    >
+      <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-input)] bg-[var(--bg-hover)] text-[var(--text-secondary)]">
+        <IconeOtica nome={o.nome} />
+        <span aria-hidden className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border border-[var(--bg-elevated)]" style={{ backgroundColor: o.cor || 'var(--brand-accent)' }} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <Text variant="itemTitle" as="span" className="block break-words">{o.nome}</Text>
+        {o.descricao ? <Text variant="meta" as="span" className="mt-1 block break-words text-[var(--text-secondary)]">{o.descricao}</Text> : null}
+      </span>
+      <Pencil aria-hidden className="mt-1 h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+    </button>
+  );
+
   return (
-    <Surface variant="outlined" className="p-4 stack-md">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <Eye className="h-4 w-4 text-[var(--brand-accent-text)] shrink-0" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Text variant="itemTitle" as="h3">Óticas editoriais</Text>
-              <Badge variant="neutral">{ativas.length} ativas</Badge>
-              {arquivadas.length > 0 ? <Badge variant="neutral">{arquivadas.length} arquivadas</Badge> : null}
-            </div>
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-              Perspectivas independentes de pilares, funções e temas (preenchimento opcional com herança).
-            </Text>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <AppButton variant="secondary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={abrirNova}>
-            Nova ótica
-          </AppButton>
-          <AppButton
-            variant="ghost"
-            size="sm"
-            onClick={() => setAberto(v => !v)}
-            rightIcon={aberto ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          >
-            {aberto ? 'Recolher' : 'Gerenciar'}
-          </AppButton>
-        </div>
-      </div>
-
-      {aberto ? (
-        <div className="stack-md border-t border-[var(--border-subtle)] pt-4">
-          {erro ? (
-            <Text variant="meta" as="p" className="text-[var(--danger-text)]">{erro}</Text>
-          ) : null}
-
+    <Surface variant="outlined">
+      <CollapsibleSectionHeader
+        title="Óticas editoriais"
+        titleVariant="itemTitle"
+        icon={<Eye className="h-4 w-4" />}
+        count={loading ? undefined : `${ativas.length} ativas`}
+        open={aberto}
+        onToggle={() => setAberto(v => !v)}
+        controls="oticas-editoriais-conteudo"
+        variant="card"
+        actions={
+          <>
+            <Ajuda rotulo="Sobre óticas editoriais" alinhar="fim" titulo="Óticas editoriais" itens={[
+              'Perspectivas independentes de pilares, funções e temas.',
+              'O preenchimento é opcional e respeita a herança editorial.',
+            ]} />
+            <AppButton variant="secondary" size="xs" iconOnly aria-label="Nova ótica" title="Nova ótica" disabled={salvando} onClick={abrirNova}>
+              <Plus className="h-4 w-4" />
+            </AppButton>
+          </>
+        }
+      />
+      {erro ? <div className="px-4 py-2" role="alert"><Text variant="meta" as="p" className="text-[var(--danger-text)]">{erro}</Text></div> : null}
+      <div id="oticas-editoriais-conteudo" hidden={!aberto}>
+        {aberto ? <div className="p-4 stack-md">
           {editandoId ? (
             <Surface variant="plain" className="p-4 stack-sm border border-[var(--border-subtle)]">
               <Text variant="itemTitle" as="h4">
@@ -144,6 +177,7 @@ export function OticasEditorialCard() {
                   <label htmlFor="otica-nome" className="t-label">Nome</label>
                   <input
                     id="otica-nome"
+                    ref={nomeInput}
                     type="text"
                     className="input"
                     value={nome}
@@ -152,15 +186,16 @@ export function OticasEditorialCard() {
                   />
                 </div>
                 <div className="stack-xs">
-                  <label htmlFor="otica-cor" className="t-label">Cor</label>
-                  <div className="flex flex-wrap items-center gap-2 pt-1" id="otica-cor">
+                  <Text variant="label" as="span" id="otica-cor-label">Cor</Text>
+                  <div className="flex flex-wrap items-center gap-2 pt-1" role="group" aria-labelledby="otica-cor-label">
                     {PILAR_PRESET_CORES.slice(0, 8).map(swatch => (
                       <button
                         key={swatch}
                         type="button"
                         aria-label={`Cor ${swatch}`}
+                        aria-pressed={cor === swatch}
                         onClick={() => setCor(swatch)}
-                        className="h-6 w-6 rounded-full border-2 transition-transform"
+                        className="h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 rounded-full border-2 transition-transform focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                         style={{
                           backgroundColor: swatch,
                           borderColor: cor === swatch ? 'var(--text-primary)' : 'transparent',
@@ -181,7 +216,12 @@ export function OticasEditorialCard() {
                   placeholder="Como essa perspectiva orienta a abordagem do assunto"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                {oticaEmEdicao ? (
+                  <AppButton variant="secondary" size="sm" className="mr-auto" disabled={salvando} onClick={() => { void handleAlternarStatus(oticaEmEdicao); }}>
+                    {oticaEmEdicao.ativo ? 'Arquivar' : 'Reativar'}
+                  </AppButton>
+                ) : null}
                 <AppButton variant="secondary" size="sm" onClick={() => setEditandoId(null)}>
                   Cancelar
                 </AppButton>
@@ -192,61 +232,24 @@ export function OticasEditorialCard() {
             </Surface>
           ) : null}
 
+          <SegmentTabs<'ativas' | 'arquivadas'>
+            ariaLabel="Situação das óticas"
+            value={aba}
+            onChange={value => { setAba(value); setEditandoId(null); }}
+            options={[
+              { id: 'ativas', label: 'Ativas', count: ativas.length },
+              { id: 'arquivadas', label: 'Arquivadas', count: arquivadas.length },
+            ]}
+          />
           {loading ? (
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">Carregando óticas...</Text>
-          ) : visiveis.length === 0 ? (
-            <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
-              Nenhuma ótica cadastrada ainda. Crie pela interface ou pelo MCP quando quiser.
-            </Text>
+            <Text variant="meta" as="p" role="status" className="text-[var(--text-secondary)]">Carregando óticas...</Text>
+          ) : (aba === 'ativas' ? ativas : arquivadas).length === 0 ? (
+            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">{aba === 'ativas' ? 'Nenhuma ótica ativa.' : 'Nenhuma ótica arquivada.'}</Text>
           ) : (
-            <div className="stack-xs">
-              {visiveis.map(o => (
-                <div
-                  key={o.id}
-                  className="flex items-center justify-between gap-3 rounded-[var(--radius-input)] border border-[var(--border-subtle)] px-3 py-2"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="h-3 w-3 rounded-full shrink-0"
-                      style={{ backgroundColor: o.cor || 'var(--brand-accent)' }}
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <Text variant="bodyStrong" as="span" className="truncate">{o.nome}</Text>
-                        {!o.ativo ? <Badge variant="neutral">Arquivada</Badge> : null}
-                      </div>
-                      {o.descricao ? (
-                        <Text variant="meta" as="p" className="truncate text-[var(--text-secondary)]">{o.descricao}</Text>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <AppButton variant="ghost" size="sm" aria-label={`Editar ${o.nome}`} onClick={() => abrirEdicao(o)}>
-                      <Pencil className="h-3.5 w-3.5" />
-                    </AppButton>
-                    <AppButton
-                      variant="ghost"
-                      size="sm"
-                      aria-label={o.ativo ? `Arquivar ${o.nome}` : `Reativar ${o.nome}`}
-                      onClick={() => handleAlternarStatus(o)}
-                    >
-                      {o.ativo ? <Archive className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                    </AppButton>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2">{(aba === 'ativas' ? ativas : arquivadas).map(renderOtica)}</div>
           )}
-
-          {arquivadas.length > 0 ? (
-            <div>
-              <AppButton variant="ghost" size="sm" onClick={() => setMostrarArquivadas(v => !v)}>
-                {mostrarArquivadas ? 'Ocultar arquivadas' : `Mostrar arquivadas (${arquivadas.length})`}
-              </AppButton>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+        </div> : null}
+      </div>
     </Surface>
   );
 }

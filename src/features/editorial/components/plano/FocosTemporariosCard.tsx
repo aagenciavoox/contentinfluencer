@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Flame, Pause, Play, Plus, Square } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Flame, Plus } from 'lucide-react';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
+import { Ajuda } from '../../../../components/ui/Ajuda';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
+import { MoreMenu } from '../../../../components/ui/MoreMenu';
+import { SegmentTabs } from '../../../../components/ui/SegmentTabs';
+import { intervalo } from '../../../../lib/dates';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
@@ -215,9 +220,12 @@ export function FocosTemporariosCard() {
 
   const handleStatus = async (f: FocoEditorial, novoStatus: FocoEditorial['status']) => {
     setSalvando(true);
+    setErro(null);
     try {
       await saveFocoEditorial({ ...f, status: novoStatus });
       await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Erro ao atualizar foco');
     } finally {
       setSalvando(false);
     }
@@ -226,40 +234,40 @@ export function FocosTemporariosCard() {
   const listaAba = aba === 'ativos' ? ativos : aba === 'futuros' ? futuros : encerrados;
 
   return (
-    <Surface variant="outlined" className="p-4 stack-md">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <Flame className="h-4 w-4 text-[var(--brand-accent-text)] shrink-0" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Text variant="itemTitle" as="h3">Focos editoriais temporários</Text>
-              <Badge variant="neutral">{ativos.length} ativos</Badge>
-              {futuros.length > 0 ? <Badge variant="neutral">{futuros.length} futuros</Badge> : null}
-            </div>
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-              Priorize quadros, séries, temas ou campanhas por um período sem alterar configurações permanentes.
-            </Text>
+    <Surface variant="outlined">
+      <CollapsibleSectionHeader
+        title="Focos temporários"
+        titleVariant="itemTitle"
+        icon={<Flame className="h-4 w-4" />}
+        count={loading ? undefined : `${ativos.length} vigentes`}
+        open={aberto}
+        onToggle={() => setAberto(v => !v)}
+        controls="focos-temporarios-conteudo"
+        variant="card"
+        actions={
+          <>
+            <Ajuda rotulo="Sobre focos editoriais temporários" titulo="Focos temporários" alinhar="fim" itens={[
+              'Priorize quadros, séries, temas ou campanhas durante um período, sem alterar configurações permanentes.',
+              'Quadros podem usar as vagas da série principal; a frequência e os conflitos respeitam as regras editoriais existentes.',
+            ]} />
+            <AppButton variant="secondary" size="xs" iconOnly aria-label="Novo foco" title="Novo foco" disabled={salvando} onClick={abrirNovo}>
+              <Plus className="h-4 w-4" />
+            </AppButton>
+          </>
+        }
+      />
+      {erro ? <div className="px-4 py-2" role="alert"><Text variant="meta" as="p" className="text-[var(--danger-text)]">{erro}</Text></div> : null}
+      {!editando && conflitosPreview.length > 0 ? (
+        <div className="px-4 py-3 stack-xs border-b border-[var(--border-subtle)]" role="status">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--warning-text)]" aria-hidden />
+            <Text variant="label" as="span">Conflitos vigentes</Text>
           </div>
+          {conflitosPreview.map((c, idx) => <Text key={idx} variant="meta" as="p">{c.mensagem}</Text>)}
         </div>
-        <div className="flex items-center gap-2">
-          <AppButton variant="secondary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={abrirNovo}>
-            Novo foco
-          </AppButton>
-          <AppButton
-            variant="ghost"
-            size="sm"
-            onClick={() => setAberto(v => !v)}
-            rightIcon={aberto ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          >
-            {aberto ? 'Recolher' : 'Gerenciar'}
-          </AppButton>
-        </div>
-      </div>
-
-      {aberto ? (
-        <div className="stack-md border-t border-[var(--border-subtle)] pt-4">
-          {erro ? <Text variant="meta" as="p" className="text-[var(--danger-text)]">{erro}</Text> : null}
-
+      ) : null}
+      <div id="focos-temporarios-conteudo" hidden={!aberto}>
+        {aberto ? <div className="p-4 stack-md">
           {editando ? (
             <Surface variant="plain" className="p-4 stack-md border border-[var(--border-subtle)]">
               <Text variant="itemTitle" as="h4">{idAtual ? 'Editar foco temporário' : 'Novo foco temporário'}</Text>
@@ -387,67 +395,61 @@ export function FocosTemporariosCard() {
             </Surface>
           ) : null}
 
-          <div className="flex items-center gap-2">
-            <AppButton variant={aba === 'ativos' ? 'secondary' : 'ghost'} size="sm" count={ativos.length} onClick={() => setAba('ativos')}>
-              Ativos
-            </AppButton>
-            <AppButton variant={aba === 'futuros' ? 'secondary' : 'ghost'} size="sm" count={futuros.length} onClick={() => setAba('futuros')}>
-              Futuros
-            </AppButton>
-            <AppButton variant={aba === 'encerrados' ? 'secondary' : 'ghost'} size="sm" count={encerrados.length} onClick={() => setAba('encerrados')}>
-              Encerrados
-            </AppButton>
-          </div>
-
+          <SegmentTabs<'ativos' | 'futuros' | 'encerrados'>
+            ariaLabel="Situação dos focos"
+            value={aba}
+            onChange={setAba}
+            options={[
+              { id: 'ativos', label: 'Vigentes', count: ativos.length },
+              { id: 'futuros', label: 'Futuros', count: futuros.length },
+              { id: 'encerrados', label: 'Encerrados', count: encerrados.length },
+            ]}
+          />
           {loading ? (
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">Carregando focos...</Text>
+            <Text variant="meta" as="p" role="status" className="text-[var(--text-secondary)]">Carregando focos...</Text>
           ) : listaAba.length === 0 ? (
-            <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
-              Nenhum foco nesta categoria.
-            </Text>
+            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">Nenhum foco nesta categoria.</Text>
           ) : (
-            <div className="stack-xs">
-              {listaAba.map(f => (
-                <div
-                  key={f.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-input)] border border-[var(--border-subtle)] px-3 py-2"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Text variant="bodyStrong" as="span">{f.nome}</Text>
-                      <Badge variant="neutral">{f.alvoTipo}</Badge>
-                      <Badge variant="neutral">Prioridade {f.prioridade ?? 'média'}</Badge>
-                      {f.status === 'pausado' ? <Badge variant="warning">Pausado</Badge> : null}
-                      {f.status === 'encerrado' ? <Badge variant="neutral">Encerrado</Badge> : null}
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {listaAba.map(f => {
+                const status = f.status === 'encerrado' ? 'Encerrado' : f.fim < hoje ? 'Vencido'
+                  : f.status === 'pausado' ? 'Pausado'
+                  : f.inicio > hoje ? 'Futuro' : 'Ativo';
+                const tipo = ALVO_OPTIONS.find(option => option.value === f.alvoTipo)?.label ?? f.alvoTipo;
+                const prioridadeLabel = PRIORIDADE_OPTIONS.find(option => option.value === f.prioridade)?.label ?? 'Média';
+                const unidade = f.frequenciaUnidade === 'mes' ? 'mês' : f.frequenciaUnidade ?? 'semana';
+                return (
+                  <div key={f.id} className="flex min-w-0 items-start gap-3 py-3">
+                    <CalendarDays aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-secondary)]" />
+                    <div className="min-w-0 flex-1 stack-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Text variant="itemTitle" as="span" className="break-words">{f.nome}</Text>
+                        <Badge variant={status === 'Ativo' ? 'success' : status === 'Pausado' ? 'warning' : 'neutral'}>{status}</Badge>
+                      </div>
+                      <Text variant="bodyStrong" as="p" className="tabular-nums">{intervalo(f.inicio, f.fim)}</Text>
+                      <Text variant="meta" as="p" className="break-words text-[var(--text-secondary)]">
+                        {tipo}{f.alvoNome ? `: ${f.alvoNome}` : ''} · Prioridade {prioridadeLabel.toLowerCase()}
+                        {f.frequenciaDesejada ? ` · ${f.frequenciaDesejada}/${unidade}` : ' · Apenas prioridade'}
+                      </Text>
                     </div>
-                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                      {f.inicio} a {f.fim}
-                      {f.alvoNome ? ` · ${f.alvoNome}` : ''}
-                      {f.frequenciaDesejada ? ` · ${f.frequenciaDesejada}/${f.frequenciaUnidade ?? 'semana'}` : ' · Apenas prioridade'}
-                    </Text>
+                    {f.status !== 'encerrado' ? (
+                      <MoreMenu size="sm" label={`Opções de ${f.nome}`} items={[
+                        {
+                          id: 'pausar-ou-retomar',
+                          label: f.status === 'ativo' ? 'Pausar' : 'Retomar',
+                          disabled: salvando,
+                          onClick: () => { void handleStatus(f, f.status === 'ativo' ? 'pausado' : 'ativo'); },
+                        },
+                        { id: 'encerrar', label: 'Encerrar', disabled: salvando, onClick: () => { void handleStatus(f, 'encerrado'); } },
+                      ]} />
+                    ) : null}
                   </div>
-                  {f.status !== 'encerrado' ? (
-                    <div className="flex items-center gap-1 shrink-0">
-                      {f.status === 'ativo' ? (
-                        <AppButton variant="ghost" size="sm" aria-label={`Pausar ${f.nome}`} onClick={() => handleStatus(f, 'pausado')}>
-                          <Pause className="h-3.5 w-3.5" />
-                        </AppButton>
-                      ) : (
-                        <AppButton variant="ghost" size="sm" aria-label={`Retomar ${f.nome}`} onClick={() => handleStatus(f, 'ativo')}>
-                          <Play className="h-3.5 w-3.5" />
-                        </AppButton>
-                      )}
-                      <AppButton variant="ghost" size="sm" aria-label={`Encerrar ${f.nome}`} onClick={() => handleStatus(f, 'encerrado')}>
-                        <Square className="h-3.5 w-3.5" />
-                      </AppButton>
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
-        </div>
-      ) : null}
+        </div> : null}
+      </div>
     </Surface>
   );
 }
