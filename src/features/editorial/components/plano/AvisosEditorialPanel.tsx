@@ -29,6 +29,7 @@ interface AvisosEditorialPanelProps {
  */
 export function AvisosEditorialPanel({ onAbrirCapacidade: _onAbrirCapacidade, embutido: _embutido = false }: AvisosEditorialPanelProps = {}) {
   const { settings, gravar } = useEditorialPlano();
+  const [expandido, setExpandido] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [rascunhoAvisos, setRascunhoAvisos] = useState<EditorialSettings['avisos']>(settings.avisos);
   const [gruposAbertos, setGruposAbertos] = useState<Record<string, boolean>>(() => (
@@ -82,18 +83,10 @@ export function AvisosEditorialPanel({ onAbrirCapacidade: _onAbrirCapacidade, em
 
   return (
     <div id={ANCORA_AVISOS} className="scroll-mt-28">
-      <Surface padding="lg" className="flex flex-col gap-3">
-        <div className="stack-xs">
-          <Text variant="itemTitle" as="h3">Avisos</Text>
-          <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">
-            {avisosAtivos} de {totalAvisos} ativos · {GRUPOS_DE_AVISOS.length} grupos
-          </Text>
-        </div>
-
-        <div className="flex justify-end">
-          <AppButton variant="secondary" size="sm" onClick={abrir}>
-            Configurar
-          </AppButton>
+      <Surface padding="lg" className="stack-sm">
+        <CollapsibleSectionHeader title="Avisos" titleVariant="itemTitle" icon={<Bell className="h-4 w-4" />} count={`${avisosAtivos}/${totalAvisos}`} open={expandido} onToggle={() => setExpandido(v => !v)} controls="AvisosEditorialPanel-corpo" actions={<AppButton variant="secondary" size="sm" onClick={abrir}>Configurar</AppButton>} />
+        <div id="AvisosEditorialPanel-corpo" hidden={!expandido}>
+          <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">{avisosAtivos} de {totalAvisos} ativos · {GRUPOS_DE_AVISOS.length} grupos</Text>
         </div>
       </Surface>
 

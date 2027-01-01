@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { creationUrlForTema } from '../../../contents/lib/temaFilter';
 import { useNavigate } from 'react-router-dom';
 import { Check, ExternalLink, GitMerge, Pencil, Search, Tag, Trash2, X } from 'lucide-react';
@@ -31,6 +32,7 @@ export function TemasCatalogoCard() {
   const { state, dispatch } = useAppContext();
   const navigate = useNavigate();
 
+  const [expandido, setExpandido] = useState(false);
   const [busca, setBusca] = useState('');
   const [uso, setUso] = useState('todos');
   const [categoria, setCategoria] = useState('todos');
@@ -69,6 +71,7 @@ export function TemasCatalogoCard() {
     const abrir = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       if (!state.temas.some(t => t.id === id)) return;
+      setExpandido(true);
       setSelecionado(id);
       setEditandoId(null);
       setMesclandoOrigem(null);
@@ -224,12 +227,11 @@ export function TemasCatalogoCard() {
 
   return (
     <div id="temas-catalogo" className="scroll-mt-28">
-      <div className={painelLateral && item ? "grid grid-cols-[minmax(0,1fr)_minmax(15rem,0.6fr)] items-start gap-3" : ""}>
+      <div className={expandido && painelLateral && item ? "grid grid-cols-[minmax(0,1fr)_minmax(15rem,0.6fr)] items-start gap-3" : ""}>
       <Surface padding="lg" className="stack-md min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text variant="itemTitle" as="h3">Catálogo de temas</Text>
-          <Text variant="meta" as="span" className="text-[var(--text-secondary)] tabular-nums">{estatisticas.length} temas · {totalSemUso} sem uso</Text>
-        </div>
+        <CollapsibleSectionHeader title="Catálogo de temas" titleVariant="itemTitle" icon={<Tag className="h-4 w-4" />} count={estatisticas.length} open={expandido} onToggle={() => setExpandido(v => !v)} controls="temas-catalogo-corpo" />
+        <div id="temas-catalogo-corpo" hidden={!expandido} className="stack-md">
+        <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">{totalSemUso} sem uso</Text>
         {erroMeta && <Text variant="meta" as="p" role="alert">Não foi possível carregar categorias e sinônimos.</Text>}
         {!estatisticas.length ? (
           <EmptyState icon={<Tag className="h-8 w-8" />} title="Nenhum tema no catálogo" description="Os temas dos seus conteúdos aparecem aqui." />
@@ -276,8 +278,9 @@ export function TemasCatalogoCard() {
             )}
           </div>
         )}
+        </div>
       </Surface>
-      {painelLateral && item && <aside className="min-w-0"><Surface padding="lg" className="stack-md"><div className="flex items-center justify-between gap-2"><Text variant="sectionTitle" as="h4" className="break-words min-w-0">{item.nome}</Text><AppButton variant="ghost" size="sm" aria-label="Fechar detalhes" onClick={fechar}><X className="h-4 w-4"/></AppButton></div>{painel}</Surface></aside>}
+      {expandido && painelLateral && item && <aside className="min-w-0"><Surface padding="lg" className="stack-md"><div className="flex items-center justify-between gap-2"><Text variant="sectionTitle" as="h4" className="break-words min-w-0">{item.nome}</Text><AppButton variant="ghost" size="sm" aria-label="Fechar detalhes" onClick={fechar}><X className="h-4 w-4"/></AppButton></div>{painel}</Surface></aside>}
       </div>
 
       {!painelLateral && <EditorialDrawer open={Boolean(item)} title={item?.nome ?? 'Tema'} secao="Catálogo de temas" onClose={fechar} dirty={Boolean(editandoId || mesclandoOrigem)} hideFooter>{painel}</EditorialDrawer>}

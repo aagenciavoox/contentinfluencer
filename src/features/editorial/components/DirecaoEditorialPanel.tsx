@@ -107,8 +107,8 @@ export function DirecaoEditorialPanel({
     if (!conta && ancora) rolarAte(ancora);
   }, [ancora, conta]);
 
-  const [pilaresExpandidos, setPilaresExpandidos] = useState(true);
-  const [familiasExpandidas, setFamiliasExpandidas] = useState(true);
+  const [pilaresExpandidos, setPilaresExpandidos] = useState(false);
+  const [familiasExpandidas, setFamiliasExpandidas] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [pilarInterno, setPilarInterno] = useState<string | null>(null);
   const pilarControlado = pilarAbertoProp !== undefined;
@@ -164,7 +164,7 @@ export function DirecaoEditorialPanel({
   return (
     <div className="stack-xl">
       {conta ? (
-        <ContaEditorialPanel conta={conta} onEditarConta={() => onFormularioConta(conta)} />
+        <ContaEditorialPanel key={conta.id} conta={conta} onEditarConta={() => onFormularioConta(conta)} />
       ) : (
         <>
           {/* 1. Identidade */}

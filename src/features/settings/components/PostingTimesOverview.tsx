@@ -198,7 +198,7 @@ function ListaCompactaDeHorarios({
 export function PostingTimesOverview({ somenteContaId, compactaEditorial = false }: { somenteContaId?: string; compactaEditorial?: boolean } = {}) {
   const { state } = useAppContext();
   const [editorAberto, setEditorAberto] = useState(false);
-  const [aberto, setAberto] = useState(true);
+  const [aberto, setAberto] = useState(!compactaEditorial);
   const id = useId();
   const tituloId = `${id}-titulo`;
   const conteudoId = `${id}-conteudo`;

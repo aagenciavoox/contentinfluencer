@@ -699,8 +699,11 @@ export function MetaSemanalCard({
             )}
           </div>
 
+        </div>
+      ) : null}
+
           {resumo.avisosVisiveis.length > 0 ? (
-            <div className="stack-xs">
+            <div className="stack-xs px-4 pb-3">
               {resumo.avisosVisiveis.map(aviso => (
                 aviso.tipo === 'vigencia-futura' ? (
                   <AvisoVigenciaFutura key={`${aviso.tipo}-${aviso.texto}`}>{aviso.texto}</AvisoVigenciaFutura>
@@ -710,9 +713,7 @@ export function MetaSemanalCard({
               ))}
             </div>
           ) : null}
-        </div>
-      ) : null}
-    </Surface>
+  </Surface>
   );
 }
 
@@ -732,7 +733,7 @@ export function MetaDaContaEmbutida({ conta }: { conta: Platform }) {
 
   return (
     <>
-      <MetaSemanalCard resumo={resumo} onEditar={() => setEditando(true)} />
+      <MetaSemanalCard resumo={resumo} inicialAberta={false} onEditar={() => setEditando(true)} />
       <PainelMetaDaConta conta={editando ? conta : null} onClose={() => setEditando(false)} />
     </>
   );

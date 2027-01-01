@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { AlertCircle, PauseCircle, Pencil, Plus } from 'lucide-react';
 import { Ajuda } from '../../../../components/ui/Ajuda';
@@ -219,6 +220,7 @@ export function PausasDoPeriodo({
 }) {
   const { state, settings, gravar } = useEditorialPlano();
   // daEscrita: aberta a partir da pausa escrita, que sai do campo quando a pausa com data é salva.
+  const [expandidoConta, setExpandidoConta] = useState(false);
   const [editando, setEditando] = useState<{ pausa: PausaEditorial; existente: boolean; daEscrita?: boolean } | null>(null);
   const pausas = settings.pausas ?? [];
   const doPeriodo = (armazenadas || !periodo ? pausas : pausasNoIntervalo(pausas, periodo))
@@ -300,24 +302,9 @@ export function PausasDoPeriodo({
         </div>
       ) : variante === 'cartao-conta' ? (
         <Surface padding="md" as="section" aria-labelledby="pausa-da-conta-titulo" className="stack-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <PauseCircle className="h-5 w-5 shrink-0 text-[var(--brand-accent-text)]" aria-hidden />
-              <Text variant="itemTitle" as="h3" id="pausa-da-conta-titulo">Pausa da conta</Text>
-              <Ajuda rotulo="Como a pausa afeta a meta" texto="Durante uma pausa, os dias escolhidos saem da meta semanal desta conta e os alertas ficam suspensos no Planejamento." />
-              <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
-                {doPeriodo.length === 0 ? 'Nenhuma cadastrada' : doPeriodo.length === 1 ? '1 pausa cadastrada' : `${doPeriodo.length} pausas cadastradas`}
-              </Text>
-            </div>
-            <AppButton
-              variant="secondary"
-              size="sm"
-              leftIcon={<Plus className="h-4 w-4" />}
-              onClick={() => setEditando({ pausa: nova(), existente: false })}
-            >
-              Adicionar pausa
-            </AppButton>
-          </div>
+          <CollapsibleSectionHeader title="Pausa da conta" titleId="pausa-da-conta-titulo" titleVariant="itemTitle" icon={<PauseCircle className="h-4 w-4" />} count={doPeriodo.length} open={expandidoConta} onToggle={() => setExpandidoConta(v => !v)} controls="pausa-da-conta-corpo" actions={<><Ajuda rotulo="Como a pausa afeta a meta" texto="Durante uma pausa, os dias escolhidos saem da meta semanal desta conta e os alertas ficam suspensos no Planejamento." /><AppButton variant="secondary" size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditando({ pausa: nova(), existente: false })}>Adicionar pausa</AppButton></>} />
+          {!expandidoConta && doPeriodo.filter(pausa => hoje >= pausa.inicio && hoje <= pausa.fim).map(pausa => <Text key={pausa.id} variant="meta" as="p" className="text-[var(--brand-accent-text)]">Pausa em andamento: {textoDoTrecho(pausa)}</Text>)}
+          <div id="pausa-da-conta-corpo" hidden={!expandidoConta}>
           {doPeriodo.length > 0 ? (
             <ul className="flex flex-wrap gap-2">
               {doPeriodo.map(pausa => {
@@ -341,7 +328,8 @@ export function PausasDoPeriodo({
                 );
               })}
             </ul>
-          ) : null}
+          ) : <Text variant="meta" as="p" className="text-[var(--text-secondary)]">Nenhuma cadastrada</Text>}
+          </div>
         </Surface>
       ) : armazenadas ? (
         <CardConfiguracao

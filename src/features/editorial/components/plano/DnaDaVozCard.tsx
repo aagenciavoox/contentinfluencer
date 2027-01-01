@@ -88,7 +88,7 @@ export function DnaDaVozCard() {
 
   const salvo = useMemo(() => rascunhoDe(dna, perfil), [dna, perfil]);
   const [aberto, setAberto] = useState(false);
-  const [expandido, setExpandido] = useState(true);
+  const [expandido, setExpandido] = useState(false);
   const [rascunho, setRascunho] = useState<RascunhoDna>(salvo);
 
   const preenchidos = CAMPOS.filter(campo => salvo[campo.chave].trim().length > 0);

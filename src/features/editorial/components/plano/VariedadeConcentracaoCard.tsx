@@ -1,3 +1,5 @@
+import { Layers } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { useMemo, useState } from 'react';
 import { endOfMonth, format, parseISO } from 'date-fns';
 import { Plus, Trash2 } from 'lucide-react';
@@ -80,6 +82,7 @@ export function VariedadeConcentracaoCard({ embutido: _embutido = false }: { emb
   const excecoesSalvas = settings.excecoesConcentracao ?? [];
   const emVigor = excecoesEmVigor(excecoesSalvas, hoje);
 
+  const [expandido, setExpandido] = useState(false);
   const [modo, setModo] = useState<ModoDrawer>('fechado');
   const [origemExcecao, setOrigemExcecao] = useState<OrigemExcecao>('pagina');
   const [draft, setDraft] = useState<LimitesDraft>(() => draftDe(limites));
@@ -215,18 +218,10 @@ export function VariedadeConcentracaoCard({ embutido: _embutido = false }: { emb
 
   return (
     <div className="h-full">
-      <Surface padding="lg" className="flex h-full flex-col justify-between gap-4">
-        <div className="stack-xs">
-          <Text variant="itemTitle" as="h3">Variedade e concentração</Text>
-          <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">
-            3 critérios · {textoExcecoes}
-          </Text>
-        </div>
-
-        <div className="flex justify-end">
-          <AppButton variant="secondary" size="sm" onClick={abrirRegras}>
-            Editar
-          </AppButton>
+      <Surface padding="lg" className="stack-sm">
+        <CollapsibleSectionHeader title="Variedade e concentração" titleVariant="itemTitle" icon={<Layers className="h-4 w-4" />} count={emVigor.length} open={expandido} onToggle={() => setExpandido(v => !v)} controls="VariedadeConcentracaoCard-corpo" actions={<AppButton variant="secondary" size="sm" onClick={abrirRegras}>Editar</AppButton>} />
+        <div id="VariedadeConcentracaoCard-corpo" hidden={!expandido}>
+          <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">3 critérios · {textoExcecoes}</Text>
         </div>
       </Surface>
 

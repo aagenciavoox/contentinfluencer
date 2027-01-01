@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Clapperboard, Palette, Plus, Type } from 'lucide-react';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
-import { SettingsSectionCard } from '../../../components/settings/SettingsSectionCard';
+import { CollapsibleSectionHeader } from '../../../components/ui/CollapsibleSectionHeader';
 import { AppButton } from '../../../components/ui/AppButton';
 import { MoreMenu, type MoreMenuItem } from '../../../components/ui/MoreMenu';
 import { QueryViewState } from '../../../components/ui/QueryViewState';
@@ -75,33 +75,25 @@ export function BrandGuidePanel() {
         skeletonCount={3}
       >
         <div className="grid-form items-start">
-          <SettingsSectionCard
+          <GuiaRecolhivel
             title="Cores"
+            count={itens.filter(item => item.tipo === 'cor').length}
             icon={<Palette className="h-4 w-4" />}
             actions={<AppButton size="sm" onClick={() => criar('cor')} leftIcon={<Plus className="h-4 w-4" />}>Nova cor</AppButton>}
           >
             <ListaVisual items={itens.filter(item => item.tipo === 'cor')} vazio="Sua paleta ainda está vazia." opcoesDoItem={opcoesDoItem} />
-          </SettingsSectionCard>
-          <SettingsSectionCard
+          </GuiaRecolhivel>
+          <GuiaRecolhivel
             title="Fontes"
+            count={itens.filter(item => item.tipo === 'fonte').length}
             icon={<Type className="h-4 w-4" />}
             actions={<AppButton size="sm" onClick={() => criar('fonte')} leftIcon={<Plus className="h-4 w-4" />}>Nova fonte</AppButton>}
           >
             <ListaVisual items={itens.filter(item => item.tipo === 'fonte')} vazio="Nenhuma fonte cadastrada." opcoesDoItem={opcoesDoItem} />
-          </SettingsSectionCard>
+          </GuiaRecolhivel>
         </div>
 
-        <section className="stack-md" aria-labelledby="fichario-de-edicao">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 stack-xs">
-              <div className="flex items-center gap-2">
-                <Clapperboard className="h-5 w-5 shrink-0 text-[var(--text-secondary)]" aria-hidden />
-                <Text variant="sectionTitle" id="fichario-de-edicao">Fichário de edição</Text>
-              </div>
-              <Text variant="secondary">Músicas, efeitos e notas para reutilizar em cada edição.</Text>
-            </div>
-            <AppButton variant="primary" onClick={() => criar('ficha')} leftIcon={<Plus className="h-4 w-4" />}>Nova ficha</AppButton>
-          </div>
+        <GuiaRecolhivel title="Fichário de edição" icon={<Clapperboard className="h-4 w-4" />} count={fichas.length} actions={<AppButton variant="primary" onClick={() => criar('ficha')} leftIcon={<Plus className="h-4 w-4" />}>Nova ficha</AppButton>}>
           {fichas.length === 0 ? (
             <Surface variant="info" padding="lg">
               <Text variant="secondary">Crie uma ficha geral ou vincule a ficha a uma série ou quadro.</Text>
@@ -121,7 +113,7 @@ export function BrandGuidePanel() {
               })}
             </div>
           )}
-        </section>
+        </GuiaRecolhivel>
       </QueryViewState>
 
       {dialogo && dialogo.modo !== 'excluir' ? (
@@ -147,6 +139,17 @@ export function BrandGuidePanel() {
         />
       ) : null}
     </section>
+  );
+}
+
+function GuiaRecolhivel({ title, icon, count, actions, children }: { title: string; icon: ReactNode; count?: number; actions: ReactNode; children: ReactNode }) {
+  const [aberto, setAberto] = useState(false);
+  const id = useId();
+  return (
+    <Surface padding="none" variant="outlined">
+      <CollapsibleSectionHeader variant="card" title={title} titleVariant="itemTitle" icon={icon} count={count} open={aberto} onToggle={() => setAberto(v => !v)} controls={id} actions={actions} />
+      <div id={id} hidden={!aberto} className="p-4">{children}</div>
+    </Surface>
   );
 }
 

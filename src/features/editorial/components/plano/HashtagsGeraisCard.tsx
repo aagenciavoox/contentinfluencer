@@ -14,7 +14,7 @@ export function HashtagsGeraisCard() {
   const { settings, salvarPreferencias } = useEditorialPlano();
   const salvo = settings.preferencias.hashtagsForaSeries;
   const [aberto, setAberto] = useState(false);
-  const [expandido, setExpandido] = useState(true);
+  const [expandido, setExpandido] = useState(false);
   const [rascunho, setRascunho] = useState(salvo);
   const [copiado, setCopiado] = useState(false);
   const timerRef = useRef<number | null>(null);

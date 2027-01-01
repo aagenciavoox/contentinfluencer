@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { Undo2 } from 'lucide-react';
+import { Gauge, Undo2 } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Surface } from '../../../../components/ui/Surface';
@@ -145,6 +146,7 @@ export function RitmoECapacidadeCard() {
   }), [preferencias, settings.indicadoresProducao]);
 
   const [aberto, setAberto] = useState(false);
+  const [expandido, setExpandido] = useState(false);
   const [draft, setDraft] = useState<RitmoCapacidadeDraft>(salvo);
   const [desde, setDesde] = useState(estaSemana);
   const [errosIndicadores, setErrosIndicadores] = useState<ErrosIndicadores>({});
@@ -256,13 +258,9 @@ export function RitmoECapacidadeCard() {
   return (
     <div id={ANCORA_FAIXAS} className="scroll-mt-28">
       <Surface padding="lg" className="stack-md">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text variant="itemTitle" as="h3">Ritmo e capacidade</Text>
-          <AppButton variant="secondary" size="sm" onClick={abrir}>
-            Editar
-          </AppButton>
-        </div>
-
+        <CollapsibleSectionHeader title="Ritmo e capacidade" titleVariant="itemTitle" icon={<Gauge className="h-4 w-4" />} open={expandido} onToggle={() => setExpandido(v => !v)} controls="ritmo-capacidade-corpo" actions={<AppButton variant="secondary" size="sm" onClick={abrir}>Editar</AppButton>} />
+        {!expandido && (settings.pausas ?? []).filter(pausa => pausa.escopo !== 'conta' && hoje >= pausa.inicio && hoje <= pausa.fim).map(pausa => <Text key={pausa.id} variant="meta" as="p" className="text-[var(--brand-accent-text)]">Pausa em andamento · até {diaMes(pausa.fim)}</Text>)}
+        <div id="ritmo-capacidade-corpo" hidden={!expandido} className="stack-md">
         {/* 3 colunas de destaque */}
         <div className="grid grid-cols-1 gap-4 divide-y divide-[var(--border-subtle)] lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-y-0">
           <div className="stack-xs lg:pr-6">
@@ -328,6 +326,18 @@ export function RitmoECapacidadeCard() {
           </div>
         </div>
 
+        {/* Faixa inferior compacta: Criação + Pausas */}
+        <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-4 lg:grid-cols-2 lg:items-center">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+            <Text variant="bodyStrong" as="span">Criação</Text>
+            <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
+              {resumoCriacao}
+            </Text>
+          </div>
+          <PausasDoPeriodo armazenadas variante="faixa" escopos={['publicacao', 'gravacao', 'producao']} />
+        </div>
+        </div>
+
         {mudancasLimite.map(mudanca => (
           <div
             key={mudanca.vigenteDesde}
@@ -347,16 +357,6 @@ export function RitmoECapacidadeCard() {
           </div>
         ))}
 
-        {/* Faixa inferior compacta: Criação + Pausas */}
-        <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-4 lg:grid-cols-2 lg:items-center">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-            <Text variant="bodyStrong" as="span">Criação</Text>
-            <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
-              {resumoCriacao}
-            </Text>
-          </div>
-          <PausasDoPeriodo armazenadas variante="faixa" escopos={['publicacao', 'gravacao', 'producao']} />
-        </div>
       </Surface>
 
       <EditorialDrawer

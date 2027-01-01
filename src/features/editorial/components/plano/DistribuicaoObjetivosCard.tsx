@@ -108,7 +108,7 @@ export function DistribuicaoObjetivosCard() {
 
   const inicial = useMemo(() => rascunhoDe(settings.proporcaoFuncoes), [settings.proporcaoFuncoes]);
   const [aberto, setAberto] = useState(false);
-  const [expandido, setExpandido] = useState(true);
+  const [expandido, setExpandido] = useState(false);
   const [rascunho, setRascunho] = useState<RascunhoProporcao>(inicial);
   const [desde, setDesde] = useState(estaSemana);
 
@@ -154,7 +154,8 @@ export function DistribuicaoObjetivosCard() {
       <Surface padding="lg" className="stack-md">
         <CollapsibleSectionHeader title="Distribuição por objetivo" titleVariant="itemTitle" icon={<ChartPie className="h-4 w-4" />} open={expandido} onToggle={() => setExpandido(v => !v)} controls="editorial-proporcao-body" actions={<AppButton variant="secondary" size="sm" onClick={abrir}>Editar</AppButton>} />
         {efetiva ? <Badge variant="neutral" className="w-fit tabular-nums">{rotuloVigencia}</Badge> : null}
-        <div id="editorial-proporcao-body" hidden={!expandido}>
+        {!expandido && (janela28d.semClassificacao.planejado > 0 || janela28d.semClassificacao.realizado > 0) ? <Badge variant="warning" className="w-fit tabular-nums">Sem classificação: {janela28d.semClassificacao.realizado} real. / {janela28d.semClassificacao.planejado} plan.</Badge> : null}
+        <div id="editorial-proporcao-body" hidden={!expandido} className="stack-md">
         {!efetiva ? (
           <Text variant="secondary" as="p" className="text-[var(--text-secondary)]">
             Nenhuma distribuição definida. As metas ficam em branco até você definir.
@@ -216,7 +217,6 @@ export function DistribuicaoObjetivosCard() {
           </div>
         )}
 
-        </div>
         <div className="border-t border-[var(--border-subtle)] pt-4 stack-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -273,6 +273,7 @@ export function DistribuicaoObjetivosCard() {
           )}
         </div>
 
+        </div>
         {mudancas.map(mudanca => (
           <div
             key={mudanca.vigenteDesde}

@@ -1,3 +1,5 @@
+import { Scale } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { useState } from 'react';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { LinhaDeLeitura } from '../../../../components/ui/LinhaDeLeitura';
@@ -22,6 +24,7 @@ const OPCOES = Array.from({ length: LIMITE_REGRA_DE_OURO_MAXIMO }, (_, indice) =
 export function RegraDeOuroCard({ embutido: _embutido = false }: { embutido?: boolean } = {}) {
   const { settings, gravar } = useEditorialPlano();
   const limite = limiteRegraDeOuro(settings.avisos);
+  const [expandido, setExpandido] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [rascunho, setRascunho] = useState(String(limite));
 
@@ -47,18 +50,10 @@ export function RegraDeOuroCard({ embutido: _embutido = false }: { embutido?: bo
 
   return (
     <div id={ANCORA_REGRA_DE_OURO} className="scroll-mt-28 h-full">
-      <Surface padding="lg" className="flex h-full flex-col justify-between gap-4">
-        <div className="stack-xs">
-          <Text variant="itemTitle" as="h3">Limite por série</Text>
-          <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">
-            {limite === 1 ? '1 publicação por semana' : `${limite} publicações por semana`}
-          </Text>
-        </div>
-
-        <div className="flex justify-end">
-          <AppButton variant="secondary" size="sm" onClick={abrir}>
-            Editar
-          </AppButton>
+      <Surface padding="lg" className="stack-sm">
+        <CollapsibleSectionHeader title="Limite por série" titleVariant="itemTitle" icon={<Scale className="h-4 w-4" />} count={limite} open={expandido} onToggle={() => setExpandido(v => !v)} controls="RegraDeOuroCard-corpo" actions={<AppButton variant="secondary" size="sm" onClick={abrir}>Editar</AppButton>} />
+        <div id="RegraDeOuroCard-corpo" hidden={!expandido}>
+          <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">{limite === 1 ? '1 publicação por semana' : `${limite} publicações por semana`}</Text>
         </div>
       </Surface>
 

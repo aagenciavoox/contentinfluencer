@@ -71,7 +71,7 @@ function SeriesDaConta({ series }: { series: SerieVinculada[] }) {
   const id = useId();
   const tituloId = `${id}-titulo`;
   const conteudoId = `${id}-conteudo`;
-  const [aberta, setAberta] = useState(true);
+  const [aberta, setAberta] = useState(false);
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<FiltroFrequencia>('todos');
   const [pagina, setPagina] = useState(1);
