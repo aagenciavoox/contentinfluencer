@@ -168,6 +168,64 @@ create policy "integracao_conexoes_resumo_select_own"
   to authenticated
   using ((select auth.uid()) = user_id);
 
+-- 6b) Trigger privado SECURITY DEFINER que projeta automaticamente cada alteração de
+--     integracoes_privado.conexoes para public.integracao_conexoes_resumo.
+--     Assim a role restrita da Edge Function não precisa de nenhuma permissão direta no schema public.
+create or replace function integracoes_privado.sync_conexao_resumo_trigger()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.integracao_conexoes_resumo (
+    connection_id,
+    user_id,
+    provider,
+    status,
+    external_account_label,
+    outgoing_scopes,
+    incoming_scopes,
+    share_unlinked_readings,
+    last_catalog_sync_at,
+    last_reading_pull_at,
+    updated_at,
+    revoked_at
+  ) values (
+    new.id,
+    new.user_id,
+    new.provider,
+    new.status,
+    new.external_account_label,
+    new.outgoing_scopes,
+    new.incoming_scopes,
+    new.share_unlinked_readings,
+    new.last_catalog_sync_at,
+    new.last_reading_pull_at,
+    new.updated_at,
+    new.revoked_at
+  )
+  on conflict on constraint integracao_conexoes_resumo_pkey do update set
+    status = excluded.status,
+    external_account_label = excluded.external_account_label,
+    outgoing_scopes = excluded.outgoing_scopes,
+    incoming_scopes = excluded.incoming_scopes,
+    share_unlinked_readings = excluded.share_unlinked_readings,
+    last_catalog_sync_at = excluded.last_catalog_sync_at,
+    last_reading_pull_at = excluded.last_reading_pull_at,
+    updated_at = excluded.updated_at,
+    revoked_at = excluded.revoked_at;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_conexao_resumo on integracoes_privado.conexoes;
+create trigger trg_sync_conexao_resumo
+  after insert or update on integracoes_privado.conexoes
+  for each row
+  execute function integracoes_privado.sync_conexao_resumo_trigger();
+
 -- 7) Operação transacional atômica: consome authorization_code (FOR UPDATE),
 --    atualiza/cria conexão com `share_unlinked_readings` exato (sem OR/||) e
 --    emite o par access + refresh na mesma transação.
@@ -193,6 +251,7 @@ returns table (
   share_unlinked_readings boolean
 )
 language plpgsql
+security definer
 set search_path = ''
 as $$
 #variable_conflict use_column
@@ -335,6 +394,7 @@ returns table (
   user_id uuid
 )
 language plpgsql
+security definer
 set search_path = ''
 as $$
 #variable_conflict use_column

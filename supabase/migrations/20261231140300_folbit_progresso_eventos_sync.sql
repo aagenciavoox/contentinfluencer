@@ -103,6 +103,7 @@ returns table (
 )
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   with safe_watermark as (
@@ -270,6 +271,7 @@ returns table (
 )
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   with safe_watermark as (
@@ -380,6 +382,7 @@ returns table (
 )
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   with safe_watermark as (

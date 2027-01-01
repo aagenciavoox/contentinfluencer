@@ -45,8 +45,10 @@ export type VerifySupabaseUserFn = (
   fetchImpl: typeof fetch,
 ) => Promise<AuthenticatedSupabaseUser | null>;
 
+export type FolbitStoreProvider = FolbitIntegrationStore | (() => FolbitIntegrationStore | null);
+
 export interface FolbitHandlerDeps {
-  store: FolbitIntegrationStore;
+  store: FolbitStoreProvider;
   env: HandlerEnv;
   fetchImpl?: typeof fetch;
   verifySupabaseUser?: VerifySupabaseUserFn;
@@ -67,6 +69,7 @@ const ALLOWED_FORMATS = new Set<string>(['physical', 'ebook', 'audiobook']);
 const ALLOWED_UNITS = new Set<string>(['pages', 'chapters', 'percent', 'seconds']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FOLBIT_SUBJECT_RE = /^flb_sub_[0-9a-f]{64}$/;
 
 export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -220,53 +223,68 @@ function parseLimitParam(raw: string | null, defaultValue: number, max = 100): n
 }
 
 // ============================================================================
-// Compatibilidade OIDC / Supabase Native OAuth do Folbit
+// Compatibilidade OIDC / Supabase Native OAuth + Grant Lógico Obrigatório do Folbit
 // ============================================================================
 
 interface FolbitOAuthConfig {
   authorizeUrl: string;
   tokenUrl: string;
-  userinfoUrl: string | null;
   revokeUrl: string | null;
-  logicalGrantUrl: string | null;
+  logicalGrantUrl: string;
   clientId: string;
-  clientSecret: string | null;
-  tokenAuthMethod: 'client_secret_basic' | 'client_secret_post' | 'none';
+  clientSecret: string;
+  tokenAuthMethod: 'client_secret_basic';
   oauthScope: string;
   redirectUri: string;
+}
+
+function isHttpsUrl(raw: string): boolean {
+  try {
+    return new URL(raw).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function resolveFolbitOAuthConfig(env: HandlerEnv): FolbitOAuthConfig | null {
   const authBase = env('FOLBIT_AUTH_BASE_URL')?.trim().replace(/\/+$/, '') ?? '';
   const authorizeUrl = env('FOLBIT_OAUTH_AUTHORIZE_URL')?.trim() || (authBase ? `${authBase}/oauth/authorize` : '');
   const tokenUrl = env('FOLBIT_OAUTH_TOKEN_URL')?.trim() || (authBase ? `${authBase}/oauth/token` : '');
+  const logicalGrantUrl = env('FOLBIT_LOGICAL_GRANT_URL')?.trim() ?? '';
   const clientId = env('FOLBIT_OAUTH_CLIENT_ID')?.trim() ?? '';
-  const clientSecret = env('FOLBIT_OAUTH_CLIENT_SECRET')?.trim() || null;
+  const clientSecret = env('FOLBIT_OAUTH_CLIENT_SECRET')?.trim() ?? '';
   const redirectUri = env('CRIAKI_FOLBIT_REDIRECT_URI')?.trim() ?? '';
 
-  if (!authorizeUrl || !tokenUrl || !clientId || !redirectUri) return null;
+  // OAuth nativo Supabase (cliente confidencial com client_secret_basic + PKCE S256)
+  // e confirmação lógica obrigatória em FOLBIT_LOGICAL_GRANT_URL.
+  if (
+    !authorizeUrl ||
+    !tokenUrl ||
+    !logicalGrantUrl ||
+    !isHttpsUrl(logicalGrantUrl) ||
+    !clientId ||
+    !clientSecret ||
+    !redirectUri
+  ) {
+    return null;
+  }
 
-  const rawAuthMethod = env('FOLBIT_OAUTH_TOKEN_AUTH_METHOD')?.trim() ?? 'client_secret_post';
-  const tokenAuthMethod: FolbitOAuthConfig['tokenAuthMethod'] =
-    rawAuthMethod === 'client_secret_basic' || rawAuthMethod === 'none'
-      ? rawAuthMethod
-      : 'client_secret_post';
+  const rawAuthMethod = env('FOLBIT_OAUTH_TOKEN_AUTH_METHOD')?.trim() || 'client_secret_basic';
+  if (rawAuthMethod !== 'client_secret_basic') {
+    return null;
+  }
 
-  if (tokenAuthMethod !== 'none' && !clientSecret) return null;
-
-  // Padrão OIDC (`openid`) para compatibilidade com OAuth nativo do Supabase no Folbit;
-  // a autorização lógica de `folbit:catalog.read` é tratada separadamente.
+  // Escopo OIDC padrão (`openid`) do Supabase OAuth nativo; autorização lógica de catálogo é confirmada à parte.
   const oauthScope = env('FOLBIT_OAUTH_SCOPE')?.trim() || 'openid';
 
   return {
     authorizeUrl,
     tokenUrl,
-    userinfoUrl: env('FOLBIT_OAUTH_USERINFO_URL')?.trim() || null,
     revokeUrl: env('FOLBIT_OAUTH_REVOKE_URL')?.trim() || (authBase ? `${authBase}/oauth/revoke` : null),
-    logicalGrantUrl: env('FOLBIT_LOGICAL_GRANT_URL')?.trim() || null,
+    logicalGrantUrl,
     clientId,
     clientSecret,
-    tokenAuthMethod,
+    tokenAuthMethod: 'client_secret_basic',
     oauthScope,
     redirectUri,
   };
@@ -276,85 +294,115 @@ function buildFolbitTokenRequest(
   config: FolbitOAuthConfig,
   params: Record<string, string>,
 ): { headers: Record<string, string>; body: URLSearchParams } {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/x-www-form-urlencoded',
-    Accept: 'application/json',
+  const basic = Buffer.from(
+    `${encodeURIComponent(config.clientId)}:${encodeURIComponent(config.clientSecret)}`,
+    'utf8',
+  ).toString('base64');
+  return {
+    headers: {
+      Authorization: `Basic ${basic}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: new URLSearchParams(params),
   };
-  const body = new URLSearchParams(params);
-  if (config.tokenAuthMethod === 'client_secret_basic' && config.clientSecret) {
-    const basic = Buffer.from(`${encodeURIComponent(config.clientId)}:${encodeURIComponent(config.clientSecret)}`, 'utf8').toString('base64');
-    headers.Authorization = `Basic ${basic}`;
-  } else {
-    body.set('client_id', config.clientId);
-    if (config.tokenAuthMethod === 'client_secret_post' && config.clientSecret) {
-      body.set('client_secret', config.clientSecret);
-    }
-  }
-  return { headers, body };
 }
 
-/** Decodifica o payload de um JWT OIDC apenas para extrair `sub` recebido diretamente do token endpoint TLS do Folbit. */
-function extractJwtSub(jwt: string | undefined): string | null {
-  if (!jwt) return null;
-  const parts = jwt.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as { sub?: unknown };
-    return typeof payload?.sub === 'string' && payload.sub.trim() && !payload.sub.includes('@')
-      ? payload.sub.trim()
-      : null;
-  } catch {
-    return null;
-  }
-}
+export type ValidatedCatalogGrantResult =
+  | {
+      ok: true;
+      subject: string;
+      scopes: ['folbit:catalog.read'];
+      accountLabel: string | null;
+    }
+  | {
+      ok: false;
+      status: 403 | 502;
+      code: 'INSUFFICIENT_SCOPE' | 'UPSTREAM_UNAVAILABLE';
+      message: string;
+    };
 
 /**
- * Resolve subject opaco do Folbit sem assumir que o Supabase OAuth nativo devolve `subject` no topo:
- * 1) `subject` explícito do grant lógico / resposta wrapper (se não for e-mail);
- * 2) `sub` do `id_token` OIDC (derivado em subject opaco HMAC);
- * 3) `sub` de `FOLBIT_OAUTH_USERINFO_URL` (derivado em subject opaco HMAC);
- * 4) `sub` do `access_token` JWT (derivado em subject opaco HMAC).
+ * Valida estritamente a resposta de confirmação de catálogo do Folbit (GRANT-LOGICO-CATALOGO-V1):
+ * - Exige `granted === true` (booleano estrito);
+ * - Exige escopo exato `["folbit:catalog.read"]`;
+ * - Exige `subject` estável no formato `flb_sub_<64 hex minúsculos>` (zero extração de JWT não verificado).
  */
-async function resolveOpaqueFolbitSubject(
-  tokenData: { subject?: string; id_token?: string; access_token: string },
-  logicalGrantSubject: string | null,
-  config: FolbitOAuthConfig,
-  subjectSecret: string,
-  fetchImpl: typeof fetch,
-): Promise<string | null> {
-  if (logicalGrantSubject && !logicalGrantSubject.includes('@')) {
-    return logicalGrantSubject;
-  }
-  if (typeof tokenData.subject === 'string' && tokenData.subject.trim() && !tokenData.subject.includes('@')) {
-    return tokenData.subject.trim();
+export function validateFolbitCatalogGrantPayload(raw: unknown): ValidatedCatalogGrantResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: 'Resposta inválida da confirmação de catálogo do Folbit.',
+    };
   }
 
-  let rawSub = extractJwtSub(tokenData.id_token);
+  const data = raw as {
+    granted?: unknown;
+    scopes?: unknown;
+    subject?: unknown;
+    account_label?: unknown;
+  };
 
-  if (!rawSub && config.userinfoUrl) {
-    try {
-      const res = await fetchImpl(config.userinfoUrl, {
-        headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/json' },
-        signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
-      });
-      if (res.ok) {
-        const info = (await res.json()) as { sub?: unknown };
-        if (typeof info?.sub === 'string' && info.sub.trim() && !info.sub.includes('@')) {
-          rawSub = info.sub.trim();
-        }
-      }
-    } catch {
-      // fallback abaixo
-    }
+  if (data.granted === false) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'INSUFFICIENT_SCOPE',
+      message: 'A autorização lógica folbit:catalog.read foi recusada ou não existe no Folbit.',
+    };
+  }
+  if (data.granted !== true) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: 'Resposta da confirmação de catálogo do Folbit sem granted === true.',
+    };
   }
 
-  if (!rawSub) {
-    rawSub = extractJwtSub(tokenData.access_token);
+  const hasExactScope =
+    Array.isArray(data.scopes) &&
+    data.scopes.length === 1 &&
+    data.scopes[0] === 'folbit:catalog.read';
+  if (!hasExactScope) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'INSUFFICIENT_SCOPE',
+      message: 'A confirmação de catálogo do Folbit não retornou o escopo exato folbit:catalog.read.',
+    };
   }
 
-  if (!rawSub) return null;
-  const derived = deriveOpaqueSubject(`folbit:${rawSub}`, subjectSecret);
-  return derived.replace(/^crk_sub_/, 'flb_sub_');
+  if (typeof data.subject !== 'string' || !FOLBIT_SUBJECT_RE.test(data.subject)) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: 'Subject inválido na confirmação de catálogo do Folbit (esperado flb_sub_<64 hex>).',
+    };
+  }
+
+  if (data.account_label !== undefined && data.account_label !== null && typeof data.account_label !== 'string') {
+    return {
+      ok: false,
+      status: 502,
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: 'Campo account_label inválido na confirmação de catálogo do Folbit.',
+    };
+  }
+
+  const accountLabel = typeof data.account_label === 'string' && data.account_label.trim()
+    ? data.account_label.trim()
+    : null;
+
+  return {
+    ok: true,
+    subject: data.subject,
+    scopes: ['folbit:catalog.read'],
+    accountLabel,
+  };
 }
 
 // ============================================================================
@@ -712,6 +760,17 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     });
   }
 
+  // Resolução preguiçosa do store (somente com feature ligada; sem DSN ou sem TLS verificado -> 503 fail-closed)
+  const store = typeof deps.store === 'function' ? deps.store() : deps.store;
+  if (!store) {
+    return errorResponse(
+      503,
+      'UPSTREAM_UNAVAILABLE',
+      'Banco de dados da integração (FOLBIT_INTEGRATION_DB_URL) ausente ou sem TLS verificado.',
+      { retryable: false },
+    );
+  }
+
   // Segredos obrigatórios sem nenhum fallback padrão (fail-closed)
   const cursorSecret = requireSecret(deps.env, 'INTEGRATION_CURSOR_SECRET');
   const masterSecret = requireSecret(deps.env, 'INTEGRATION_ENCRYPTION_KEY');
@@ -753,7 +812,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       return errorResponse(403, 'INSUFFICIENT_SCOPE', 'Apenas o escopo mínimo criaki:reading.read é suportado.');
     }
 
-    const client = await deps.store.findOAuthClient(clientId);
+    const client = await store.findOAuthClient(clientId);
     if (!client || !client.active || !client.redirectUris.includes(redirectUri)) {
       return errorResponse(400, 'VALIDATION_ERROR', 'client_id ou redirect_uri não autorizado.');
     }
@@ -812,7 +871,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
 
     const shareUnlinked = params.get('share_unlinked_readings') === 'true';
     const authCode = newOpaqueToken('ac');
-    await deps.store.savePkceCode({
+    await store.savePkceCode({
       id: randomUUID(),
       direction: 'folbit_to_criaki',
       userId: user.id,
@@ -846,7 +905,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     }
 
     const body = await readRequestBody(req);
-    const client = await authenticateOAuthClient(req, body, deps.store);
+    const client = await authenticateOAuthClient(req, body, store);
     if (!client) {
       return errorResponse(401, 'TOKEN_REVOKED', 'Autenticação do cliente OAuth falhou.');
     }
@@ -868,7 +927,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
 
       // Operação 100% atômica (FOR UPDATE): valida código + PKCE, marca consumido,
       // atualiza share_unlinked_readings sem || e grava o par de tokens na mesma transação.
-      const consumed = await deps.store.consumeAuthorizationCodeAndIssueTokens({
+      const consumed = await store.consumeAuthorizationCodeAndIssueTokens({
         codeHash,
         clientId: client.clientId,
         redirectUri,
@@ -915,7 +974,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
 
       // Operação 100% atômica (FOR UPDATE): detecta reuso concorrente revogando a família inteira
       // ou rotaciona e emite o novo par na mesma transação.
-      const rotated = await deps.store.rotateRefreshTokenAndIssueTokens({
+      const rotated = await store.rotateRefreshTokenAndIssueTokens({
         refreshTokenHash: sha256Hex(refreshToken),
         clientId: client.clientId,
         nextAccessId: randomUUID(),
@@ -952,7 +1011,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
 
   if (path === '/v1/oauth/revoke' && req.method === 'POST') {
     const body = await readRequestBody(req);
-    const client = await authenticateOAuthClient(req, body, deps.store);
+    const client = await authenticateOAuthClient(req, body, store);
     if (!client) {
       return errorResponse(401, 'TOKEN_REVOKED', 'Autenticação do cliente OAuth falhou.');
     }
@@ -963,7 +1022,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       return errorResponse(400, 'VALIDATION_ERROR', 'connection_id deve ser um UUID válido.');
     }
 
-    const result = await deps.store.revokeForClient({
+    const result = await store.revokeForClient({
       clientId: client.clientId,
       tokenHash: rawToken ? sha256Hex(rawToken) : null,
       connectionId: connectionIdParam || null,
@@ -985,7 +1044,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     if (!cursorSecret) {
       return errorResponse(503, 'UPSTREAM_UNAVAILABLE', 'INTEGRATION_CURSOR_SECRET ausente ou inseguro (< 32 chars).');
     }
-    const auth = await authenticateReadingBearer(req, deps.store, now);
+    const auth = await authenticateReadingBearer(req, store, now);
     if (!auth.ok) return auth.response;
 
     const linkedOnly = parseBooleanParam(url.searchParams.get('linked_only'), true);
@@ -1019,7 +1078,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       afterSeq = decoded.payload.seq;
     }
 
-    const rows = await deps.store.pullReadingChanges({
+    const rows = await store.pullReadingChanges({
       userId: auth.connection.userId,
       linkedOnly,
       afterTxid,
@@ -1088,7 +1147,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
         })
       : (resync ? null : cursorParam);
 
-    await deps.store.touchReadingPull(auth.connection.id, nowIso);
+    await store.touchReadingPull(auth.connection.id, nowIso);
 
     const body: ReadingSyncChangesResponseV1 = {
       schema_version: '1.0',
@@ -1105,7 +1164,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     if (!cursorSecret) {
       return errorResponse(503, 'UPSTREAM_UNAVAILABLE', 'INTEGRATION_CURSOR_SECRET ausente ou inseguro (< 32 chars).');
     }
-    const auth = await authenticateReadingBearer(req, deps.store, now);
+    const auth = await authenticateReadingBearer(req, store, now);
     if (!auth.ok) return auth.response;
 
     const linkedOnly = parseBooleanParam(url.searchParams.get('linked_only'), true);
@@ -1143,7 +1202,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       afterSeq = decoded.payload.seq;
     }
 
-    const rows = await deps.store.listReadingCycles({
+    const rows = await store.listReadingCycles({
       userId: auth.connection.userId,
       folbitWorkId: url.searchParams.get('folbit_work_id') || null,
       folbitEditionId: url.searchParams.get('folbit_edition_id') || null,
@@ -1186,7 +1245,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     if (!cursorSecret) {
       return errorResponse(503, 'UPSTREAM_UNAVAILABLE', 'INTEGRATION_CURSOR_SECRET ausente ou inseguro (< 32 chars).');
     }
-    const auth = await authenticateReadingBearer(req, deps.store, now);
+    const auth = await authenticateReadingBearer(req, store, now);
     if (!auth.ok) return auth.response;
 
     const linkedOnly = parseBooleanParam(url.searchParams.get('linked_only'), true);
@@ -1229,7 +1288,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       afterSeq = decoded.payload.seq;
     }
 
-    const rows = await deps.store.listProgressEvents({
+    const rows = await store.listProgressEvents({
       userId: auth.connection.userId,
       readingId,
       fromDate,
@@ -1279,7 +1338,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     }
 
     if (path === '/v1/bridge/connection' && req.method === 'GET') {
-      const connection = await deps.store.findActiveConnectionByUser(user.id, 'folbit');
+      const connection = await store.findActiveConnectionByUser(user.id, 'folbit');
       return jsonResponse(200, sanitizeSafeConnectionStatus(connection, true));
     }
 
@@ -1302,7 +1361,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       const state = newOpaqueToken('st');
       const { verifier, challenge } = generatePkcePair();
 
-      await deps.store.savePkceCode({
+      await store.savePkceCode({
         id: randomUUID(),
         direction: 'criaki_to_folbit',
         userId: user.id,
@@ -1346,7 +1405,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
       }
 
       // Consumo atômico (FOR UPDATE) garantindo uso único e vinculação ao mesmo user_id
-      const pkce = await deps.store.consumeBridgePkceState(sha256Hex(state), user.id, nowIso);
+      const pkce = await store.consumeBridgePkceState(sha256Hex(state), user.id, nowIso);
       if (!pkce || !pkce.codeVerifierEnc) {
         return errorResponse(400, 'VALIDATION_ERROR', 'Estado OAuth inválido, expirado, já usado ou de outro usuário.');
       }
@@ -1385,13 +1444,11 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
         return errorResponse(502, 'UPSTREAM_UNAVAILABLE', 'Resposta OAuth do Folbit sem access_token.');
       }
 
-      // Autorização lógica separada para `folbit:catalog.read` quando Folbit usa Supabase OAuth + OIDC
-      let logicalGrantSubject: string | null = null;
-      let logicalAccountLabel: string | null = tokenData.account_label ?? null;
-      let grantedCatalogScopes: string[] = [];
-
-      if (oauthCfg.logicalGrantUrl) {
-        const grantRes = await fetchImpl(oauthCfg.logicalGrantUrl, {
+      // Confirmação lógica obrigatória (GRANT-LOGICO-CATALOGO-V1):
+      // Apenas confirma consentimento já concedido pelo usuário no Folbit (nunca cria nem presume autorização).
+      let grantRes: Response;
+      try {
+        grantRes = await fetchImpl(oauthCfg.logicalGrantUrl, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${tokenData.access_token}`,
@@ -1404,66 +1461,43 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
           }),
           signal: AbortSignal.timeout(FOLBIT_UPSTREAM_TIMEOUT_MS),
         });
-        if (grantRes.status === 403) {
-          return errorResponse(403, 'INSUFFICIENT_SCOPE', 'A autorização lógica folbit:catalog.read não foi concedida no Folbit.');
-        }
-        if (!grantRes.ok) {
-          return errorResponse(502, 'UPSTREAM_UNAVAILABLE', 'Não foi possível confirmar a autorização lógica no Folbit.', {
-            retryable: true,
-          });
-        }
-        const grantData = (await grantRes.json()) as {
-          granted?: boolean;
-          scopes?: string[];
-          subject?: string;
-          account_label?: string | null;
-        };
-        if (grantData.granted === false) {
-          return errorResponse(403, 'INSUFFICIENT_SCOPE', 'A autorização lógica folbit:catalog.read foi recusada no Folbit.');
-        }
-        if (typeof grantData.subject === 'string' && grantData.subject.trim()) {
-          logicalGrantSubject = grantData.subject.trim();
-        }
-        if (typeof grantData.account_label === 'string') {
-          logicalAccountLabel = grantData.account_label;
-        }
-        grantedCatalogScopes = Array.isArray(grantData.scopes) && grantData.scopes.length > 0
-          ? grantData.scopes
-          : ['folbit:catalog.read'];
-      } else {
-        const rawScopes = (tokenData.scope ?? '').split(/\s+/).filter(Boolean);
-        // Se o Folbit retornou escopo customizado diretamente, usa; se retornou OIDC (`openid`),
-        // registra `folbit:catalog.read` como escopo lógico da integração além dos escopos OIDC.
-        grantedCatalogScopes = rawScopes.includes('folbit:catalog.read')
-          ? rawScopes
-          : [...new Set([...rawScopes, 'folbit:catalog.read'])];
+      } catch {
+        return errorResponse(502, 'UPSTREAM_UNAVAILABLE', 'Não foi possível confirmar a autorização lógica no Folbit.', {
+          retryable: true,
+        });
       }
 
-      const opaqueExternalSubject = await resolveOpaqueFolbitSubject(
-        { access_token: tokenData.access_token, id_token: tokenData.id_token, subject: tokenData.subject },
-        logicalGrantSubject,
-        oauthCfg,
-        subjectSecret,
-        fetchImpl,
-      );
-      if (!opaqueExternalSubject) {
-        return errorResponse(
-          502,
-          'UPSTREAM_UNAVAILABLE',
-          'Não foi possível obter um subject opaco não-email válido a partir da resposta OAuth/OIDC do Folbit.',
-        );
+      if (grantRes.status === 401 || grantRes.status === 403) {
+        return errorResponse(403, 'INSUFFICIENT_SCOPE', 'A autorização lógica folbit:catalog.read não foi confirmada no Folbit.');
+      }
+      if (!grantRes.ok) {
+        return errorResponse(502, 'UPSTREAM_UNAVAILABLE', 'Não foi possível confirmar a autorização lógica no Folbit.', {
+          retryable: true,
+        });
       }
 
-      const existing = await deps.store.findActiveConnectionByUser(user.id, 'folbit');
-      const saved = await deps.store.upsertActiveConnection({
+      let rawGrantPayload: unknown;
+      try {
+        rawGrantPayload = await grantRes.json();
+      } catch {
+        return errorResponse(502, 'UPSTREAM_UNAVAILABLE', 'Resposta JSON inválida na confirmação de catálogo do Folbit.');
+      }
+
+      const validatedGrant = validateFolbitCatalogGrantPayload(rawGrantPayload);
+      if (!validatedGrant.ok) {
+        return errorResponse(validatedGrant.status, validatedGrant.code, validatedGrant.message);
+      }
+
+      const existing = await store.findActiveConnectionByUser(user.id, 'folbit');
+      const saved = await store.upsertActiveConnection({
         id: existing?.id ?? randomUUID(),
         userId: user.id,
         provider: 'folbit',
         status: 'active',
         incomingClientId: existing?.incomingClientId ?? null,
-        externalSubject: opaqueExternalSubject,
-        externalAccountLabel: logicalAccountLabel,
-        outgoingScopes: grantedCatalogScopes,
+        externalSubject: validatedGrant.subject,
+        externalAccountLabel: validatedGrant.accountLabel,
+        outgoingScopes: validatedGrant.scopes,
         incomingScopes: existing?.incomingScopes ?? [],
         // Sobrescreve explicitamente conforme o novo consentimento (nunca preserva via ||)
         shareUnlinkedReadings: pkce.shareUnlinkedReadings,
@@ -1482,7 +1516,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     }
 
     if (path === '/v1/bridge/disconnect' && req.method === 'POST') {
-      const connection = await deps.store.findActiveConnectionByUser(user.id, 'folbit');
+      const connection = await store.findActiveConnectionByUser(user.id, 'folbit');
       if (connection) {
         const oauthCfg = resolveFolbitOAuthConfig(deps.env);
         if (oauthCfg?.revokeUrl && connection.outgoingRefreshTokenEnc) {
@@ -1503,8 +1537,8 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
             // Revogação local prossegue mesmo se upstream estiver indisponível
           }
         }
-        await deps.store.revokeAllTokensForConnection(connection.id, nowIso);
-        await deps.store.revokeConnection(connection.id, nowIso);
+        await store.revokeAllTokensForConnection(connection.id, nowIso);
+        await store.revokeConnection(connection.id, nowIso);
       }
       return jsonResponse(200, {
         disconnected: true,
@@ -1514,7 +1548,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     }
 
     // Consultas ao catálogo do Folbit (exigem conexão ativa com folbit:catalog.read)
-    const connection = await deps.store.findActiveConnectionByUser(user.id, 'folbit');
+    const connection = await store.findActiveConnectionByUser(user.id, 'folbit');
     if (!connection || connection.status !== 'active' || connection.revokedAt !== null) {
       return errorResponse(401, 'TOKEN_REVOKED', 'Conecte sua conta do Folbit para pesquisar no acervo.');
     }
@@ -1533,7 +1567,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
         connection,
         `/catalog/search${qs ? `?${qs}` : ''}`,
         { method: 'GET' },
-        { store: deps.store, env: deps.env, fetchImpl, now, masterSecret },
+        { store: store, env: deps.env, fetchImpl, now, masterSecret },
       );
     }
 
@@ -1543,7 +1577,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
         connection,
         `/catalog/works/${encodeURIComponent(decodeURIComponent(workMatch[1]))}`,
         { method: 'GET', ifNoneMatch: req.headers.get('if-none-match') },
-        { store: deps.store, env: deps.env, fetchImpl, now, masterSecret },
+        { store: store, env: deps.env, fetchImpl, now, masterSecret },
       );
     }
 
@@ -1553,7 +1587,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
         connection,
         `/catalog/editions/${encodeURIComponent(decodeURIComponent(editionMatch[1]))}`,
         { method: 'GET', ifNoneMatch: req.headers.get('if-none-match') },
-        { store: deps.store, env: deps.env, fetchImpl, now, masterSecret },
+        { store: store, env: deps.env, fetchImpl, now, masterSecret },
       );
     }
 
@@ -1567,7 +1601,7 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
         connection,
         '/catalog/reconcile',
         { method: 'POST', body: JSON.stringify({ items }) },
-        { store: deps.store, env: deps.env, fetchImpl, now, masterSecret },
+        { store: store, env: deps.env, fetchImpl, now, masterSecret },
       );
     }
   }
@@ -1614,8 +1648,8 @@ async function routeRequest(req: Request, deps: FolbitHandlerDeps): Promise<Resp
     }
 
     if (notice.event_type === 'connection.revoked') {
-      await deps.store.revokeAllTokensForConnection(notice.connection_id, nowIso);
-      await deps.store.revokeConnection(notice.connection_id, nowIso);
+      await store.revokeAllTokensForConnection(notice.connection_id, nowIso);
+      await store.revokeConnection(notice.connection_id, nowIso);
     }
 
     return jsonResponse(202, { accepted: true, delivery_id: deliveryId });

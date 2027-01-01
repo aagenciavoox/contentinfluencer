@@ -10,7 +10,12 @@ import {
   sha256Hex,
   signWebhookBody,
 } from './crypto.ts';
-import { handleFolbitIntegrationRequest, type HandlerEnv } from './handler.ts';
+import { resolveIntegrationDbConfig } from './dbConfig.ts';
+import {
+  handleFolbitIntegrationRequest,
+  validateFolbitCatalogGrantPayload,
+  type HandlerEnv,
+} from './handler.ts';
 import { buildLiteraryRatingV1 } from './rating.ts';
 import {
   fetchFolbitConsentDescriptor,
@@ -417,6 +422,8 @@ const OTHER_CLIENT_ID = 'other_oauth_client';
 const OTHER_CLIENT_SECRET = 'other_oauth_secret_999';
 const FOLBIT_REDIRECT = 'https://folbit.test/oauth/criaki/callback';
 const WEBHOOK_SECRET = 'whsec_folbit_test_secret_32_chars_min!!';
+const FOLBIT_GRANT_URL = 'https://folbit.test/api/folbit/v1/catalog/grant';
+const VALID_FOLBIT_SUBJECT = `flb_sub_${'a1b2c3d4'.repeat(8)}`; // exatos 64 hex minúsculos
 
 function makeEnv(overrides: Record<string, string | undefined> = {}): HandlerEnv {
   const vars: Record<string, string | undefined> = {
@@ -427,6 +434,7 @@ function makeEnv(overrides: Record<string, string | undefined> = {}): HandlerEnv
     INTEGRATION_SUBJECT_SECRET: 'test-subject-hmac-secret-32-chars!!!!',
     FOLBIT_AUTH_BASE_URL: 'https://auth.folbit.test',
     FOLBIT_API_BASE_URL: 'https://api.folbit.test/v1',
+    FOLBIT_LOGICAL_GRANT_URL: FOLBIT_GRANT_URL,
     FOLBIT_OAUTH_CLIENT_ID: 'criaki_backend_client',
     FOLBIT_OAUTH_CLIENT_SECRET: 'criaki_folbit_secret_abc',
     CRIAKI_FOLBIT_REDIRECT_URI: 'https://criaki.test/integracoes/folbit/callback',
@@ -1085,7 +1093,9 @@ async function authorizeAndGetTokens(
   let folbitRevokeCalled = false;
   const mockFolbitFetch: typeof fetch = async (input, init) => {
     const reqUrl = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
     if (reqUrl.endsWith('/oauth/token')) {
+      assert.ok((headers.Authorization ?? '').startsWith('Basic '), 'Esperava client_secret_basic em /oauth/token');
       const form = new URLSearchParams(String(init?.body ?? ''));
       if (form.get('grant_type') === 'authorization_code') {
         return new Response(
@@ -1093,9 +1103,7 @@ async function authorizeAndGetTokens(
             access_token: 'fb_at_expired',
             refresh_token: 'fb_rt_1',
             expires_in: 1800,
-            scope: 'folbit:catalog.read',
-            subject: 'fb_sub_opaque_777',
-            account_label: 'Acervo Anne',
+            scope: 'openid',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -1110,6 +1118,21 @@ async function authorizeAndGetTokens(
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+    }
+    if (reqUrl === FOLBIT_GRANT_URL) {
+      assert.equal(headers.Authorization, 'Bearer fb_at_expired');
+      const grantBody = JSON.parse(String(init?.body ?? '{}')) as { requested_scope?: string; criaki_subject?: string };
+      assert.equal(grantBody.requested_scope, 'folbit:catalog.read');
+      assert.ok(grantBody.criaki_subject?.startsWith('crk_sub_'));
+      return new Response(
+        JSON.stringify({
+          granted: true,
+          scopes: ['folbit:catalog.read'],
+          subject: VALID_FOLBIT_SUBJECT,
+          account_label: 'Acervo Anne',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
     }
     if (reqUrl.includes('/catalog/search')) {
       folbitSearchCalls += 1;
@@ -1634,20 +1657,76 @@ async function authorizeAndGetTokens(
 }
 
 // ============================================================================
-// TESTE 9: Compatibilidade Folbit Supabase OAuth nativo (OIDC + grant lógico)
+// TESTE 9: Confirmação lógica obrigatória (GRANT-LOGICO-CATALOGO-V1) + OAuth
+// nativo Supabase (openid, PKCE S256, cliente confidencial client_secret_basic)
 // ============================================================================
 {
   const fx = makeFixtureEnv();
   const oidcEnv = {
     FOLBIT_OAUTH_AUTHORIZE_URL: 'https://proj.supabase.co/auth/v1/oauth/authorize',
     FOLBIT_OAUTH_TOKEN_URL: 'https://proj.supabase.co/auth/v1/oauth/token',
-    FOLBIT_OAUTH_USERINFO_URL: 'https://proj.supabase.co/auth/v1/oauth/userinfo',
-    FOLBIT_LOGICAL_GRANT_URL: 'https://api.folbit.test/v1/integrations/criaki/logical-grant',
+    FOLBIT_LOGICAL_GRANT_URL: 'https://folbit-teste.example/api/folbit/v1/catalog/grant',
     FOLBIT_OAUTH_SCOPE: 'openid',
-    FOLBIT_OAUTH_TOKEN_AUTH_METHOD: 'client_secret_basic',
+    // Padrão já deve ser `client_secret_basic` mesmo sem setar FOLBIT_OAUTH_TOKEN_AUTH_METHOD
   };
 
-  // Monta um id_token JWT OIDC simulado (sub = UUID do Supabase do Folbit, sem campo `subject` no topo)
+  // Sem FOLBIT_LOGICAL_GRANT_URL → falha de forma segura (503) já no start e no callback
+  const missingGrantUrlStart = await fx.call(
+    new Request(`${BASE}/v1/bridge/connect/start`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer supa_jwt_user_a', 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+    undefined,
+    { ...oidcEnv, FOLBIT_LOGICAL_GRANT_URL: undefined },
+  );
+  assert.equal(missingGrantUrlStart.status, 503);
+
+  // Cliente não-confidencial (`none`) ou `client_secret_post` ou sem secret → rejeitado (503)
+  for (const badOAuth of [
+    { ...oidcEnv, FOLBIT_OAUTH_CLIENT_SECRET: undefined },
+    { ...oidcEnv, FOLBIT_OAUTH_TOKEN_AUTH_METHOD: 'none' },
+    { ...oidcEnv, FOLBIT_OAUTH_TOKEN_AUTH_METHOD: 'client_secret_post' },
+    { ...oidcEnv, FOLBIT_LOGICAL_GRANT_URL: 'http://insecure.folbit.test/api/folbit/v1/catalog/grant' },
+  ]) {
+    const res = await fx.call(
+      new Request(`${BASE}/v1/bridge/connect/start`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer supa_jwt_user_a', 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+      undefined,
+      badOAuth,
+    );
+    assert.equal(res.status, 503);
+  }
+
+  // Validação unitária estrita de validateFolbitCatalogGrantPayload
+  assert.equal(
+    validateFolbitCatalogGrantPayload({
+      granted: true,
+      scopes: ['folbit:catalog.read'],
+      subject: VALID_FOLBIT_SUBJECT,
+      account_label: null,
+    }).ok,
+    true,
+  );
+  for (const invalidPayload of [
+    { granted: false, scopes: ['folbit:catalog.read'], subject: VALID_FOLBIT_SUBJECT, account_label: null },
+    { granted: 'true', scopes: ['folbit:catalog.read'], subject: VALID_FOLBIT_SUBJECT, account_label: null },
+    { scopes: ['folbit:catalog.read'], subject: VALID_FOLBIT_SUBJECT, account_label: null },
+    { granted: true, scopes: [], subject: VALID_FOLBIT_SUBJECT, account_label: null },
+    { granted: true, scopes: ['openid'], subject: VALID_FOLBIT_SUBJECT, account_label: null },
+    { granted: true, scopes: ['folbit:catalog.read', 'folbit:catalog.write'], subject: VALID_FOLBIT_SUBJECT, account_label: null },
+    { granted: true, scopes: ['folbit:catalog.read'], subject: 'flb_sub_curto', account_label: null },
+    { granted: true, scopes: ['folbit:catalog.read'], subject: `flb_sub_${'A'.repeat(64)}`, account_label: null },
+    { granted: true, scopes: ['folbit:catalog.read'], subject: 'leitora@folbit.test', account_label: null },
+    { granted: true, scopes: ['folbit:catalog.read'], subject: null, account_label: null },
+  ]) {
+    assert.equal(validateFolbitCatalogGrantPayload(invalidPayload).ok, false);
+  }
+
+  // JWT não verificado no id_token/access_token NÃO pode jamais ser usado como fallback de subject!
   const fakeIdToken = [
     Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url'),
     Buffer.from(JSON.stringify({ iss: 'https://proj.supabase.co/auth/v1', sub: 'folbit-supa-user-uuid-999' })).toString('base64url'),
@@ -1667,6 +1746,7 @@ async function authorizeAndGetTokens(
   const startUrl = new URL(((await startRes.json()) as { authorize_url: string }).authorize_url);
   assert.equal(startUrl.origin + startUrl.pathname, 'https://proj.supabase.co/auth/v1/oauth/authorize');
   assert.equal(startUrl.searchParams.get('scope'), 'openid');
+  assert.equal(startUrl.searchParams.get('code_challenge_method'), 'S256');
   const state1 = startUrl.searchParams.get('state')!;
 
   let sawBasicAuth = false;
@@ -1676,6 +1756,8 @@ async function authorizeAndGetTokens(
     const headers = (init?.headers ?? {}) as Record<string, string>;
     if (reqUrl === oidcEnv.FOLBIT_OAUTH_TOKEN_URL) {
       sawBasicAuth = (headers.Authorization ?? '').startsWith('Basic ');
+      const bodyStr = String(init?.body ?? '');
+      assert.ok(!bodyStr.includes('client_secret='), 'client_secret não deve ir no body em client_secret_basic');
       return new Response(
         JSON.stringify({
           access_token: 'supa_oidc_at_1',
@@ -1690,6 +1772,8 @@ async function authorizeAndGetTokens(
     }
     if (reqUrl === oidcEnv.FOLBIT_LOGICAL_GRANT_URL) {
       sawLogicalGrant = true;
+      assert.equal(init?.method, 'POST');
+      assert.equal(headers.Authorization, 'Bearer supa_oidc_at_1');
       const body = JSON.parse(String(init?.body ?? '{}')) as { requested_scope?: string; criaki_subject?: string };
       assert.equal(body.requested_scope, 'folbit:catalog.read');
       assert.ok(body.criaki_subject?.startsWith('crk_sub_'));
@@ -1697,7 +1781,8 @@ async function authorizeAndGetTokens(
         JSON.stringify({
           granted: true,
           scopes: ['folbit:catalog.read'],
-          account_label: 'Folbit OIDC',
+          subject: VALID_FOLBIT_SUBJECT,
+          account_label: null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
@@ -1722,42 +1807,190 @@ async function authorizeAndGetTokens(
 
   const savedConn = await fx.store.findActiveConnectionByUser('user-a-uuid', 'folbit');
   assert.ok(savedConn);
-  assert.ok(savedConn.externalSubject.startsWith('flb_sub_'));
-  assert.ok(!savedConn.externalSubject.includes('folbit-supa-user-uuid-999'));
-  assert.ok(savedConn.outgoingScopes.includes('folbit:catalog.read'));
+  assert.equal(savedConn.externalSubject, VALID_FOLBIT_SUBJECT);
+  assert.deepEqual(savedConn.outgoingScopes, ['folbit:catalog.read']);
 
-  // Se o endpoint de autorização lógica recusar folbit:catalog.read → 403 INSUFFICIENT_SCOPE
-  const startDenied = await fx.call(
-    new Request(`${BASE}/v1/bridge/connect/start`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer supa_jwt_user_b', 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    }),
-    undefined,
-    oidcEnv,
+  // Recusa, erro, escopo divergente ou subject ausente/inválido (mesmo com id_token presente!) NÃO concluem conexão
+  const failureCases: Array<{
+    name: string;
+    grantResponse: () => Response | Promise<Response>;
+    expectedStatus: number;
+    expectedCode: string;
+  }> = [
+    {
+      name: 'granted=false',
+      grantResponse: () => new Response(JSON.stringify({ granted: false, scopes: [], subject: null, account_label: null }), { status: 200 }),
+      expectedStatus: 403,
+      expectedCode: 'INSUFFICIENT_SCOPE',
+    },
+    {
+      name: 'HTTP 403 no grant',
+      grantResponse: () => new Response(JSON.stringify({ error: { code: 'INSUFFICIENT_SCOPE' } }), { status: 403 }),
+      expectedStatus: 403,
+      expectedCode: 'INSUFFICIENT_SCOPE',
+    },
+    {
+      name: 'escopo extra/divergente',
+      grantResponse: () => new Response(JSON.stringify({ granted: true, scopes: ['folbit:catalog.read', 'admin'], subject: VALID_FOLBIT_SUBJECT, account_label: null }), { status: 200 }),
+      expectedStatus: 403,
+      expectedCode: 'INSUFFICIENT_SCOPE',
+    },
+    {
+      name: 'subject ausente mesmo com id_token presente (sem fallback JWT!)',
+      grantResponse: () => new Response(JSON.stringify({ granted: true, scopes: ['folbit:catalog.read'], account_label: null }), { status: 200 }),
+      expectedStatus: 502,
+      expectedCode: 'UPSTREAM_UNAVAILABLE',
+    },
+    {
+      name: 'subject fora do formato flb_sub_<64 hex>',
+      grantResponse: () => new Response(JSON.stringify({ granted: true, scopes: ['folbit:catalog.read'], subject: 'flb_sub_invalido', account_label: null }), { status: 200 }),
+      expectedStatus: 502,
+      expectedCode: 'UPSTREAM_UNAVAILABLE',
+    },
+    {
+      name: 'erro 500 no grant',
+      grantResponse: () => new Response('internal error', { status: 500 }),
+      expectedStatus: 502,
+      expectedCode: 'UPSTREAM_UNAVAILABLE',
+    },
+  ];
+
+  for (const tc of failureCases) {
+    const startFail = await fx.call(
+      new Request(`${BASE}/v1/bridge/connect/start`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer supa_jwt_user_b', 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+      undefined,
+      oidcEnv,
+    );
+    const st = new URL(((await startFail.json()) as { authorize_url: string }).authorize_url).searchParams.get('state')!;
+    const failFetch: typeof fetch = async input => {
+      const reqUrl = String(input);
+      if (reqUrl === oidcEnv.FOLBIT_OAUTH_TOKEN_URL) {
+        return new Response(
+          JSON.stringify({ access_token: 'supa_at_fail', id_token: fakeIdToken, subject: VALID_FOLBIT_SUBJECT, scope: 'openid' }),
+          { status: 200 },
+        );
+      }
+      if (reqUrl === oidcEnv.FOLBIT_LOGICAL_GRANT_URL) {
+        return tc.grantResponse();
+      }
+      return new Response('not found', { status: 404 });
+    };
+    const cbFail = await fx.call(
+      new Request(`${BASE}/v1/bridge/connect/callback`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer supa_jwt_user_b', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'supa_code_fail', state: st }),
+      }),
+      failFetch,
+      oidcEnv,
+    );
+    assert.equal(cbFail.status, tc.expectedStatus, `Caso ${tc.name}: status esperado ${tc.expectedStatus}`);
+    assert.equal(((await cbFail.json()) as any).error.code, tc.expectedCode, `Caso ${tc.name}: code esperado ${tc.expectedCode}`);
+    assert.equal(await fx.store.findActiveConnectionByUser('user-b-uuid', 'folbit'), null, `Caso ${tc.name}: não deveria criar conexão`);
+  }
+}
+
+// ============================================================================
+// TESTE 10: Banco exclusivo FOLBIT_INTEGRATION_DB_URL + TLS verificado +
+// degradação segura com feature desativada e sem DSN (zero fallback SUPABASE_DB_URL)
+// ============================================================================
+{
+  // 10a) Mesmo com SUPABASE_DB_URL configurada, ausência de FOLBIT_INTEGRATION_DB_URL falha (MISSING_DSN)
+  const missingDsn = resolveIntegrationDbConfig(
+    name => ({ SUPABASE_DB_URL: 'postgresql://postgres:secret@db.example.supabase.co:5432/postgres' }[name]),
   );
-  const stateDenied = new URL(((await startDenied.json()) as { authorize_url: string }).authorize_url).searchParams.get('state')!;
-  const deniedFetch: typeof fetch = async input => {
-    const reqUrl = String(input);
-    if (reqUrl === oidcEnv.FOLBIT_OAUTH_TOKEN_URL) {
-      return new Response(JSON.stringify({ access_token: 'supa_at_2', id_token: fakeIdToken, scope: 'openid' }), { status: 200 });
-    }
-    if (reqUrl === oidcEnv.FOLBIT_LOGICAL_GRANT_URL) {
-      return new Response(JSON.stringify({ granted: false }), { status: 200 });
-    }
-    return new Response('not found', { status: 404 });
+  assert.equal(missingDsn.ok, false);
+  if (!missingDsn.ok) assert.equal(missingDsn.reason, 'MISSING_DSN');
+
+  // 10b) Rejeita sslmode inseguro (disable, allow, prefer, require, verify-ca)
+  for (const mode of ['disable', 'allow', 'prefer', 'require', 'verify-ca']) {
+    const insecure = resolveIntegrationDbConfig(
+      name => ({
+        FOLBIT_INTEGRATION_DB_URL: `postgresql://folbit_integration_svc:pass@db.example.supabase.co:5432/postgres?sslmode=${mode}`,
+      }[name]),
+    );
+    assert.equal(insecure.ok, false, `sslmode=${mode} deveria ser rejeitado`);
+    if (!insecure.ok) assert.equal(insecure.reason, 'INSECURE_SSLMODE');
+  }
+
+  // 10c) DSN válida com verify-full ou sem sslmode impõe ssl.rejectUnauthorized === true + prepare: false
+  const validWithVerifyFull = resolveIntegrationDbConfig(
+    name => ({
+      FOLBIT_INTEGRATION_DB_URL: 'postgresql://folbit_integration_svc:pass@db.example.supabase.co:6543/postgres?sslmode=verify-full',
+    }[name]),
+  );
+  assert.equal(validWithVerifyFull.ok, true);
+  if (validWithVerifyFull.ok) {
+    assert.equal(validWithVerifyFull.options.prepare, false);
+    assert.equal(validWithVerifyFull.options.ssl.rejectUnauthorized, true);
+    assert.ok(!validWithVerifyFull.dsn.includes('sslmode='));
+  }
+
+  // 10d) Suporta CA PEM via FOLBIT_INTEGRATION_DB_CA_CERT e rejeita PEM malformado
+  const validWithCa = resolveIntegrationDbConfig(
+    name => ({
+      FOLBIT_INTEGRATION_DB_URL: 'postgresql://folbit_integration_svc:pass@db.example.supabase.co:6543/postgres',
+      FOLBIT_INTEGRATION_DB_CA_CERT: '-----BEGIN CERTIFICATE-----\\nMIIB...\\n-----END CERTIFICATE-----',
+    }[name]),
+  );
+  assert.equal(validWithCa.ok, true);
+  if (validWithCa.ok) {
+    assert.equal(validWithCa.options.ssl.rejectUnauthorized, true);
+    assert.ok(validWithCa.options.ssl.ca?.includes('\n'));
+  }
+  const badCa = resolveIntegrationDbConfig(
+    name => ({
+      FOLBIT_INTEGRATION_DB_URL: 'postgresql://folbit_integration_svc:pass@db.example.supabase.co:6543/postgres',
+      FOLBIT_INTEGRATION_DB_CA_CERT: 'not-a-pem',
+    }[name]),
+  );
+  assert.equal(badCa.ok, false);
+  if (!badCa.ok) assert.equal(badCa.reason, 'INVALID_CA_CERT');
+
+  // 10e) Degradação com FOLBIT_INTEGRATION_ENABLED=false e SEM DSN (store factory nunca é chamada!)
+  let storeFactoryCalls = 0;
+  const nullStoreFactory = () => {
+    storeFactoryCalls += 1;
+    return null;
   };
-  const cbDenied = await fx.call(
-    new Request(`${BASE}/v1/bridge/connect/callback`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer supa_jwt_user_b', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: 'supa_code_2', state: stateDenied }),
-    }),
-    deniedFetch,
-    oidcEnv,
+  const disabledNoDsnEnv: HandlerEnv = name => ({
+    FOLBIT_INTEGRATION_ENABLED: 'false',
+    SUPABASE_DB_URL: 'postgresql://postgres:secret@db.example.supabase.co:5432/postgres',
+  }[name]);
+  const verifyUser = async (auth: string | null) => (auth === 'Bearer supa_jwt_user_a' ? { id: 'user-a-uuid' } : null);
+
+  const connDisabledNoDsn = await handleFolbitIntegrationRequest(
+    new Request(`${BASE}/v1/bridge/connection`, { headers: { Authorization: 'Bearer supa_jwt_user_a' } }),
+    { store: nullStoreFactory, env: disabledNoDsnEnv, verifySupabaseUser: verifyUser },
   );
-  assert.equal(cbDenied.status, 403);
-  assert.equal(((await cbDenied.json()) as any).error.code, 'INSUFFICIENT_SCOPE');
+  assert.equal(connDisabledNoDsn.status, 200);
+  const connBody = (await connDisabledNoDsn.json()) as { available: boolean; connected: boolean };
+  assert.equal(connBody.available, false);
+  assert.equal(connBody.connected, false);
+
+  const oauthDisabledNoDsn = await handleFolbitIntegrationRequest(
+    new Request(`${BASE}/v1/oauth/token`, { method: 'POST' }),
+    { store: nullStoreFactory, env: disabledNoDsnEnv, verifySupabaseUser: verifyUser },
+  );
+  assert.equal(oauthDisabledNoDsn.status, 503);
+  assert.equal(storeFactoryCalls, 0, 'Com feature desativada, o store/DSN não deve sequer ser inicializado');
+
+  // 10f) Com FOLBIT_INTEGRATION_ENABLED=true e SEM FOLBIT_INTEGRATION_DB_URL → 503 fail-closed limpo (nunca 500)
+  const enabledNoDsn = await handleFolbitIntegrationRequest(
+    new Request(`${BASE}/v1/bridge/connection`, { headers: { Authorization: 'Bearer supa_jwt_user_a' } }),
+    {
+      store: nullStoreFactory,
+      env: makeEnv({ FOLBIT_INTEGRATION_ENABLED: 'true', SUPABASE_DB_URL: 'postgresql://postgres:x@db:5432/postgres' }),
+      verifySupabaseUser: verifyUser,
+    },
+  );
+  assert.equal(enabledNoDsn.status, 503);
+  assert.equal(((await enabledNoDsn.json()) as any).error.code, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(storeFactoryCalls, 1);
 }
 
 console.log('folbit-integration/handler.test.ts: all assertions passed');

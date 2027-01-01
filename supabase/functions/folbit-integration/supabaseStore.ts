@@ -307,13 +307,6 @@ export class PostgresFolbitStore implements FolbitIntegrationStore {
                outgoing_token_expires_at = null
          where id = ${targetConnectionId}::uuid
       `;
-      await tx`
-        update public.integracao_conexoes_resumo
-           set status = 'revoked',
-               revoked_at = ${input.revokedAt}::timestamptz,
-               updated_at = ${input.revokedAt}::timestamptz
-         where connection_id = ${targetConnectionId}::uuid
-      `;
 
       return { ok: true, revoked: true };
     });
@@ -343,106 +336,64 @@ export class PostgresFolbitStore implements FolbitIntegrationStore {
   }
 
   async upsertActiveConnection(connection: ConnectionRecord): Promise<ConnectionRecord> {
-    return this.sql.begin(async tx => {
-      const rows = await tx`
-        insert into integracoes_privado.conexoes (
-          id, user_id, provider, status, incoming_client_id, external_subject,
-          external_account_label, outgoing_scopes, incoming_scopes,
-          share_unlinked_readings, outgoing_access_token_enc,
-          outgoing_refresh_token_enc, outgoing_token_expires_at,
-          last_catalog_sync_at, last_reading_pull_at, updated_at, revoked_at
-        ) values (
-          ${connection.id}::uuid,
-          ${connection.userId}::uuid,
-          ${connection.provider},
-          ${connection.status},
-          ${connection.incomingClientId},
-          ${connection.externalSubject},
-          ${connection.externalAccountLabel},
-          ${connection.outgoingScopes},
-          ${connection.incomingScopes},
-          ${connection.shareUnlinkedReadings},
-          ${connection.outgoingAccessTokenEnc},
-          ${connection.outgoingRefreshTokenEnc},
-          ${connection.outgoingTokenExpiresAt}::timestamptz,
-          ${connection.lastCatalogSyncAt}::timestamptz,
-          ${connection.lastReadingPullAt}::timestamptz,
-          ${connection.updatedAt}::timestamptz,
-          ${connection.revokedAt}::timestamptz
-        )
-        on conflict (id) do update set
-          status = excluded.status,
-          incoming_client_id = coalesce(excluded.incoming_client_id, integracoes_privado.conexoes.incoming_client_id),
-          external_subject = excluded.external_subject,
-          external_account_label = excluded.external_account_label,
-          outgoing_scopes = excluded.outgoing_scopes,
-          incoming_scopes = excluded.incoming_scopes,
-          share_unlinked_readings = excluded.share_unlinked_readings,
-          outgoing_access_token_enc = excluded.outgoing_access_token_enc,
-          outgoing_refresh_token_enc = excluded.outgoing_refresh_token_enc,
-          outgoing_token_expires_at = excluded.outgoing_token_expires_at,
-          last_catalog_sync_at = excluded.last_catalog_sync_at,
-          last_reading_pull_at = excluded.last_reading_pull_at,
-          updated_at = excluded.updated_at,
-          revoked_at = excluded.revoked_at
-        returning *
-      `;
+    const rows = await this.sql`
+      insert into integracoes_privado.conexoes (
+        id, user_id, provider, status, incoming_client_id, external_subject,
+        external_account_label, outgoing_scopes, incoming_scopes,
+        share_unlinked_readings, outgoing_access_token_enc,
+        outgoing_refresh_token_enc, outgoing_token_expires_at,
+        last_catalog_sync_at, last_reading_pull_at, updated_at, revoked_at
+      ) values (
+        ${connection.id}::uuid,
+        ${connection.userId}::uuid,
+        ${connection.provider},
+        ${connection.status},
+        ${connection.incomingClientId},
+        ${connection.externalSubject},
+        ${connection.externalAccountLabel},
+        ${connection.outgoingScopes},
+        ${connection.incomingScopes},
+        ${connection.shareUnlinkedReadings},
+        ${connection.outgoingAccessTokenEnc},
+        ${connection.outgoingRefreshTokenEnc},
+        ${connection.outgoingTokenExpiresAt}::timestamptz,
+        ${connection.lastCatalogSyncAt}::timestamptz,
+        ${connection.lastReadingPullAt}::timestamptz,
+        ${connection.updatedAt}::timestamptz,
+        ${connection.revokedAt}::timestamptz
+      )
+      on conflict (id) do update set
+        status = excluded.status,
+        incoming_client_id = coalesce(excluded.incoming_client_id, integracoes_privado.conexoes.incoming_client_id),
+        external_subject = excluded.external_subject,
+        external_account_label = excluded.external_account_label,
+        outgoing_scopes = excluded.outgoing_scopes,
+        incoming_scopes = excluded.incoming_scopes,
+        share_unlinked_readings = excluded.share_unlinked_readings,
+        outgoing_access_token_enc = excluded.outgoing_access_token_enc,
+        outgoing_refresh_token_enc = excluded.outgoing_refresh_token_enc,
+        outgoing_token_expires_at = excluded.outgoing_token_expires_at,
+        last_catalog_sync_at = excluded.last_catalog_sync_at,
+        last_reading_pull_at = excluded.last_reading_pull_at,
+        updated_at = excluded.updated_at,
+        revoked_at = excluded.revoked_at
+      returning *
+    `;
 
-      await tx`
-        insert into public.integracao_conexoes_resumo (
-          connection_id, user_id, provider, status, external_account_label,
-          outgoing_scopes, incoming_scopes, share_unlinked_readings,
-          last_catalog_sync_at, last_reading_pull_at, updated_at, revoked_at
-        ) values (
-          ${connection.id}::uuid,
-          ${connection.userId}::uuid,
-          ${connection.provider},
-          ${connection.status},
-          ${connection.externalAccountLabel},
-          ${connection.outgoingScopes},
-          ${connection.incomingScopes},
-          ${connection.shareUnlinkedReadings},
-          ${connection.lastCatalogSyncAt}::timestamptz,
-          ${connection.lastReadingPullAt}::timestamptz,
-          ${connection.updatedAt}::timestamptz,
-          ${connection.revokedAt}::timestamptz
-        )
-        on conflict (connection_id) do update set
-          status = excluded.status,
-          external_account_label = excluded.external_account_label,
-          outgoing_scopes = excluded.outgoing_scopes,
-          incoming_scopes = excluded.incoming_scopes,
-          share_unlinked_readings = excluded.share_unlinked_readings,
-          last_catalog_sync_at = excluded.last_catalog_sync_at,
-          last_reading_pull_at = excluded.last_reading_pull_at,
-          updated_at = excluded.updated_at,
-          revoked_at = excluded.revoked_at
-      `;
-
-      return mapConnection(rows[0]);
-    });
+    return mapConnection(rows[0]);
   }
 
   async revokeConnection(connectionId: string, revokedAt: string): Promise<void> {
-    await this.sql.begin(async tx => {
-      await tx`
-        update integracoes_privado.conexoes
-           set status = 'revoked',
-               revoked_at = ${revokedAt}::timestamptz,
-               updated_at = ${revokedAt}::timestamptz,
-               outgoing_access_token_enc = null,
-               outgoing_refresh_token_enc = null,
-               outgoing_token_expires_at = null
-         where id = ${connectionId}::uuid
-      `;
-      await tx`
-        update public.integracao_conexoes_resumo
-           set status = 'revoked',
-               revoked_at = ${revokedAt}::timestamptz,
-               updated_at = ${revokedAt}::timestamptz
-         where connection_id = ${connectionId}::uuid
-      `;
-    });
+    await this.sql`
+      update integracoes_privado.conexoes
+         set status = 'revoked',
+             revoked_at = ${revokedAt}::timestamptz,
+             updated_at = ${revokedAt}::timestamptz,
+             outgoing_access_token_enc = null,
+             outgoing_refresh_token_enc = null,
+             outgoing_token_expires_at = null
+       where id = ${connectionId}::uuid
+    `;
   }
 
   async touchReadingPull(connectionId: string, at: string): Promise<void> {
@@ -451,12 +402,6 @@ export class PostgresFolbitStore implements FolbitIntegrationStore {
          set last_reading_pull_at = ${at}::timestamptz,
              updated_at = ${at}::timestamptz
        where id = ${connectionId}::uuid
-    `;
-    await this.sql`
-      update public.integracao_conexoes_resumo
-         set last_reading_pull_at = ${at}::timestamptz,
-             updated_at = ${at}::timestamptz
-       where connection_id = ${connectionId}::uuid
     `;
   }
 

@@ -115,31 +115,68 @@ Para evitar duplicidade nas estatísticas do Folbit:
 
 ---
 
-## 5. Alinhamento OAuth / OIDC Nativo do Supabase (Folbit) e Hardening do Servidor
+## 5. Alinhamento OAuth / OIDC Nativo do Supabase (Folbit), Grant Lógico v1 e Hardening do Servidor
 
-Para alinhar o fluxo **Criaki → Folbit** quando o Folbit usa o **OAuth Server nativo do Supabase (OIDC)** com escopos padrão (`openid`) e uma autorização lógica separada para `folbit:catalog.read`, o servidor da Edge Function (`folbit-integration`) **não assume** que o token endpoint do Folbit aceitará escopo customizado diretamente nem que retornará um campo `subject` no nível raiz.
+No fluxo **Criaki → Folbit**, o Criaki usa o **OAuth Server nativo do Supabase do Folbit** com escopo `openid`, **PKCE S256** e **cliente confidencial com `client_secret_basic`**, seguido pela **confirmação lógica obrigatória** em `FOLBIT_LOGICAL_GRANT_URL` (`GRANT-LOGICO-CATALOGO-V1`).
 
-### Variáveis de ambiente de alinhamento (Criaki → Folbit)
+### Contrato obrigatório de confirmação de catálogo (`GRANT-LOGICO-CATALOGO-V1`)
+
+- **Endpoint:** `POST ${FOLBIT_LOGICAL_GRANT_URL}` (ex.: `https://<domínio-folbit-teste>/api/folbit/v1/catalog/grant`)
+- **Autenticação:** `Authorization: Bearer <oidc_access_token_do_folbit>`
+- **Payload enviado pelo Criaki:**
+  ```json
+  { "requested_scope": "folbit:catalog.read", "criaki_subject": "crk_sub_..." }
+  ```
+- **Resposta válida exigida (falha fechada em qualquer divergência):**
+  ```json
+  { "granted": true, "scopes": ["folbit:catalog.read"], "subject": "flb_sub_<64 hex>", "account_label": null }
+  ```
+- **Regras estritas no Criaki:**
+  - A confirmação apenas valida consentimento já concedido no Folbit (não cria autorização automaticamente).
+  - Só conclui a conexão se `granted === true`, `scopes` for exatamente `["folbit:catalog.read"]` e `subject` corresponder a `^flb_sub_[0-9a-f]{64}$`.
+  - **Zero fallbacks:** não presume autorização e não extrai `subject` de `id_token`/`access_token` JWT não verificado. Recusa, erro HTTP, resposta malformada ou ausência de `FOLBIT_LOGICAL_GRANT_URL` abortam a conexão sem gravar credenciais.
+
+### Variáveis de ambiente obrigatórias (Criaki → Folbit)
 
 | Variável | Obrigatória | Padrão / Comportamento |
 | --- | --- | --- |
-| `FOLBIT_INTEGRATION_ENABLED` | Sim | `false` por padrão; quando `false`, bloqueia com `503` todos os endpoints OAuth, Reading API, Bridge e Webhooks (exceto `GET /v1/bridge/connection` autenticado → `{ available: false, connected: false }`). |
-| `FOLBIT_INTEGRATION_DB_URL` (ou `SUPABASE_DB_URL`) | Sim | Conexão SQL direta restrita (`postgres`, `prepare: false`) para acessar `integracoes_privado` **sem expor o schema no PostgREST**. |
-| `INTEGRATION_SUBJECT_SECRET`, `INTEGRATION_CURSOR_SECRET`, `INTEGRATION_ENCRYPTION_KEY`, `FOLBIT_WEBHOOK_SECRET` | Sim | Mínimo de 32 caracteres cada; sem fallback padrão (`fail-closed` com `503`). |
-| `CRIAKI_APP_URL` | Sim (navegador) | Base da SPA do Criaki (ex.: `https://app.criaki.com.br`) usada no redirect `302` de `GET /v1/oauth/authorize` (`Accept: text/html`) para `/oauth/folbit`. |
-| `FOLBIT_OAUTH_AUTHORIZE_URL` | Sim* | Endpoint de autorização OIDC do Folbit (ex.: `https://<ref>.supabase.co/auth/v1/oauth/authorize`); fallback `${FOLBIT_AUTH_BASE_URL}/oauth/authorize`. |
-| `FOLBIT_OAUTH_TOKEN_URL` | Sim* | Endpoint de token OIDC do Folbit (ex.: `https://<ref>.supabase.co/auth/v1/oauth/token`); fallback `${FOLBIT_AUTH_BASE_URL}/oauth/token`. |
-| `FOLBIT_OAUTH_USERINFO_URL` | Opcional | Endpoint OIDC `/userinfo` usado como fallback quando `id_token` não estiver presente. |
-| `FOLBIT_OAUTH_REVOKE_URL` | Opcional | Endpoint de revogação do Folbit; fallback `${FOLBIT_AUTH_BASE_URL}/oauth/revoke`. |
-| `FOLBIT_OAUTH_SCOPE` | Opcional | Padrão `openid` (compatível com OAuth nativo Supabase). |
-| `FOLBIT_OAUTH_TOKEN_AUTH_METHOD` | Opcional | `client_secret_post` (padrão), `client_secret_basic` ou `none` (PKCE público). |
-| `FOLBIT_LOGICAL_GRANT_URL` | Opcional | Endpoint do servidor do Folbit para confirmar a autorização lógica `folbit:catalog.read` usando o Bearer OIDC recém-trocado (`POST { requested_scope: "folbit:catalog.read", criaki_subject }`). |
-| `CRIAKI_FOLBIT_REDIRECT_URI` | Sim | Callback do Criaki a registrar no cliente OAuth do Folbit: `<CRIAKI_APP_URL>/integracoes/folbit/callback`. |
+| `FOLBIT_INTEGRATION_ENABLED` | Sim | `false` por padrão; quando `false`, degrada sem abrir conexão de banco (`GET /v1/bridge/connection` autenticado → `{ available: false, connected: false }`; demais rotas → `503`). |
+| `FOLBIT_INTEGRATION_DB_URL` | Sim (quando ligada) | **Exclusiva** (sem fallback para `SUPABASE_DB_URL`). Deve usar role restrita e TLS verificado (`rejectUnauthorized: true`, rejeitando `sslmode` diferente de `verify-full`). |
+| `FOLBIT_INTEGRATION_DB_CA_CERT` | Opcional | Certificado CA em PEM para validação TLS customizada (ex.: CA raiz do Supabase). |
+| `INTEGRATION_SUBJECT_SECRET`, `INTEGRATION_CURSOR_SECRET`, `INTEGRATION_ENCRYPTION_KEY`, `FOLBIT_WEBHOOK_SECRET` | Sim (quando ligada) | Mínimo de 32 caracteres cada; sem fallback padrão (`fail-closed` com `503`). |
+| `CRIAKI_APP_URL` | Sim (navegador) | Base da SPA do Criaki usada no redirect `302` de `GET /v1/oauth/authorize` (`Accept: text/html`) para `/oauth/folbit`. |
+| `FOLBIT_OAUTH_AUTHORIZE_URL` | Sim* | Endpoint OIDC `/auth/v1/oauth/authorize` do Supabase do Folbit (fallback `${FOLBIT_AUTH_BASE_URL}/oauth/authorize`). |
+| `FOLBIT_OAUTH_TOKEN_URL` | Sim* | Endpoint OIDC `/auth/v1/oauth/token` do Supabase do Folbit (fallback `${FOLBIT_AUTH_BASE_URL}/oauth/token`). |
+| `FOLBIT_LOGICAL_GRANT_URL` | **Sim (obrigatória, HTTPS)** | `https://<domínio-folbit-teste>/api/folbit/v1/catalog/grant`. |
+| `FOLBIT_OAUTH_CLIENT_ID` / `FOLBIT_OAUTH_CLIENT_SECRET` | Sim | Cliente confidencial obrigatório (`client_secret_basic`). |
+| `FOLBIT_OAUTH_SCOPE` | Opcional | Padrão `openid`. |
+| `FOLBIT_OAUTH_TOKEN_AUTH_METHOD` | Opcional | Padrão `client_secret_basic` (único método aceito). |
+| `CRIAKI_FOLBIT_REDIRECT_URI` | Sim | `<CRIAKI_APP_URL>/integracoes/folbit/callback`. |
 
-### Resolução do `external_subject` opaco (sem e-mail)
+### Role restrita de banco de dados (privilégio mínimo)
 
-1. Se o Folbit retornar um `subject` opaco não-e-mail na resposta de autorização lógica (`FOLBIT_LOGICAL_GRANT_URL`) ou no token endpoint (`tokenData.subject`), ele é preservado.
-2. Caso contrário (resposta padrão OIDC do Supabase sem campo `subject` no topo), o servidor extrai `sub` de `id_token` → fallback `FOLBIT_OAUTH_USERINFO_URL` → fallback `sub` do `access_token` JWT, e deriva um identificador opaco irreversível `flb_sub_<hmac_sha256>` usando `INTEGRATION_SUBJECT_SECRET`. E-mails nunca são aceitos como `subject`.
+Como o trigger `integracoes_privado.trg_sync_conexao_resumo` e as funções em `integracoes_privado` são `SECURITY DEFINER` com `set search_path = ''` (e revogadas de `public`, `anon` e `authenticated`), a role usada em `FOLBIT_INTEGRATION_DB_URL` **não precisa de `BYPASSRLS` nem de permissões diretas em nenhuma tabela de `public` ou `auth`**:
+
+```sql
+create role folbit_integration_svc login password '<SENHA_FORTE>'
+  nosuperuser nocreatedb nocreaterole noinherit nobypassrls;
+
+grant usage on schema integracoes_privado to folbit_integration_svc;
+grant select on integracoes_privado.oauth_clients to folbit_integration_svc;
+grant select, insert, update on
+  integracoes_privado.conexoes,
+  integracoes_privado.oauth_pkce_codes,
+  integracoes_privado.oauth_tokens,
+  integracoes_privado.webhook_outbox
+  to folbit_integration_svc;
+grant execute on function
+  integracoes_privado.consume_authorization_code(text, text, text, text, text, uuid, uuid, text, timestamptz, uuid, text, timestamptz, timestamptz),
+  integracoes_privado.rotate_refresh_token(text, text, uuid, text, timestamptz, uuid, text, timestamptz, timestamptz),
+  integracoes_privado.pull_reading_changes(uuid, xid8, bigint, boolean, integer),
+  integracoes_privado.list_reading_cycles(uuid, text, text, text, boolean, boolean, xid8, bigint, integer),
+  integracoes_privado.list_progress_events(uuid, uuid, date, date, boolean, boolean, xid8, bigint, integer)
+  to folbit_integration_svc;
+```
 
 ### Gateway da Edge Function (`supabase/config.toml`)
 
