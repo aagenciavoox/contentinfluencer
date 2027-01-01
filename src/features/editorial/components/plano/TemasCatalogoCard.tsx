@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { creationUrlForTema } from '../../../contents/lib/temaFilter';
 import { useNavigate } from 'react-router-dom';
 import { Check, ExternalLink, GitMerge, Pencil, Search, Tag, Trash2, X } from 'lucide-react';
@@ -17,6 +17,8 @@ import {
   temasSemelhantes,
   type EstatisticaTema,
 } from '../../../contents/lib/temas';
+import { EditorialDrawer } from './EditorialDrawer';
+import { carregarMetasTemas, categoriasTema, categoriaTemaLabel, chaveBuscaTema, type MetaTema } from '../../lib/temasCatalogoUI';
 import type { Tema } from '../../../../lib/databaseTypes';
 
 /**
@@ -29,7 +31,25 @@ export function TemasCatalogoCard() {
   const navigate = useNavigate();
 
   const [busca, setBusca] = useState('');
-  const [somenteSemUso, setSomenteSemUso] = useState(false);
+  const [uso, setUso] = useState('todos');
+  const [categoria, setCategoria] = useState('todos');
+  const [ordem, setOrdem] = useState('uso');
+  const [pagina, setPagina] = useState(1);
+  const [selecionado, setSelecionado] = useState<string | null>(null);
+  const [painelLateral, setPainelLateral] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches);
+  useEffect(() => {
+    const consulta = window.matchMedia('(min-width: 1280px)');
+    const atualizar = () => setPainelLateral(consulta.matches);
+    consulta.addEventListener('change', atualizar);
+    return () => consulta.removeEventListener('change', atualizar);
+  }, []);
+  const [metas, setMetas] = useState<Record<string, MetaTema>>({});
+  const [erroMeta, setErroMeta] = useState(false);
+  useEffect(() => {
+    let ativo = true;
+    void carregarMetasTemas().then(m => { if (ativo) { setMetas(m); setErroMeta(false); } }).catch(() => { if (ativo) setErroMeta(true); });
+    return () => { ativo = false; };
+  }, [state.temas.length]);
 
   // Estado de renomeação inline
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -54,13 +74,29 @@ export function TemasCatalogoCard() {
   );
 
   const filtrados = useMemo(() => {
-    const termo = busca.trim().toLocaleLowerCase('pt-BR');
+    const termo = chaveBuscaTema(busca);
     return estatisticas.filter(item => {
-      if (somenteSemUso && !item.semUso) return false;
-      if (!termo) return true;
-      return item.nome.toLocaleLowerCase('pt-BR').includes(termo);
+      const meta = metas[item.temaId];
+      if (uso === 'com_uso' && item.semUso || uso === 'sem_uso' && !item.semUso) return false;
+      if (categoria !== 'todos' && (meta?.categoria ?? 'sem_categoria') !== categoria) return false;
+      return !termo || [item.nome, ...(meta?.sinonimos ?? [])].some(nome => chaveBuscaTema(nome).includes(termo));
+    }).sort((a, b) => {
+      const nome = a.nome.localeCompare(b.nome, 'pt-BR');
+      if (ordem === 'nome') return nome;
+      if (ordem === 'nome_desc') return -nome;
+      if (ordem === 'menos_uso') return a.contagem - b.contagem || nome;
+      if (ordem === 'categoria') return categoriaTemaLabel(metas[a.temaId]?.categoria).localeCompare(categoriaTemaLabel(metas[b.temaId]?.categoria), 'pt-BR') || nome;
+      return b.contagem - a.contagem || nome;
     });
-  }, [estatisticas, busca, somenteSemUso]);
+  }, [estatisticas, busca, uso, categoria, ordem, metas]);
+
+  const tamanhoPagina = 12;
+  const paginas = Math.max(1, Math.ceil(filtrados.length / tamanhoPagina));
+  const paginaAtual = Math.min(pagina, paginas);
+  const itensPagina = filtrados.slice((paginaAtual - 1) * tamanhoPagina, paginaAtual * tamanhoPagina);
+  const maxUso = Math.max(1, ...estatisticas.map(t => t.contagem));
+  const item = estatisticas.find(t => t.temaId === selecionado);
+  const fechar = () => { setSelecionado(null); cancelarRenomear(); cancelarMescla(); };
 
   const semelhantesNoRename = useMemo(() => {
     if (!editandoId || !nomeRascunho.trim()) return [];
@@ -141,219 +177,100 @@ export function TemasCatalogoCard() {
     return `Mesclar "${mesclandoOrigem.nome}" em "${destinoSelecionado.nome}"? ${textoConteudos} e o tema de origem será removido.`;
   }, [mesclandoOrigem, destinoSelecionado]);
 
+  const painel = item ? (
+          <div className="stack-md">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <Badge variant={item.semUso ? 'warning' : 'neutral'}>{item.contagem} conteúdos</Badge>
+              <AppButton variant="secondary" size="sm" leftIcon={<ExternalLink className="h-4 w-4" />} onClick={() => navigate(creationUrlForTema(item.temaId))}>Ver na Criação</AppButton>
+            </div>
+            <div className="stack-xs border-b border-[var(--border-subtle)] pb-3">
+              <Text variant="meta" as="span">Categoria</Text>
+              <Text variant="bodyStrong" as="p">{categoriaTemaLabel(metas[item.temaId]?.categoria)}</Text>
+              <Text variant="meta" as="span">Sinônimos</Text>
+              <Text variant="body" as="p">{metas[item.temaId]?.sinonimos.join(', ') || 'Nenhum informado'}</Text>
+            </div>
+            {editandoId === item.temaId ? (
+              <div className="stack-sm">
+                <label className="t-label" htmlFor="tema-rename">Novo nome</label>
+                <input id="tema-rename" type="text" className="input w-full" value={nomeRascunho} onChange={e => setNomeRascunho(e.target.value)} onKeyDown={e => { if (e.key==='Enter') salvarRenomear(item); if (e.key==='Escape') cancelarRenomear(); }} autoFocus />
+                {conflitoExatoNoRename ? <Text variant="meta" as="p" className="text-[var(--danger-text)]">Já existe um tema com esse nome. Use Mesclar.</Text> : semelhantesNoRename.length > 0 ? <Text variant="meta" as="p">Temas parecidos: {semelhantesNoRename.map(t=>t.tema.nome).join(', ')}.</Text> : null}
+                <div className="flex flex-wrap gap-2"><AppButton variant="secondary" size="sm" leftIcon={<X className="h-4 w-4"/>} onClick={cancelarRenomear}>Cancelar</AppButton><AppButton variant="primary" size="sm" leftIcon={<Check className="h-4 w-4"/>} disabled={!normalizarNomeTema(nomeRascunho)||conflitoExatoNoRename} onClick={() => salvarRenomear(item)}>Salvar</AppButton></div>
+              </div>
+            ) : mesclandoOrigem?.temaId === item.temaId ? (
+              <div className="stack-sm">
+                <label className="t-label" htmlFor="tema-merge">Mesclar em</label>
+                <SelectField id="tema-merge" value={destinoId} onChange={setDestinoId} options={opcoesDestino} block/>
+                <div className="flex gap-2"><AppButton variant="secondary" size="sm" onClick={cancelarMescla}>Cancelar</AppButton><AppButton variant="primary" size="sm" disabled={!destinoId} onClick={() => setConfirmarMescla(true)}>Mesclar temas</AppButton></div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <AppButton variant="secondary" size="sm" leftIcon={<Pencil className="h-4 w-4"/>} onClick={() => iniciarRenomear(item)}>Renomear</AppButton>
+                {estatisticas.length>1 && <AppButton variant="secondary" size="sm" leftIcon={<GitMerge className="h-4 w-4"/>} onClick={() => iniciarMescla(item)}>Mesclar</AppButton>}
+                {item.semUso && <AppButton variant="ghost" size="sm" leftIcon={<Trash2 className="h-4 w-4"/>} onClick={() => setExcluindoTema(item)}>Excluir</AppButton>}
+              </div>
+            )}
+          </div>
+  ) : null;
+
   return (
     <div id="temas-catalogo" className="scroll-mt-28">
-      <Surface padding="lg" className="stack-md">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="stack-xs min-w-0">
-            <Text variant="itemTitle" as="h3">Catálogo de temas</Text>
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">
-              {estatisticas.length === 0
-                ? 'Os temas aparecem aqui conforme você os usa nos conteúdos.'
-                : `${estatisticas.length} ${estatisticas.length === 1 ? 'tema' : 'temas'} · ${totalSemUso} sem uso`}
-            </Text>
-          </div>
+      <div className={painelLateral && item ? "grid grid-cols-[minmax(0,1fr)_minmax(15rem,0.6fr)] items-start gap-3" : ""}>
+      <Surface padding="lg" className="stack-md min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Text variant="itemTitle" as="h3">Catálogo de temas</Text>
+          <Text variant="meta" as="span" className="text-[var(--text-secondary)] tabular-nums">{estatisticas.length} temas · {totalSemUso} sem uso</Text>
         </div>
-
-        {estatisticas.length === 0 ? (
-          <EmptyState
-            icon={<Tag className="h-8 w-8" />}
-            title="Nenhum tema no catálogo"
-            description="Adicione temas nos seus roteiros e ideias para organizá-los e evitar duplicações aqui."
-          />
+        {erroMeta && <Text variant="meta" as="p" role="alert">Não foi possível carregar categorias e sinônimos.</Text>}
+        {!estatisticas.length ? (
+          <EmptyState icon={<Tag className="h-8 w-8" />} title="Nenhum tema no catálogo" description="Os temas dos seus conteúdos aparecem aqui." />
         ) : (
-          <div className="stack-md">
+          <div className="stack-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[12rem]">
-                <label htmlFor="temas-catalogo-busca" className="sr-only">
-                  Buscar tema
-                </label>
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]"
-                  aria-hidden
-                />
-                <input
-                  id="temas-catalogo-busca"
-                  type="text"
-                  value={busca}
-                  onChange={e => setBusca(e.target.value)}
-                  placeholder="Buscar tema..."
-                  className="input w-full pl-9"
-                />
+              <div className="relative flex-1 min-w-[10rem]">
+                <label htmlFor="temas-catalogo-busca" className="sr-only">Buscar tema ou sinônimo</label>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" aria-hidden />
+                <input id="temas-catalogo-busca" className="input w-full pl-9" type="search" value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar tema ou sinônimo" />
               </div>
-
-              <AppButton
-                variant={somenteSemUso ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => setSomenteSemUso(prev => !prev)}
-                aria-pressed={somenteSemUso}
-              >
-                Sem uso ({totalSemUso})
-              </AppButton>
+              <SelectField ariaLabel="Filtrar categoria" value={categoria} onChange={v => { setCategoria(v); setPagina(1); }} options={[{value:'todos', label:'Todas as categorias'}, {value:'sem_categoria',label:'Sem categoria'}, ...categoriasTema]} />
+              <SelectField ariaLabel="Filtrar uso" value={uso} onChange={v => {setUso(v); setPagina(1);}} options={[{value:'todos',label:'Todos os usos'},{value:'com_uso',label:'Com uso'},{value:'sem_uso',label:'Sem uso'}]} />
+              <SelectField ariaLabel="Ordenar temas" value={ordem} onChange={v => {setOrdem(v); setPagina(1);}} options={[{value:'uso',label:'Mais usados'},{value:'nome',label:'Nome A–Z'},{value:'menos_uso',label:'Menos usados'},{value:'nome_desc',label:'Nome Z–A'},{value:'categoria',label:'Categoria'}]} />
             </div>
-
-            {filtrados.length === 0 ? (
-              <Text variant="secondary" as="p" className="py-4 text-center text-[var(--text-tertiary)]">
-                Nenhum tema encontrado com esse filtro.
-              </Text>
-            ) : (
-              <div className="stack-xs">
-                {filtrados.map(item => {
-                  const estaEditando = editandoId === item.temaId;
-                  const estaMesclando = mesclandoOrigem?.temaId === item.temaId;
-
-                  return (
-                    <div
-                      key={item.temaId}
-                      className="rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2.5 stack-xs"
-                    >
-                      {estaEditando ? (
-                        <div className="stack-xs">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <label htmlFor={`tema-rename-${item.temaId}`} className="sr-only">
-                              Novo nome do tema
-                            </label>
-                            <input
-                              id={`tema-rename-${item.temaId}`}
-                              type="text"
-                              value={nomeRascunho}
-                              onChange={e => setNomeRascunho(e.target.value)}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter') salvarRenomear(item);
-                                if (e.key === 'Escape') cancelarRenomear();
-                              }}
-                              className="input flex-1 min-w-[10rem]"
-                              autoFocus
-                            />
-                            <div className="flex items-center gap-1.5">
-                              <AppButton
-                                variant="secondary"
-                                size="sm"
-                                leftIcon={<X className="h-3.5 w-3.5" />}
-                                onClick={cancelarRenomear}
-                              >
-                                Cancelar
-                              </AppButton>
-                              <AppButton
-                                variant="primary"
-                                size="sm"
-                                leftIcon={<Check className="h-3.5 w-3.5" />}
-                                disabled={!normalizarNomeTema(nomeRascunho) || conflitoExatoNoRename}
-                                onClick={() => salvarRenomear(item)}
-                              >
-                                Salvar
-                              </AppButton>
-                            </div>
-                          </div>
-
-                          {conflitoExatoNoRename ? (
-                            <Text variant="meta" as="p" className="text-[var(--accent-red)]">
-                              Já existe um tema com esse nome. Use Mesclar para unificar os dois.
-                            </Text>
-                          ) : semelhantesNoRename.length > 0 ? (
-                            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                              Temas parecidos: {semelhantesNoRename.map(s => s.tema.nome).join(', ')}.
-                            </Text>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => navigate(creationUrlForTema(item.temaId))}
-                              className="group inline-flex min-h-10 min-w-0 items-center gap-2 rounded-[var(--radius-input)] text-left focus-visible:shadow-[var(--focus-ring)] pointer-coarse:min-h-11"
-                              title={`Ver conteúdos com o tema "${item.nome}"`}
-                            >
-                              <Text variant="bodyStrong" as="span" className="truncate text-[var(--text-primary)] group-hover:underline">
-                                {item.nome}
-                              </Text>
-                              <ExternalLink
-                                className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
-                                aria-hidden
-                              />
-                              <Badge variant={item.semUso ? 'warning' : 'neutral'} className="shrink-0 tabular-nums">
-                                {item.semUso
-                                  ? 'Sem uso'
-                                  : `${item.contagem} ${item.contagem === 1 ? 'conteúdo' : 'conteúdos'}`}
-                              </Badge>
-                            </button>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1">
-                            <AppButton
-                              variant="ghost"
-                              size="sm"
-                              leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                              onClick={() => iniciarRenomear(item)}
-                            >
-                              Renomear
-                            </AppButton>
-                            {estatisticas.length > 1 ? (
-                              <AppButton
-                                variant="ghost"
-                                size="sm"
-                                leftIcon={<GitMerge className="h-3.5 w-3.5" />}
-                                onClick={() => iniciarMescla(item)}
-                              >
-                                Mesclar
-                              </AppButton>
-                            ) : null}
-                            {item.semUso ? (
-                              <AppButton
-                                variant="ghost"
-                                size="sm"
-                                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                                onClick={() => setExcluindoTema(item)}
-                                aria-label={`Excluir tema ${item.nome}`}
-                              >
-                                Excluir
-                              </AppButton>
-                            ) : null}
-                          </div>
-                        </div>
-                      )}
-
-                      {estaMesclando ? (
-                        <div className="border-t border-[var(--border-subtle)] pt-2.5 stack-xs">
-                          <div className="flex flex-wrap items-end gap-2">
-                            <div className="flex-1 min-w-[12rem] stack-xs">
-                              <label htmlFor={`tema-merge-${item.temaId}`} className="t-label text-[var(--text-secondary)]">
-                                Mesclar &ldquo;{item.nome}&rdquo; em:
-                              </label>
-                              <SelectField
-                                id={`tema-merge-${item.temaId}`}
-                                value={destinoId}
-                                onChange={setDestinoId}
-                                options={opcoesDestino}
-                                block
-                              />
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <AppButton variant="secondary" size="sm" onClick={cancelarMescla}>
-                                Cancelar
-                              </AppButton>
-                              <AppButton
-                                variant="primary"
-                                size="sm"
-                                disabled={!destinoId}
-                                onClick={() => setConfirmarMescla(true)}
-                              >
-                                Mesclar temas
-                              </AppButton>
-                            </div>
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
+            {filtrados.length === 0 ? <div className="py-4 text-center stack-sm"><Text variant="secondary" as="p">Nenhum tema encontrado.</Text><AppButton variant="ghost" size="sm" onClick={() => {setBusca(''); setUso('todos'); setCategoria('todos'); setPagina(1);}}>Limpar filtros</AppButton></div> : (
+              <>
+                <table className="w-full table-fixed text-left">
+                  <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                    <tr><th scope="col" className="t-label w-[47%] py-2">Tema</th><th scope="col" className="t-label w-[29%] py-2 px-2">Categoria</th><th scope="col" className="t-label w-[24%] py-2">Uso</th></tr>
+                  </thead>
+                  <tbody>
+                    {itensPagina.map(t => (
+                      <tr key={t.temaId} className="border-b border-[var(--border-subtle)]">
+                        <td className="py-1 pr-2">
+                          <button type="button" onClick={() => setSelecionado(t.temaId)} className="w-full min-h-11 text-left break-words rounded-[var(--radius-input)] hover:underline focus-visible:shadow-[var(--focus-ring)]">
+                            <Text variant="bodyStrong" as="span">{t.nome}</Text>
+                          </button>
+                        </td>
+                        <td className="px-2 break-words"><Text variant="meta" as="span">{categoriaTemaLabel(metas[t.temaId]?.categoria)}</Text></td>
+                        <td><div className="stack-xs py-1"><button type="button" className="min-h-11 w-full text-left rounded-[var(--radius-input)] hover:underline focus-visible:shadow-[var(--focus-ring)]" aria-label={`Ver ${t.contagem} conteúdos de ${t.nome} na Criação`} onClick={() => navigate(creationUrlForTema(t.temaId))}><Text variant="meta" as="span" className="tabular-nums">{t.contagem}</Text></button><div className="h-1 rounded-[var(--radius-sm)] bg-[var(--bg-hover)]" aria-hidden><div className="h-full rounded-[var(--radius-sm)] bg-[var(--brand-accent-text)]" style={{ width: (t.contagem / maxUso * 100) + '%' }} /></div></div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Text variant="meta" as="span" className="tabular-nums">{(paginaAtual - 1)*tamanhoPagina+1}–{Math.min(paginaAtual*tamanhoPagina,filtrados.length)} de {filtrados.length}</Text>
+                  <div className="flex gap-2">
+                    <AppButton variant="secondary" size="sm" disabled={paginaAtual<=1} onClick={() => setPagina(paginaAtual-1)}>Anterior</AppButton>
+                    <AppButton variant="secondary" size="sm" disabled={paginaAtual>=paginas} onClick={() => setPagina(paginaAtual+1)}>Próxima</AppButton>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         )}
       </Surface>
+      {painelLateral && item && <aside className="min-w-0"><Surface padding="lg" className="stack-md"><div className="flex items-center justify-between gap-2"><Text variant="sectionTitle" as="h4" className="break-words min-w-0">{item.nome}</Text><AppButton variant="ghost" size="sm" aria-label="Fechar detalhes" onClick={fechar}><X className="h-4 w-4"/></AppButton></div>{painel}</Surface></aside>}
+      </div>
 
+      {!painelLateral && <EditorialDrawer open={Boolean(item)} title={item?.nome ?? 'Tema'} secao="Catálogo de temas" onClose={fechar} dirty={Boolean(editandoId || mesclandoOrigem)} hideFooter>{painel}</EditorialDrawer>}
       <ConfirmModal
         open={Boolean(confirmarMescla && mesclandoOrigem && destinoSelecionado)}
         message={mensagemConfirmacaoMescla}
@@ -367,6 +284,7 @@ export function TemasCatalogoCard() {
             });
           }
           cancelarMescla();
+          setSelecionado(null);
         }}
         onCancel={() => setConfirmarMescla(false)}
       />
@@ -381,6 +299,7 @@ export function TemasCatalogoCard() {
             dispatch({ type: 'DELETE_TEMA', payload: excluindoTema.temaId });
           }
           setExcluindoTema(null);
+          setSelecionado(null);
         }}
         onCancel={() => setExcluindoTema(null)}
       />
