@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { CalendarClock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { AppButton } from '../../../../components/ui/AppButton';
+import { Ajuda } from '../../../../components/ui/Ajuda';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { Badge } from '../../../../components/ui/Badge';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
@@ -41,12 +43,15 @@ const TIPO_DIA_OPTIONS: Array<{ value: TipoDiaSemana; label: string }> = [
 
 export function CompromissosERegrasCard() {
   const { state } = useAppContext();
+  const baseId = useId();
   const [aberto, setAberto] = useState(false);
   const [compromissos, setCompromissos] = useState<CompromissoEditorial[]>([]);
   const [regrasDias, setRegrasDias] = useState<RegrasDiasSemana>({});
   const [reservaAvulsos, setReservaAvulsos] = useState(0);
   const [reservaOportunidades, setReservaOportunidades] = useState(0);
   const [criando, setCriando] = useState(false);
+  const [editandoCompromisso, setEditandoCompromisso] = useState<CompromissoEditorial | null>(null);
+  const [editandoRegras, setEditandoRegras] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -85,6 +90,23 @@ export function CompromissosERegrasCard() {
     setDiasSelecionados(prev => (prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d]));
   };
 
+  const abrirFormulario = (comp: CompromissoEditorial | null = null) => {
+    setEditandoCompromisso(comp);
+    setNome(comp?.nome ?? '');
+    setSerieId(comp?.serieId ?? '');
+    setPlatformId(comp?.platformId ?? '');
+    setFormato(comp?.formato ?? '');
+    setDiasSelecionados([...(comp?.diasSemana ?? [])]);
+    setVezes(String(comp?.frequenciaVezes ?? 1));
+    setUnidade(comp?.frequenciaUnidade ?? 'semana');
+    setDataRef(comp?.dataReferencia ?? '');
+    setObrigatoriedade(comp?.obrigatoriedade ?? 'obrigatorio');
+    setTipoVaga(comp?.tipoVaga ?? 'regular');
+    setOcupaVagaFamilia(comp?.ocupaVagaFamilia !== false);
+    setCriando(true);
+    setAberto(true);
+  };
+
   const handleSalvarCompromisso = async () => {
     if (!nome.trim()) {
       setErro('Informe o nome do compromisso.');
@@ -94,7 +116,8 @@ export function CompromissosERegrasCard() {
     setErro(null);
     try {
       await saveCompromissoEditorial({
-        id: generateUUID(),
+        ...editandoCompromisso,
+        id: editandoCompromisso?.id ?? generateUUID(),
         nome: nome.trim(),
         serieId: serieId || null,
         platformId: platformId || null,
@@ -106,9 +129,10 @@ export function CompromissosERegrasCard() {
         obrigatoriedade,
         tipoVaga,
         ocupaVagaFamilia,
-        ativo: true,
+        ativo: editandoCompromisso?.ativo ?? true,
       });
       setCriando(false);
+      setEditandoCompromisso(null);
       setNome('');
       setDiasSelecionados([]);
       await carregar();
@@ -133,6 +157,7 @@ export function CompromissosERegrasCard() {
         reservaForaSeriesSemanal: reservaAvulsos,
         reservaOportunidadesSemanal: reservaOportunidades,
       });
+      setEditandoRegras(false);
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao salvar regras diárias');
     } finally {
@@ -141,47 +166,63 @@ export function CompromissosERegrasCard() {
   };
 
   return (
-    <Surface variant="outlined" className="p-4 stack-md">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <CalendarClock className="h-4 w-4 text-[var(--brand-accent-text)] shrink-0" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Text variant="itemTitle" as="h3">Compromissos fixos, dias da semana e reservas</Text>
-              <Badge variant="neutral">{compromissos.filter(c => c.ativo !== false).length} ativos</Badge>
-            </div>
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-              Dias obrigatórios/opcionais, compromissos recorrentes sem conteúdo fictício e reservas de avulsos/oportunidades.
-            </Text>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <AppButton
-            variant="secondary"
-            size="sm"
-            leftIcon={<Plus className="h-3.5 w-3.5" />}
-            onClick={() => { setCriando(true); setAberto(true); }}
-          >
-            Novo compromisso
-          </AppButton>
-          <AppButton
-            variant="ghost"
-            size="sm"
-            onClick={() => setAberto(v => !v)}
-            rightIcon={aberto ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          >
-            {aberto ? 'Recolher' : 'Configurar'}
-          </AppButton>
-        </div>
-      </div>
-
+    <Surface variant="outlined" padding="none">
+      <CollapsibleSectionHeader
+        variant="card"
+        title="Compromissos, dias e reservas"
+        icon={<CalendarClock className="h-4 w-4" />}
+        count={compromissos.filter(c => c.ativo !== false).length}
+        open={aberto}
+        onToggle={() => setAberto(v => !v)}
+        controls={`${baseId}-conteudo`}
+        actions={<Ajuda titulo="Compromissos e reservas" texto="Compromissos fixos representam recorrências. Reservas mantêm espaços flexíveis para conteúdos avulsos e oportunidades, sem criar conteúdo fictício." rotulo="Ajuda sobre compromissos e reservas" />}
+      />
+      {erro ? <Text variant="meta" as="p" role="alert" className="px-4 pt-2 text-[var(--danger-text)]">{erro}</Text> : null}
       {aberto ? (
-        <div className="stack-md border-t border-[var(--border-subtle)] pt-4">
-          {erro ? <Text variant="meta" as="p" className="text-[var(--danger-text)]">{erro}</Text> : null}
+        <div id={`${baseId}-conteudo`} className="stack-md p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Text variant="itemTitle" as="h4">Compromissos fixos</Text>
+            <AppButton variant="secondary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={() => abrirFormulario()}>Novo compromisso</AppButton>
+          </div>
+          {compromissos.length > 0 ? (
+            <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+              {compromissos.map(c => (
+                <div key={c.id} className="flex items-start justify-between gap-2 py-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Text variant="bodyStrong" as="span">{c.nome}</Text>
+                      {c.ativo === false ? <Badge variant="neutral">Inativo</Badge> : null}
+                      {c.formato ? <Badge variant="neutral">{c.formato}</Badge> : null}
+                      <Badge variant="neutral">{TIPO_DIA_OPTIONS.find(d => d.value === (c.obrigatoriedade ?? 'obrigatorio'))?.label}</Badge>
+                      {c.tipoVaga === 'adicional' ? <Badge variant="warning">Adicional</Badge> : null}
+                    </div>
+                    <Text variant="label" as="p" className="tabular-nums">
+                      {c.diasSemana?.length
+                        ? `Dias: ${c.diasSemana.map(d => DIAS_SEMANA.find(x => x.id === d)?.curto).filter(Boolean).join(', ')}`
+                        : 'Qualquer dia disponível'}
+                      {' · '}{c.frequenciaVezes ?? 1}/{c.frequenciaUnidade}
+                    </Text>
+                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
+                      {c.platformId ? state.platforms.find(p => p.id === c.platformId)?.nome ?? 'Plataforma não disponível' : 'Qualquer plataforma'}
+                      {c.dataReferencia ? ` · Ref.: ${c.dataReferencia}` : ''}
+                    </Text>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <AppButton variant="ghost" size="sm" iconOnly aria-label={`Editar ${c.nome}`} onClick={() => abrirFormulario(c)}><Pencil className="h-3.5 w-3.5" /></AppButton>
+                    <AppButton variant="ghost" size="sm" iconOnly aria-label={`Remover ${c.nome}`} onClick={() => handleRemover(c.id)}><Trash2 className="h-3.5 w-3.5" /></AppButton>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+              Nenhum compromisso fixo cadastrado.
+            </Text>
+          )}
 
           {criando ? (
             <Surface variant="plain" className="p-4 stack-sm border border-[var(--border-subtle)]">
-              <Text variant="itemTitle" as="h4">Novo compromisso fixo</Text>
+              <Text variant="itemTitle" as="h4">{editandoCompromisso ? 'Editar compromisso' : 'Novo compromisso fixo'}</Text>
               <div className="grid-form">
                 <div className="stack-xs">
                   <label htmlFor="comp-nome" className="t-label">Nome</label>
@@ -217,6 +258,7 @@ export function CompromissosERegrasCard() {
                       { value: 'short', label: 'Shorts / Vídeo curto' },
                       { value: 'reels', label: 'Reels' },
                       { value: 'carrossel', label: 'Carrossel' },
+                      ...(formato && !['video-longo', 'short', 'reels', 'carrossel'].includes(formato) ? [{ value: formato, label: formato }] : []),
                     ]}
                   />
                 </div>
@@ -234,6 +276,9 @@ export function CompromissosERegrasCard() {
                       { value: 'semana', label: 'Semanal' },
                       { value: 'quinzena', label: 'Quinzenal (semanas alternadas)' },
                       { value: 'mes', label: 'Mensal' },
+                      { value: 'bimestre', label: 'Bimestral' },
+                      { value: 'trimestre', label: 'Trimestral' },
+                      { value: 'semestre', label: 'Semestral' },
                     ]}
                   />
                 </div>
@@ -291,7 +336,7 @@ export function CompromissosERegrasCard() {
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <AppButton variant="secondary" size="sm" onClick={() => setCriando(false)}>Cancelar</AppButton>
+                <AppButton variant="secondary" size="sm" onClick={() => { setCriando(false); setEditandoCompromisso(null); }}>Cancelar</AppButton>
                 <AppButton variant="primary" size="sm" disabled={salvando} onClick={handleSalvarCompromisso}>
                   Salvar compromisso
                 </AppButton>
@@ -299,39 +344,26 @@ export function CompromissosERegrasCard() {
             </Surface>
           ) : null}
 
-          {compromissos.length > 0 ? (
-            <div className="stack-xs">
-              {compromissos.map(c => (
-                <div key={c.id} className="flex items-center justify-between gap-2 rounded-[var(--radius-input)] border border-[var(--border-subtle)] px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Text variant="bodyStrong" as="span">{c.nome}</Text>
-                      <Badge variant="neutral">{c.frequenciaVezes ?? 1}/{c.frequenciaUnidade}</Badge>
-                      {c.formato ? <Badge variant="neutral">{c.formato}</Badge> : null}
-                      <Badge variant="neutral">{c.obrigatoriedade ?? 'obrigatorio'}</Badge>
-                      {c.tipoVaga === 'adicional' ? <Badge variant="warning">Adicional</Badge> : null}
-                    </div>
-                    <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                      {c.diasSemana?.length
-                        ? `Dias: ${c.diasSemana.map(d => DIAS_SEMANA.find(x => x.id === d)?.curto).filter(Boolean).join(', ')}`
-                        : 'Qualquer dia disponível'}
-                      {c.dataReferencia ? ` · Ref.: ${c.dataReferencia}` : ''}
-                    </Text>
-                  </div>
-                  <AppButton variant="ghost" size="sm" aria-label={`Remover ${c.nome}`} onClick={() => handleRemover(c.id)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </AppButton>
-                </div>
-              ))}
+          <section className="border-t border-[var(--border-subtle)] pt-4 stack-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Text variant="itemTitle" as="h4">Dias da semana e reservas</Text>
+              {!editandoRegras ? <AppButton variant="secondary" size="sm" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditandoRegras(true)}>Editar</AppButton> : null}
             </div>
-          ) : (
-            <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
-              Nenhum compromisso fixo cadastrado.
-            </Text>
-          )}
-
-          <Surface variant="plain" className="p-4 stack-sm border border-[var(--border-subtle)]">
-            <Text variant="itemTitle" as="h4">Regras por dia da semana e espaços flexíveis</Text>
+            {!editandoRegras ? (
+              <div className="stack-sm">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="stack-xs"><Text variant="meta" as="p">Avulsos / semana</Text><Text variant="sectionTitle" as="p" className="tabular-nums">{reservaAvulsos}</Text></div>
+                  <div className="stack-xs"><Text variant="meta" as="p">Oportunidades / semana</Text><Text variant="sectionTitle" as="p" className="tabular-nums">{reservaOportunidades}</Text></div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  {DIAS_SEMANA.map(d => {
+                    const regra = regrasDias[d.id];
+                    return <div key={d.id} className="border-t border-[var(--border-subtle)] pt-2 stack-xs"><Text variant="label" as="span">{d.curto}</Text><Text variant="meta" as="p">{TIPO_DIA_OPTIONS.find(o => o.value === (regra?.tipo ?? 'opcional'))?.label}</Text>{regra?.espacamentoMinHoras != null ? <Text variant="meta" as="p">{regra.espacamentoMinHoras}h de intervalo</Text> : null}</div>;
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="stack-sm">
             <div className="grid-form">
               <div className="stack-xs">
                 <label htmlFor="res-avulsos" className="t-label">Reserva semanal para conteúdos avulsos</label>
@@ -382,7 +414,9 @@ export function CompromissosERegrasCard() {
                 {salvando ? 'Salvando...' : 'Salvar dias e reservas'}
               </AppButton>
             </div>
-          </Surface>
+              </div>
+            )}
+          </section>
         </div>
       ) : null}
     </Surface>

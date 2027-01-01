@@ -1,6 +1,11 @@
+import { format } from 'date-fns';
+import { resolverJanelaDoCiclo } from '../../lib/distribuicaoCiclo';
 import { useEffect, useId, useState } from 'react';
-import { CalendarRange, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import { CalendarRange, Plus, Trash2 } from 'lucide-react';
 import { AppButton } from '../../../../components/ui/AppButton';
+import { Ajuda } from '../../../../components/ui/Ajuda';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
+import { SegmentTabs } from '../../../../components/ui/SegmentTabs';
 import { Badge } from '../../../../components/ui/Badge';
 import { SelectField } from '../../../../components/ui/SelectField';
 import { Surface } from '../../../../components/ui/Surface';
@@ -267,88 +272,98 @@ export function CiclosECenariosCard() {
 
   const polRec = cenarios.recuperacao.politicaRecuperacao ?? POLITICA_RECUPERACAO_PADRAO;
 
+  const grupos = [
+    { tipo: 'regular', titulo: 'Vagas regulares', descricao: 'Dentro da grade regular' },
+    { tipo: 'adicional', titulo: 'Vagas adicionais', descricao: 'Fora da cota regular' },
+    { tipo: 'transversal', titulo: 'Presenças transversais', descricao: 'Não ocupam vaga extra' },
+  ] as const;
+  const assinaturaCiclo = (r: RegraDistribuicaoCiclo) =>
+    JSON.stringify([r.modoCiclo, r.periodoDias, r.modoCiclo === 'encadeado' ? r.dataAncora : null]);
+  const cicloCompartilhado = regras.length > 0 && regras.every(r => assinaturaCiclo(r) === assinaturaCiclo(regras[0]));
+  const hoje = format(new Date(), 'yyyy-MM-dd');
+  const rotuloCiclo = (r: RegraDistribuicaoCiclo) => {
+    try {
+      const janela = resolverJanelaDoCiclo(hoje, r);
+      return `${janela.inicio} a ${janela.fim} · ${r.periodoDias} dias · ${r.modoCiclo === 'movel' ? 'Janela móvel' : 'Ciclo encadeado'}`;
+    } catch {
+      return `${r.periodoDias} dias · ${r.modoCiclo === 'movel' ? 'Janela móvel' : 'Ciclo encadeado'}`;
+    }
+  };
+  const escalaMetas = Math.max(1, ...regras.flatMap(r => [r.minimo ?? 0, r.desejado ?? 0, r.maximo ?? 0]));
+
   return (
-    <Surface variant="outlined" padding="md" className="stack-md">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <CalendarRange className="h-4 w-4 text-[var(--brand-accent-text)]" aria-hidden />
-          <Text variant="sectionTitle" as="h3">Ciclos, exclusivos e cenários</Text>
-          <Badge variant="neutral">{regras.length} regras</Badge>
-        </div>
-        <AppButton
-          variant="ghost"
-          size="xs"
-          onClick={() => setAberto(v => !v)}
-          rightIcon={aberto ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-        >
-          {aberto ? 'Recolher' : 'Configurar'}
-        </AppButton>
-      </div>
-
-      <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-        Configure a distribuição permanente por ciclos de 28 dias (regulares, adicionais e presenças transversais), metas de exclusivos/regras diárias por plataforma e os 4 cenários de capacidade.
-      </Text>
-
-      {erro ? <Text variant="meta" as="p" className="text-[var(--accent-red)]">{erro}</Text> : null}
-      {mensagem ? <Text variant="meta" as="p" className="text-[var(--accent-green)]">{mensagem}</Text> : null}
+    <Surface variant="outlined" padding="none">
+      <CollapsibleSectionHeader
+        variant="card"
+        title="Ciclos, exclusivos e cenários"
+        icon={<CalendarRange className="h-4 w-4" />}
+        count={regras.length}
+        open={aberto}
+        onToggle={() => setAberto(v => !v)}
+        controls={`${baseId}-conteudo`}
+        actions={<Ajuda titulo="Regras editoriais" texto="Distribua vagas por ciclo, configure exclusivos por plataforma e compare cenários de capacidade. Presenças transversais não criam vagas extras." rotulo="Ajuda sobre ciclos e cenários" />}
+      />
+      {erro ? <Text variant="meta" as="p" className="px-4 pt-2 text-[var(--accent-red)]" role="alert">{erro}</Text> : null}
+      {mensagem ? <Text variant="meta" as="p" className="px-4 pt-2 text-[var(--accent-green)]" role="status">{mensagem}</Text> : null}
 
       {aberto ? (
-        <div className="stack-md">
-          <div className="flex flex-wrap gap-2">
-            <AppButton
-              variant={secaoAvancada === 'ciclos' ? 'primary' : 'secondary'}
-              size="xs"
-              count={regras.length}
-              onClick={() => setSecaoAvancada('ciclos')}
-            >
-              Distribuição de ciclo
-            </AppButton>
-            <AppButton
-              variant={secaoAvancada === 'plataformas' ? 'primary' : 'secondary'}
-              size="xs"
-              onClick={() => setSecaoAvancada('plataformas')}
-            >
-              Exclusivos e regras diárias
-            </AppButton>
-            <AppButton
-              variant={secaoAvancada === 'cenarios' ? 'primary' : 'secondary'}
-              size="xs"
-              onClick={() => setSecaoAvancada('cenarios')}
-            >
-              Cenários de capacidade
-            </AppButton>
-          </div>
+        <div id={`${baseId}-conteudo`} className="stack-md p-4">
+          <SegmentTabs<'ciclos' | 'plataformas' | 'cenarios'>
+            ariaLabel="Configurações de distribuição"
+            value={secaoAvancada}
+            onChange={setSecaoAvancada}
+            options={[
+              { id: 'ciclos', label: 'Ciclos' },
+              { id: 'plataformas', label: 'Exclusivos e regras diárias' },
+              { id: 'cenarios', label: 'Cenários de capacidade' },
+            ]}
+          />
 
           {secaoAvancada === 'ciclos' ? (
             <div className="stack-sm">
               {regras.length > 0 ? (
-                <div className="stack-xs">
-                  {regras.map(r => (
-                    <div
-                      key={r.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <Text variant="label" as="span">{r.nome}</Text>
-                        <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                          {r.tipoVaga} · {r.modoCiclo} ({r.periodoDias}d) · meta {r.desejado ?? r.minimo ?? '—'}
-                          {r.vigenteDesde || r.vigenteAte ? ` · vigência ${r.vigenteDesde ?? '…'} a ${r.vigenteAte ?? '…'}` : ' · permanente'}
-                        </Text>
-                      </div>
-                      <AppButton
-                        variant="ghost"
-                        size="xs"
-                        aria-label={`Remover regra ${r.nome}`}
-                        onClick={() => void handleRemoverRegra(r.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </AppButton>
-                    </div>
-                  ))}
+                <div className="stack-md">
+                  {cicloCompartilhado ? <Text variant="meta" as="p">{rotuloCiclo(regras[0])}</Text> : null}
+                  {grupos.map(grupo => {
+                    const itens = regras.filter(r => r.tipoVaga === grupo.tipo);
+                    if (!itens.length) return null;
+                    return (
+                      <section key={grupo.tipo} className="stack-xs">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <Text variant="itemTitle" as="h4">{grupo.titulo}</Text>
+                          <Text variant="meta" as="span">{itens.length} {itens.length === 1 ? 'regra' : 'regras'} · {grupo.descricao}</Text>
+                        </div>
+                        <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                          {itens.map(r => (
+                            <div key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                              <div className="min-w-0 stack-xs">
+                                <Text variant="bodyStrong" as="span">{r.nome}</Text>
+                                {!cicloCompartilhado ? <Text variant="meta" as="p">{rotuloCiclo(r)}</Text> : null}
+                                {r.vigenteDesde || r.vigenteAte ? <Text variant="meta" as="p">Vigência: {r.vigenteDesde ?? '…'} a {r.vigenteAte ?? '…'}</Text> : null}
+                                {r.ativo === false ? <Badge variant="neutral">Inativa</Badge> : null}
+                              </div>
+                              <div className="col-start-1 row-start-2 min-w-0 stack-xs sm:col-start-2 sm:row-start-1">
+                                <Text variant="meta" as="p" className="tabular-nums">Mín. {r.minimo ?? '—'} · Meta {r.desejado ?? '—'} · Máx. {r.maximo ?? '—'}</Text>
+                                {r.desejado != null ? (
+                                  <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                                    <div className="h-full rounded-full bg-[var(--brand-accent-text)]" style={{ width: `${Math.max(0, r.desejado) / escalaMetas * 100}%` }} />
+                                  </div>
+                                ) : null}
+                              </div>
+                              <AppButton variant="ghost" size="xs" iconOnly aria-label={`Remover regra ${r.nome}`} className="col-start-2 row-start-1 sm:col-start-3" onClick={() => void handleRemoverRegra(r.id)}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </AppButton>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
+                  <Text variant="meta" as="p" className="text-[var(--text-secondary)]">Metas configuradas, não publicações realizadas.</Text>
                 </div>
               ) : (
                 <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
-                  Nenhuma regra de distribuição de ciclo cadastrada ainda.
+                  Nenhuma regra de distribuição de ciclo cadastrada.
                 </Text>
               )}
 
@@ -516,25 +531,26 @@ export function CiclosECenariosCard() {
               </div>
 
               <div className="stack-xs">
-                <Text variant="label" as="h4">Regras diárias desta plataforma</Text>
+                <Text variant="itemTitle" as="h4">Regras diárias desta plataforma</Text>
+                <div className="hidden sm:grid grid-cols-[3rem_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 px-1 t-meta text-[var(--text-secondary)]" aria-hidden="true"><span>Dia</span><span>Tipo</span><span>Mínimo</span><span>Desejado</span></div>
                 <div className="stack-xs">
                   {DIAS_SEMANA.map(d => {
                     const atual = regrasDiasPlat[d.id] ?? { tipo: 'opcional' as TipoDiaSemana, minimo: null, desejado: null, maximo: null };
                     return (
-                      <div key={d.id} className="grid grid-cols-4 items-center gap-2">
+                      <div key={d.id} className="grid grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)] sm:grid-cols-[3rem_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center border-t border-[var(--border-subtle)] py-2 gap-2">
                         <Text variant="label" as="span">{d.curto}</Text>
-                        <SelectField
+                        <div className="col-span-2 sm:col-span-1 min-w-0"><SelectField
                           ariaLabel={`Tipo ${d.curto}`}
                           value={atual.tipo}
                           onChange={v => setRegrasDiasPlat(prev => ({ ...prev, [d.id]: { ...atual, tipo: v as TipoDiaSemana } }))}
                           options={TIPO_DIA_OPTIONS}
-                        />
+                        /></div>
                         <input
                           type="number"
                           min={0}
                           aria-label={`Mínimo ${d.curto}`}
                           placeholder="Mín"
-                          className="input"
+                          className="input col-start-2 sm:col-start-auto"
                           value={atual.minimo ?? ''}
                           onChange={e => setRegrasDiasPlat(prev => ({ ...prev, [d.id]: { ...atual, minimo: numOrNull(e.target.value) } }))}
                         />
@@ -563,15 +579,19 @@ export function CiclosECenariosCard() {
 
           {secaoAvancada === 'cenarios' ? (
             <div className="stack-sm">
+              <div className="grid gap-3 sm:grid-cols-2">
               {(['recuperacao', 'minimo', 'desejado', 'ampliado'] as const).map(cid => {
                 const c = cenarios[cid];
                 return (
-                  <Surface key={cid} variant="info" padding="sm" className="stack-xs">
+                  <div key={cid} className="min-w-0 border-t border-[var(--border-subtle)] py-3 stack-sm">
                     <div className="flex items-center justify-between gap-2">
                       <Text variant="label" as="h4">{c.nome}</Text>
-                      <Badge variant="neutral">Energia {Math.round(c.fatorEnergia * 100)}%</Badge>
+                      <Text variant="meta" as="span" className="tabular-nums">Energia {Math.round(c.fatorEnergia * 100)}%</Text>
                     </div>
-                    <div className="grid-form">
+                    <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                      <div className="h-full rounded-full bg-[var(--brand-accent-text)]" style={{ width: `${Math.max(0, Math.min(1, c.fatorEnergia)) * 100}%` }} />
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
                       <div className="stack-xs">
                         <label htmlFor={`${baseId}-${cid}-rmin`} className="t-label">Reels mín.</label>
                         <input
@@ -642,9 +662,10 @@ export function CiclosECenariosCard() {
                         </label>
                       </div>
                     ) : null}
-                  </Surface>
+                  </div>
                 );
               })}
+              </div>
 
               <div className="flex justify-end">
                 <AppButton variant="primary" size="sm" disabled={salvando} onClick={() => void handleSalvarCenarios()}>
