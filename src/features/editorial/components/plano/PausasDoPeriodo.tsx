@@ -299,74 +299,49 @@ export function PausasDoPeriodo({
           </AppButton>
         </div>
       ) : variante === 'cartao-conta' ? (
-        <Surface padding="lg" as="section" className="flex h-full flex-col justify-between gap-4" aria-labelledby="pausa-da-conta-titulo">
-          <div className="stack-md">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="stack-xs min-w-0">
-                <Text variant="itemTitle" as="h3">
-                  <span id="pausa-da-conta-titulo">Pausa da conta</span>
-                </Text>
-                <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                  {doPeriodo.length === 0
-                    ? 'Nenhuma pausa programada'
-                    : doPeriodo.length === 1
-                      ? '1 pausa programada'
-                      : `${doPeriodo.length} pausas programadas`}
-                </Text>
-              </div>
-              <AppButton
-                variant="secondary"
-                size="sm"
-                leftIcon={<Plus className="h-4 w-4" />}
-                onClick={() => setEditando({ pausa: nova(), existente: false })}
-              >
-                Adicionar pausa
-              </AppButton>
-            </div>
-
-            {doPeriodo.length === 0 ? (
-              <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                Durante uma pausa, os dias escolhidos saem da meta semanal desta conta e os alertas ficam suspensos no Planejamento.
+        <Surface padding="md" as="section" aria-labelledby="pausa-da-conta-titulo" className="stack-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <PauseCircle className="h-5 w-5 shrink-0 text-[var(--brand-accent-text)]" aria-hidden />
+              <Text variant="itemTitle" as="h3" id="pausa-da-conta-titulo">Pausa da conta</Text>
+              <Ajuda rotulo="Como a pausa afeta a meta" texto="Durante uma pausa, os dias escolhidos saem da meta semanal desta conta e os alertas ficam suspensos no Planejamento." />
+              <Text variant="meta" as="span" className="text-[var(--text-secondary)]">
+                {doPeriodo.length === 0 ? 'Nenhuma cadastrada' : doPeriodo.length === 1 ? '1 pausa cadastrada' : `${doPeriodo.length} pausas cadastradas`}
               </Text>
-            ) : (
-              <div className="stack-xs">
-                {doPeriodo.map(pausa => {
-                  const ativaHoje = hoje >= pausa.inicio && hoje <= pausa.fim;
-                  const dias = differenceInCalendarDays(parseISO(pausa.fim), parseISO(pausa.inicio)) + 1;
-                  return (
+            </div>
+            <AppButton
+              variant="secondary"
+              size="sm"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => setEditando({ pausa: nova(), existente: false })}
+            >
+              Adicionar pausa
+            </AppButton>
+          </div>
+          {doPeriodo.length > 0 ? (
+            <ul className="flex flex-wrap gap-2">
+              {doPeriodo.map(pausa => {
+                const ativaHoje = hoje >= pausa.inicio && hoje <= pausa.fim;
+                const encerrada = hoje > pausa.fim;
+                const dias = differenceInCalendarDays(parseISO(pausa.fim), parseISO(pausa.inicio)) + 1;
+                const situacao = ativaHoje ? 'Em andamento' : encerrada ? 'Encerrada' : 'Programada';
+                return (
+                  <li key={pausa.id} className="max-w-full min-w-0">
                     <button
-                      key={pausa.id}
                       type="button"
                       onClick={() => setEditando({ pausa, existente: true })}
-                      className="stack-xs w-full rounded-[var(--radius-md)] bg-[var(--surface-subtle)] p-3.5 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                      className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-input)] border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className={ativaHoje
-                              ? 'h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--brand-accent-strong)]'
-                              : 'h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--accent-purple)]'}
-                            aria-hidden
-                          />
-                          <Text variant="bodyStrong" as="span" truncate>
-                            {pausa.nota.trim() || (ativaHoje ? 'Recesso ativo' : 'Recesso programado')}
-                          </Text>
-                        </div>
-                        <span className="inline-flex shrink-0 items-center rounded-[var(--radius-pill)] bg-[var(--bg-elevated)] px-2.5 py-0.5">
-                          <Text variant="label" as="span" className="tabular-nums text-[var(--brand-accent-text)]">
-                            {textoDoTrecho(pausa)}
-                          </Text>
-                        </span>
-                      </div>
-                      <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-                        {dias === 1 ? '1 dia' : `${dias} dias`} · Dias fora da meta semanal e alertas suspensos.
-                      </Text>
+                      <Text variant="bodyStrong" as="span" className={ativaHoje ? 'text-[var(--brand-accent-text)]' : 'text-[var(--text-primary)]'}>{situacao}</Text>
+                      <Text variant="meta" as="span" className="tabular-nums">{textoDoTrecho(pausa)} · {dias === 1 ? '1 dia' : `${dias} dias`}</Text>
+                      {pausa.nota.trim() ? <Text variant="meta" as="span" className="break-words text-[var(--text-secondary)]">{pausa.nota.trim()}</Text> : null}
+                      <Pencil className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
                     </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
         </Surface>
       ) : armazenadas ? (
         <CardConfiguracao

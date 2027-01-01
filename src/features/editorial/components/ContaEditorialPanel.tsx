@@ -38,21 +38,20 @@ export function ContaEditorialPanel({
               {rotuloConta(conta)}
             </Text>
           </div>
-          <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-            Metas, formatos, horários e séries desta conta.
-          </Text>
         </div>
         <AppButton variant="secondary" size="sm" onClick={onEditarConta}>
           Editar conta
         </AppButton>
       </div>
 
-      <MetaDaContaEmbutida conta={conta} />
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <div className="min-w-0"><MetaDaContaEmbutida conta={conta} /></div>
+        <div className="min-w-0"><PostingTimesOverview somenteContaId={conta.id} compactaEditorial /></div>
+      </div>
 
-      <PostingTimesOverview somenteContaId={conta.id} />
+      <PausasDoPeriodo armazenadas variante="cartao-conta" escopos={['conta']} platformId={conta.id} />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
-        <PausasDoPeriodo armazenadas variante="cartao-conta" escopos={['conta']} platformId={conta.id} />
+      <div>
 
         <Surface padding="lg" className="stack-md h-full" aria-labelledby="series-da-conta">
           <div className="stack-xs">

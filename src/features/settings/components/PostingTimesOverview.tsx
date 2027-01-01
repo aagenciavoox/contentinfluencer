@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { AlertTriangle, Clock, Pencil } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
 import type { Platform, PostingTimeEntry } from '../../../lib/databaseTypes';
+import { CollapsibleSectionHeader } from '../../../components/ui/CollapsibleSectionHeader';
 import { AppButton } from '../../../components/ui/AppButton';
 import { PlatformIcon } from '../../../components/ui/PlatformIcon';
 import { Surface } from '../../../components/ui/Surface';
@@ -151,10 +152,12 @@ function ListaCompactaDeHorarios({
   horarios,
   contas,
   somenteContaId,
+  compacta = false,
 }: {
   horarios: (platformId: string | null, weekday: Weekday) => string[];
   contas: Platform[];
   somenteContaId?: string;
+  compacta?: boolean;
 }) {
   const diasComExcecao = new Set(
     somenteContaId
@@ -170,13 +173,13 @@ function ListaCompactaDeHorarios({
     : contas;
 
   return (
-    <div className="stack-sm rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-3">
+    <div className={compacta ? "stack-sm" : "stack-sm rounded-[var(--radius-card)] border border-[var(--border-color)] bg-[var(--bg-elevated)] px-4 py-3"}>
       <ListaDeGrupos rotulo="Padrão geral" grupos={gruposPadrao} />
       {contasComExcecao.map(conta => (
         <ListaDeGrupos
           key={conta.id}
           className={gruposPadrao.length > 0 ? 'border-t border-[var(--border-subtle)] pt-3' : undefined}
-          rotulo={`${nomeDaConta(conta)} · horários próprios`}
+          rotulo={compacta ? "Horários próprios" : `${nomeDaConta(conta)} · horários próprios`}
           proprio
           grupos={agruparDiasComMesmosHorarios(
             dia => horarios(conta.id, dia),
@@ -192,9 +195,13 @@ function ListaCompactaDeHorarios({
  * Horários de postagem: o padrão geral e os dias com horário próprio da conta, agrupados quando coincidem.
  * "Editar horários" abre o editor completo.
  */
-export function PostingTimesOverview({ somenteContaId }: { somenteContaId?: string } = {}) {
+export function PostingTimesOverview({ somenteContaId, compactaEditorial = false }: { somenteContaId?: string; compactaEditorial?: boolean } = {}) {
   const { state } = useAppContext();
   const [editorAberto, setEditorAberto] = useState(false);
+  const [aberto, setAberto] = useState(true);
+  const id = useId();
+  const tituloId = `${id}-titulo`;
+  const conteudoId = `${id}-conteudo`;
   const salvos = useMemo(() => agruparHorarios(state.postingTimeEntries ?? []), [state.postingTimeEntries]);
   const contas = useMemo(() => {
     const ativas = ordenarContas(state.platforms).filter(conta => conta.ativo);
@@ -207,11 +214,34 @@ export function PostingTimesOverview({ somenteContaId }: { somenteContaId?: stri
   const contaFoco = somenteContaId ? contas[0] ?? null : null;
 
   return (
-    <Surface padding="lg" className="stack-md" as="section" aria-labelledby="horarios-titulo">
+    <>
+      {compactaEditorial ? (
+        <Surface padding="none" as="section" aria-labelledby={tituloId}>
+          <CollapsibleSectionHeader
+            variant="card"
+            title="Horários sugeridos"
+            titleId={tituloId}
+            titleVariant="itemTitle"
+            icon={<Clock className="h-4 w-4" />}
+            open={aberto}
+            onToggle={() => setAberto(valor => !valor)}
+            controls={conteudoId}
+            actions={
+              <AppButton variant="ghost" size="lg" iconOnly aria-label="Editar horários" title="Editar horários" onClick={() => setEditorAberto(true)}>
+                <Pencil className="h-4 w-4" aria-hidden />
+              </AppButton>
+            }
+          />
+          <div id={conteudoId} hidden={!aberto} className="px-4 py-3">
+            <ListaCompactaDeHorarios horarios={horarios} contas={colunasDaConta} somenteContaId={somenteContaId} compacta />
+          </div>
+        </Surface>
+      ) : (
+    <Surface padding="lg" className="stack-md" as="section" aria-labelledby={tituloId}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 stack-xs">
           <Text variant="itemTitle" as="h3">
-            <span id="horarios-titulo">Horários sugeridos</span>
+            <span id={tituloId}>Horários sugeridos</span>
           </Text>
           <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
             {fraseDasExcecoes(contas, diasProprios)}
@@ -228,6 +258,9 @@ export function PostingTimesOverview({ somenteContaId }: { somenteContaId?: stri
         somenteContaId={somenteContaId}
       />
 
+
+        </Surface>
+      )}
       <EditorialDrawer
         open={editorAberto}
         onClose={() => setEditorAberto(false)}
@@ -245,6 +278,6 @@ export function PostingTimesOverview({ somenteContaId }: { somenteContaId?: stri
           aoCancelar={() => setEditorAberto(false)}
         />
       </EditorialDrawer>
-    </Surface>
+    </>
   );
 }
