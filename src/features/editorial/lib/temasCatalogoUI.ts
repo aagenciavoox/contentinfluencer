@@ -42,3 +42,12 @@ export async function carregarMetasTemas(): Promise<Record<string, MetaTema>> {
   }
   return resultado;
 }
+
+export const EVENTO_TEMA_ABRIR = 'criaki:editorial:tema:abrir';
+export const EVENTO_TEMA_ATUALIZAR = 'criaki:editorial:tema:atualizar';
+export function abrirTemaEditorial(id: string) {
+  window.dispatchEvent(new CustomEvent(EVENTO_TEMA_ABRIR, { detail: id }));
+}
+export function atualizarTemasEditorial() {
+  window.dispatchEvent(new Event(EVENTO_TEMA_ATUALIZAR));
+}

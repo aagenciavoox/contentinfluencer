@@ -18,7 +18,8 @@ import {
   type EstatisticaTema,
 } from '../../../contents/lib/temas';
 import { EditorialDrawer } from './EditorialDrawer';
-import { carregarMetasTemas, categoriasTema, categoriaTemaLabel, chaveBuscaTema, type MetaTema } from '../../lib/temasCatalogoUI';
+import { carregarMetasTemas, categoriasTema, categoriaTemaLabel, chaveBuscaTema, type MetaTema, EVENTO_TEMA_ABRIR, EVENTO_TEMA_ATUALIZAR } from '../../lib/temasCatalogoUI';
+import { TemaDetalhesRelacionados } from './TemasRelacoesCard';
 import type { Tema } from '../../../../lib/databaseTypes';
 
 /**
@@ -47,8 +48,10 @@ export function TemasCatalogoCard() {
   const [erroMeta, setErroMeta] = useState(false);
   useEffect(() => {
     let ativo = true;
-    void carregarMetasTemas().then(m => { if (ativo) { setMetas(m); setErroMeta(false); } }).catch(() => { if (ativo) setErroMeta(true); });
-    return () => { ativo = false; };
+    const atualizar = () => void carregarMetasTemas().then(m => { if (ativo) { setMetas(m); setErroMeta(false); } }).catch(() => { if (ativo) setErroMeta(true); });
+    atualizar();
+    window.addEventListener(EVENTO_TEMA_ATUALIZAR, atualizar);
+    return () => { ativo = false; window.removeEventListener(EVENTO_TEMA_ATUALIZAR, atualizar); };
   }, [state.temas.length]);
 
   // Estado de renomeação inline
@@ -62,6 +65,18 @@ export function TemasCatalogoCard() {
 
   // Estado de exclusão segura (somente sem uso)
   const [excluindoTema, setExcluindoTema] = useState<EstatisticaTema<Tema> | null>(null);
+  useEffect(() => {
+    const abrir = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!state.temas.some(t => t.id === id)) return;
+      setSelecionado(id);
+      setEditandoId(null);
+      setMesclandoOrigem(null);
+      document.getElementById('temas-catalogo')?.scrollIntoView({ block: 'start' });
+    };
+    window.addEventListener(EVENTO_TEMA_ABRIR, abrir);
+    return () => window.removeEventListener(EVENTO_TEMA_ABRIR, abrir);
+  }, [state.temas]);
 
   const estatisticas = useMemo(
     () => estatisticasDeTemas(state.temas, state.contents, 'uso'),
@@ -183,12 +198,6 @@ export function TemasCatalogoCard() {
               <Badge variant={item.semUso ? 'warning' : 'neutral'}>{item.contagem} conteúdos</Badge>
               <AppButton variant="secondary" size="sm" leftIcon={<ExternalLink className="h-4 w-4" />} onClick={() => navigate(creationUrlForTema(item.temaId))}>Ver na Criação</AppButton>
             </div>
-            <div className="stack-xs border-b border-[var(--border-subtle)] pb-3">
-              <Text variant="meta" as="span">Categoria</Text>
-              <Text variant="bodyStrong" as="p">{categoriaTemaLabel(metas[item.temaId]?.categoria)}</Text>
-              <Text variant="meta" as="span">Sinônimos</Text>
-              <Text variant="body" as="p">{metas[item.temaId]?.sinonimos.join(', ') || 'Nenhum informado'}</Text>
-            </div>
             {editandoId === item.temaId ? (
               <div className="stack-sm">
                 <label className="t-label" htmlFor="tema-rename">Novo nome</label>
@@ -209,6 +218,7 @@ export function TemasCatalogoCard() {
                 {item.semUso && <AppButton variant="ghost" size="sm" leftIcon={<Trash2 className="h-4 w-4"/>} onClick={() => setExcluindoTema(item)}>Excluir</AppButton>}
               </div>
             )}
+            <TemaDetalhesRelacionados key={item.temaId} temaId={item.temaId} meta={metas[item.temaId]} metaIndisponivel={erroMeta} />
           </div>
   ) : null;
 
