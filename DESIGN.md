@@ -15,6 +15,8 @@ Content OS uses a token-based design system. Pages compose with shared UI primit
 | **AppButton** | `src/components/ui/AppButton.tsx` | Buttons — `variant="primary" \| "secondary" \| "ghost"`. `ghost` só vale com `iconOnly`; com texto, vira `secondary` |
 | **ToggleSwitch / ToggleRow** | `src/components/ui/ToggleSwitch.tsx` | A única chave de liga e desliga. `ToggleRow` faz a linha inteira (nome e descrição) ligar a chave |
 | **DisclosureButton** | `src/components/ui/DisclosureButton.tsx` | Cabeçalho de seção que abre e fecha: faixa inteira clicável, seta à direita |
+| **CollapsibleSectionHeader** | `src/components/ui/CollapsibleSectionHeader.tsx` | Cabeçalho recolhível padronizado (44–48px, ícone na cor da marca, contador discreto, chevron e ações independentes; variantes `standalone` e `card`) |
+| **Ajuda** | `src/components/ui/Ajuda.tsx` | Divulgação progressiva acessível por clique, toque e teclado (`Escape` devolve foco ao acionador) |
 | **MoreMenu** | `src/components/ui/MoreMenu.tsx` | Menu "⋯". `md` em cabeçalhos (altura de controle, com borda); `sm` em cards e linhas (32px, sem borda). Sempre visível |
 | **OperationalList** | `src/components/ui/OperationalList.tsx` | Eyebrow + list + “ver tudo” footer (dashboard-style lists) |
 | **ContentRow** | `src/components/ui/ContentRow.tsx` | Título + meta + seta para linhas clicáveis em listas operacionais |
@@ -211,6 +213,15 @@ Regras tiradas da auditoria de 15/10/2026 (`AUDIT-UX-2026-10-15.md`). Cada uma c
 18. **Rede social sempre pela grafia oficial.** Rótulo de plataforma passa por `platformDisplayName()` (`TikTok`, `YouTube`), nunca o nome cru salvo no banco.
 19. **Os nomes do glossário valem em toda parte**, inclusive na busca global e nas configurações: "Hoje" (não "dashboard"), "Criação" (não "Central de criação"), "roteiro" e nunca "conteúdo" como item.
 20. **A busca global leva aos mesmos destinos do menu.** A lista vem de `buildSidebarSections()`, então tela nova no menu aparece na busca sem outra edição.
+
+### Hierarquia da informação e divulgação progressiva
+
+1. **O título dá o contexto.** Quando o título já indica o período, apresente o valor e a unidade uma única vez. Em “Meta semanal”, use “11 posts”. Evite repetir “Postagens por semana” e “por semana”.
+2. **O total e as partes têm pesos diferentes.** Dê destaque ao número principal, mantenha os limites perto dele e alinhe os valores dos formatos à direita. Números comparáveis usam algarismos tabulares.
+3. **Agrupe com espaço e divisórias.** Uma linha fina separa grupos relacionados. Evite empilhar explicações abaixo das métricas ou criar um cartão para cada número. Quando o texto não couber, permita que o bloco inteiro mude de linha.
+4. **A ajuda explica o cálculo.** Informações de referência, como regras de inclusão e origem de percentuais, ficam na ajuda acessível por clique, toque e teclado. Erros, limites excedidos, pausas ativas, mudanças de vigência relevantes e informações que exigem decisão continuam visíveis.
+5. **Ações independentes.** O cabeçalho recolhe ou expande o conteúdo. Editar e abrir ajuda são ações separadas. Use nomes acessíveis específicos, foco visível e alvos de toque de ao menos 44 px. Fechar a ajuda devolve o foco ao acionador.
+6. **Dados reais determinam o texto.** Zero é um valor. Ausência de valor, carregamento e falha são estados diferentes. Não invente totais, formatos, vínculos ou datas para preencher espaço.
 
 ## Key tokens
 

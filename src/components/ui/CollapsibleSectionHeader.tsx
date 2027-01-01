@@ -22,12 +22,14 @@ export interface CollapsibleSectionHeaderProps {
   controls?: string;
   /** Ações independentes exibidas à direita, fora do botão de expandir/recolher. */
   actions?: ReactNode;
+  /** `standalone`: faixa isolada com borda própria; `card`: cabeçalho integrado ao topo de um `Surface`. */
+  variant?: 'standalone' | 'card';
   className?: string;
 }
 
 /**
  * Cabeçalho padronizado para seções recolhíveis:
- * barra levemente contrastante com a superfície da página (46px), ícone na cor da marca,
+ * barra levemente contrastante com a superfície da página (46–48px), ícone na cor da marca,
  * título semibold, contador discreto ao lado do título e chevron à direita.
  * Toda a extensão da barra é clicável, preservando ações independentes fora do gatilho.
  */
@@ -41,8 +43,68 @@ export function CollapsibleSectionHeader({
   onToggle,
   controls,
   actions,
+  variant = 'standalone',
   className,
 }: CollapsibleSectionHeaderProps) {
+  if (variant === 'card') {
+    return (
+      <div
+        className={cn(
+          'flex items-center transition-colors',
+          open
+            ? 'rounded-t-[var(--radius-card)] border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-elevated)_58%,var(--bg-hover))]'
+            : 'rounded-[var(--radius-card)] border-b border-transparent bg-[var(--bg-elevated)]',
+          className,
+        )}
+      >
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={controls}
+          className={cn(
+            'group flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-4 py-2 text-left transition-colors',
+            open ? 'rounded-tl-[var(--radius-card)]' : 'rounded-l-[var(--radius-card)]',
+            !actions && (open ? 'rounded-tr-[var(--radius-card)]' : 'rounded-r-[var(--radius-card)]'),
+            'hover:bg-[var(--bg-hover)]',
+            'focus-visible:relative focus-visible:z-[1] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+          )}
+        >
+          {icon ? (
+            <span
+              aria-hidden
+              className="flex h-5 w-5 shrink-0 items-center justify-center text-[var(--brand-accent-text)]"
+            >
+              {icon}
+            </span>
+          ) : null}
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <Text variant={titleVariant} as="span" id={titleId} truncate>
+              {title}
+            </Text>
+            {count != null && count !== '' ? (
+              <span className="shrink-0 rounded-full border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 t-meta tabular-nums text-[var(--text-secondary)]">
+                {count}
+              </span>
+            ) : null}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              'ml-auto h-4 w-4 shrink-0 transition-transform duration-200',
+              open ? 'rotate-180 text-[var(--text-primary)]' : 'text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]',
+            )}
+          />
+        </button>
+        {actions ? (
+          <div className="flex shrink-0 items-center gap-1 pr-1.5">
+            {actions}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className={cn('flex items-center gap-2', className)}>
       <button

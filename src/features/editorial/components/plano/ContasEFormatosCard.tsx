@@ -1,13 +1,28 @@
 /** Meta semanal de cada conta: o texto da tabela e a gaveta de edição. */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { format } from 'date-fns';
-import { AlertTriangle, Gauge, Pencil } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarClock,
+  CircleDashed,
+  FileText,
+  Film,
+  Gauge,
+  Image,
+  Layers,
+  MonitorPlay,
+  Pencil,
+  Radio,
+  Smartphone,
+} from 'lucide-react';
 import { ConfirmModal } from '../../../../components/feedback/modals/ConfirmModal';
 import { Drawer } from '../../../../components/overlays/Drawer';
 import { OverlayHeader } from '../../../../components/overlays/OverlayHeader';
 import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { PlatformIcon } from '../../../../components/ui/PlatformIcon';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
@@ -15,6 +30,7 @@ import { cn } from '../../../../lib/utils';
 import type { Platform, RedeSocial } from '../../../../lib/databaseTypes';
 import { REDE_ROTULO, exibirHandle, iconeDaConta, redeDaConta } from '../../../contas/lib/contas';
 import { agendarMetaDaConta, avisoDaSomaDeFormatos, metaDaContaHoje, type MetaDaContaVigencia } from '../../lib/metasPorConta';
+import { formatarTextoPorFormato, resumoMetaSemanal, type ResumoMetaSemanal } from '../../lib/metaSemanalResumo';
 import { faixaDeGravacao } from '../../lib/faixasEditoriais';
 import type { ProporcaoFuncoes } from '../../lib/proporcaoObjetivos';
 import { somaDaProporcao } from '../../lib/proporcaoObjetivos';
@@ -44,21 +60,7 @@ function nomeNoResumo(formato: string, rede: RedeSocial | null, quantidade: numb
 
 /** "10 Reels · 1 carrossel · 3 sem formato". Sem total, mostra só os formatos. */
 export function textoPorFormato(linha: MetaDaContaVigencia | null, rede: RedeSocial | null): string {
-  if (!linha) return '';
-  const ordem = (rede ? FORMATOS_DA_REDE[rede] : undefined) ?? [];
-  const indice = (formato: string) => {
-    const posicao = ordem.findIndex(item => item === formato);
-    return posicao < 0 ? ordem.length : posicao;
-  };
-  const parcelas = Object.entries(linha.parcelasFormato ?? {})
-    .filter(([, valor]) => valor > 0)
-    .sort(([esquerda], [direita]) => indice(esquerda) - indice(direita));
-  const partes = parcelas.map(([formato, valor]) => `${valor} ${nomeNoResumo(formato, rede, valor)}`);
-  const soma = parcelas.reduce((total, [, valor]) => total + valor, 0);
-  const sobra = linha.limiteSemanal != null && soma <= linha.limiteSemanal ? linha.limiteSemanal - soma : 0;
-  if (sobra > 0) partes.push(`${sobra} sem formato`);
-  if (partes.length === 0 && linha.limiteSemanal == null) return '';
-  return partes.join(' · ');
+  return formatarTextoPorFormato(linha, rede);
 }
 
 function nomeDaRede(conta: Platform): string {
@@ -581,102 +583,156 @@ export function PainelMetaDaConta({
   );
 }
 
-/** Resumo somente leitura da meta da conta em 3 colunas; edição acontece na gaveta lateral. */
+function IconeDoFormato({ formato }: { formato: string }) {
+  const className = 'meta-semanal-formato-icone h-4 w-4';
+  if (formato === 'reels') return <Film className={className} aria-hidden />;
+  if (formato === 'short') return <Smartphone className={className} aria-hidden />;
+  if (formato === 'video-longo') return <MonitorPlay className={className} aria-hidden />;
+  if (formato === 'carrossel') return <Layers className={className} aria-hidden />;
+  if (formato === 'post-estatico') return <Image className={className} aria-hidden />;
+  if (formato === 'live') return <Radio className={className} aria-hidden />;
+  if (formato === 'sem-formato') return <CircleDashed className={className} aria-hidden />;
+  return <FileText className={className} aria-hidden />;
+}
+
+function AvisoVigenciaFutura({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 rounded-[var(--radius-input)] border border-[var(--border-color)] bg-[var(--surface-subtle)] p-2 text-[var(--text-primary)]">
+      <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-accent-text)]" aria-hidden />
+      <Text variant="meta" as="span" className="text-current tabular-nums">{children}</Text>
+    </div>
+  );
+}
+
+/**
+ * Cartão recolhível de Meta semanal com hierarquia de total + limites à esquerda,
+ * formatos alinhados à direita e ajuda sob demanda.
+ */
+export function MetaSemanalCard({
+  resumo,
+  onEditar,
+  inicialAberta = true,
+}: {
+  resumo: ResumoMetaSemanal;
+  onEditar: () => void;
+  inicialAberta?: boolean;
+}) {
+  const [aberta, setAberta] = useState(inicialAberta);
+  const tituloId = useId();
+  const conteudoId = useId();
+
+  return (
+    <Surface as="section" padding="none" aria-labelledby={tituloId} className="meta-semanal-card">
+      <CollapsibleSectionHeader
+        variant="card"
+        title="Meta semanal"
+        titleId={tituloId}
+        titleVariant="itemTitle"
+        icon={<BarChart3 className="h-[18px] w-[18px]" />}
+        open={aberta}
+        onToggle={() => setAberta(estado => !estado)}
+        controls={conteudoId}
+        actions={(
+          <AppButton
+            variant="ghost"
+            size="lg"
+            iconOnly
+            aria-label="Editar meta semanal"
+            title="Editar meta semanal"
+            onClick={onEditar}
+          >
+            <Pencil className="h-4 w-4" aria-hidden />
+          </AppButton>
+        )}
+      />
+
+      {aberta ? (
+        <div id={conteudoId} className="meta-semanal-body">
+          <div className="meta-semanal-grid">
+            <div className="meta-semanal-main">
+              <div className="meta-semanal-total">
+                {resumo.total != null ? (
+                  <>
+                    <span className="meta-semanal-valor">{resumo.total}</span>
+                    <span className="meta-semanal-unidade">{resumo.unidadeTotal}</span>
+                  </>
+                ) : (
+                  <span className="meta-semanal-valor--vazio">Não definido</span>
+                )}
+                <Ajuda
+                  rotulo="Como funciona a meta semanal"
+                  titulo="Como funciona a meta"
+                  itens={resumo.ajudaItens}
+                  className="-ml-1"
+                />
+              </div>
+
+              {resumo.limites.length > 0 ? (
+                <div className="meta-semanal-limites">
+                  {resumo.limites.map(limite => (
+                    <span key={limite.rotulo}>
+                      {limite.rotulo} <strong>{limite.valor}</strong>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {resumo.formatos.length > 0 ? (
+              <dl className="meta-semanal-formatos">
+                {resumo.formatos.map(formato => (
+                  <div key={formato.chave} className="meta-semanal-formato-linha">
+                    <dt className="meta-semanal-formato-nome">
+                      <IconeDoFormato formato={formato.chave} />
+                      <span>{formato.rotulo}</span>
+                    </dt>
+                    <dd className="meta-semanal-formato-qtd">{formato.quantidade}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <div className="meta-semanal-formatos-vazio">
+                <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
+                  Nenhum formato definido
+                </Text>
+              </div>
+            )}
+          </div>
+
+          {resumo.avisosVisiveis.length > 0 ? (
+            <div className="stack-xs">
+              {resumo.avisosVisiveis.map(aviso => (
+                aviso.tipo === 'vigencia-futura' ? (
+                  <AvisoVigenciaFutura key={`${aviso.tipo}-${aviso.texto}`}>{aviso.texto}</AvisoVigenciaFutura>
+                ) : (
+                  <AvisoDaMeta key={`${aviso.tipo}-${aviso.texto}`}>{aviso.texto}</AvisoDaMeta>
+                )
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </Surface>
+  );
+}
+
+/** Resumo somente leitura da meta semanal da conta; edição acontece na gaveta lateral. */
 export function MetaDaContaEmbutida({ conta }: { conta: Platform }) {
   const { settings } = useEditorialPlano();
   const [editando, setEditando] = useState(false);
   const hoje = format(new Date(), 'yyyy-MM-dd');
-  const { estaSemana } = domingosParaVigencia(hoje);
   const linhas = settings.metasDasContas ?? [];
-  const atual = metaDaContaHoje(linhas, conta.id, hoje);
   const rede = redeDaConta(conta);
-  const resumoFormatos = textoPorFormato(atual, rede);
-  const minMax = [
-    atual?.minimoSemanal != null ? `mín. ${atual.minimoSemanal}` : null,
-    atual?.maximoSemanal != null ? `máx. ${atual.maximoSemanal}` : null,
-  ].filter((parte): parte is string => parte != null).join(' · ');
-
-  const rotuloVigencia = atual?.vigenteDesde
-    ? (atual.vigenteDesde === estaSemana ? 'Vigente desde esta semana' : `Vigente desde ${segundaCurta(atual.vigenteDesde)}`)
-    : null;
+  const resumo = resumoMetaSemanal({
+    linhas,
+    platformId: conta.id,
+    rede,
+    hoje,
+  });
 
   return (
     <>
-      <Surface padding="lg" className="stack-md">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Text variant="itemTitle" as="h3">Meta da conta</Text>
-            {rotuloVigencia ? (
-              <Badge variant="neutral" className="tabular-nums">
-                {rotuloVigencia}
-              </Badge>
-            ) : null}
-          </div>
-          <AppButton
-            variant="secondary"
-            size="sm"
-            onClick={() => setEditando(true)}
-          >
-            Editar
-          </AppButton>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 divide-y divide-[var(--border-subtle)] lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-y-0">
-          <div className="stack-xs lg:pr-6">
-            <Text variant="eyebrow" as="p" className="text-[var(--text-tertiary)]">
-              Postagens por semana
-            </Text>
-            {atual?.limiteSemanal != null ? (
-              <div className="flex items-baseline gap-2">
-                <Text variant="pageTitle" as="span" className="tabular-nums text-[var(--brand-accent-text)]">
-                  {atual.limiteSemanal}
-                </Text>
-                <Text variant="secondary" as="span" className="text-[var(--text-secondary)]">
-                  por semana
-                </Text>
-              </div>
-            ) : (
-              <Text variant="sectionTitle" as="p" className="text-[var(--text-tertiary)]">
-                Não definido
-              </Text>
-            )}
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-              {minMax || 'Sem mínimo ou máximo definidos'}
-            </Text>
-          </div>
-
-          <div className="stack-xs pt-4 lg:px-6 lg:pt-0">
-            <Text variant="eyebrow" as="p" className="text-[var(--text-tertiary)]">
-              Formatos
-            </Text>
-            <Text
-              variant={resumoFormatos ? 'bodyStrong' : 'sectionTitle'}
-              as="p"
-              className={resumoFormatos ? 'text-[var(--text-primary)] tabular-nums' : 'text-[var(--text-tertiary)]'}
-            >
-              {resumoFormatos || 'Não definido'}
-            </Text>
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-              {rede === 'instagram' ? 'Stories ficam fora da meta semanal.' : 'Distribuição por formato na semana.'}
-            </Text>
-          </div>
-
-          <div className="stack-xs pt-4 lg:pl-6 lg:pt-0">
-            <Text variant="eyebrow" as="p" className="text-[var(--text-tertiary)]">
-              Objetivos
-            </Text>
-            <Text variant="bodyStrong" as="p" className="text-[var(--text-primary)]">
-              {atual?.proporcaoFuncoes ? 'Distribuição própria' : 'Segue a distribuição geral'}
-            </Text>
-            <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-              {atual?.proporcaoFuncoes
-                ? proporcaoEmTexto(atual.proporcaoFuncoes)
-                : 'Usa os percentuais definidos em Geral.'}
-            </Text>
-          </div>
-        </div>
-      </Surface>
-
+      <MetaSemanalCard resumo={resumo} onEditar={() => setEditando(true)} />
       <PainelMetaDaConta conta={editando ? conta : null} onClose={() => setEditando(false)} />
     </>
   );
