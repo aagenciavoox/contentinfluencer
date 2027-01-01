@@ -265,9 +265,10 @@ select
     else bi.paginas_lidas
   end as progress_current,
   case
-    when bi.unidade_progresso = 'minutos' and bi.total_paginas is not null then bi.total_paginas * 60
+    when bi.unidade_progresso = 'minutos' and bi.total_paginas > 0 then bi.total_paginas * 60
     when (bi.total_paginas is null or bi.total_paginas <= 0) and bi.percentual_lido is not null then 100
-    else bi.total_paginas
+    when bi.total_paginas > 0 then bi.total_paginas
+    else null
   end as progress_total,
   bi.percentual_lido,
   case

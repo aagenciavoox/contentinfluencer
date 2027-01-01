@@ -161,7 +161,7 @@ as $$
             'publisher', bi.editora,
             'publication_year', case when bi.ano_publicacao ~ '^[0-9]{4}$' then bi.ano_publicacao::integer else null end,
             'language', bi.idioma,
-            'pages', case when bl.progress_unit = 'pages' then bi.total_paginas else null end,
+            'pages', case when bl.progress_unit = 'pages' and bi.total_paginas > 0 then bi.total_paginas else null end,
             'series_name', coalesce(bi.serie_colecao, bi.nome_da_serie),
             'volume', bi.volume_serie
           )
@@ -326,7 +326,7 @@ as $$
           'publisher', bi.editora,
           'publication_year', case when bi.ano_publicacao ~ '^[0-9]{4}$' then bi.ano_publicacao::integer else null end,
           'language', bi.idioma,
-          'pages', case when bl.progress_unit = 'pages' then bi.total_paginas else null end,
+          'pages', case when bl.progress_unit = 'pages' and bi.total_paginas > 0 then bi.total_paginas else null end,
           'series_name', coalesce(bi.serie_colecao, bi.nome_da_serie),
           'volume', bi.volume_serie
         )

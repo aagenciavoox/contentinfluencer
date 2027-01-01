@@ -27,3 +27,12 @@
 - Nenhuma função `SECURITY DEFINER` exposta em `public` (todas as funções auxiliares usam `SET search_path = ''`).
 - Índices explícitos em todas as chaves estrangeiras e nos caminhos de sincronização incremental `(user_id, commit_txid, sync_seq)`.
 - Backfills 100% idempotentes e não destrutivos: nenhum `DROP COLUMN`, nenhum `DELETE`, nenhuma alteração de `biblioteca_items.id`.
+
+## Complemento de compatibilidade com o aplicativo atual (2027-01-01)
+
+5. `05_espelho_leituras_legadas.sql`
+   - Espelha alterações de leitura feitas pelo aplicativo e MCP nas tabelas existentes em ciclos e eventos versionados, preservando os IDs e datas existentes; não cria eventos históricos artificiais.
+   - Reforça o isolamento entre contas com chaves estrangeiras que exigem que item, vínculo, ciclo e evento pertençam ao mesmo usuário.
+   - Propaga revisões quando um vínculo ou exclusão lógica muda a informação publicada. O cadastro legado continua funcionando com total de páginas desconhecido, sem serializar zero como número de páginas.
+   - As alterações 03 e 04 também passam a representar totais não positivos como desconhecidos, para cumprir o contrato v1.
+   - Validado com PostgreSQL local em memória, dados sintéticos, RLS, correção de eventos, cadastro legado, vinculação e isolamento de contas. Ver `../tests/bridge-legacy-local.sql`. Ainda não aplicado ao banco real.
