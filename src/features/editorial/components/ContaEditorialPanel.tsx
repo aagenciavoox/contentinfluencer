@@ -116,7 +116,7 @@ function SeriesDaConta({ series }: { series: SerieVinculada[] }) {
               />
             </div>
             {visiveis.length === 0 ? (
-              <Text variant="meta" as="p" className="px-4 py-5 text-[var(--text-secondary)]" role="status">
+              <Text variant="meta" as="p" className="px-4 py-4 text-[var(--text-secondary)]" role="status">
                 Nenhuma série ou quadro encontrado.
               </Text>
             ) : (

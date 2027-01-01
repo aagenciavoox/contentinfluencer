@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
+import { Fingerprint } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { useAppContext } from '../../../../context/AppContext';
 import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
-import { Badge } from '../../../../components/ui/Badge';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
 import type { DnaVoz } from '../../../../lib/databaseTypes';
@@ -87,10 +88,10 @@ export function DnaDaVozCard() {
 
   const salvo = useMemo(() => rascunhoDe(dna, perfil), [dna, perfil]);
   const [aberto, setAberto] = useState(false);
+  const [expandido, setExpandido] = useState(true);
   const [rascunho, setRascunho] = useState<RascunhoDna>(salvo);
 
   const preenchidos = CAMPOS.filter(campo => salvo[campo.chave].trim().length > 0);
-  const semDefinicao = CAMPOS.length - preenchidos.length;
   const dirty = aberto && !mesmoRascunho(rascunho, salvo);
 
   const abrir = () => {
@@ -140,34 +141,22 @@ export function DnaDaVozCard() {
   const alertasItens = lista(salvo.alertas);
 
   return (
-    <div id={ANCORA_DNA} className="scroll-mt-28 h-full">
-      <Surface padding="lg" className="h-full stack-md">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text variant="itemTitle" as="h3">DNA da voz</Text>
-          <div className="flex flex-wrap items-center gap-2">
-            {semDefinicao > 0 ? (
-              <Badge variant="neutral" className="tabular-nums">
-                {semDefinicao === 1 ? '1 campo sem definição' : `${semDefinicao} campos sem definição`}
-              </Badge>
-            ) : null}
-            <AppButton variant="secondary" size="sm" onClick={abrir}>
-              {preenchidos.length === 0 ? 'Preencher' : 'Editar'}
-            </AppButton>
-          </div>
-        </div>
-
+    <div id={ANCORA_DNA} className="scroll-mt-28">
+      <Surface padding="lg" className="stack-md">
+        <CollapsibleSectionHeader title="DNA da voz" titleVariant="itemTitle" icon={<Fingerprint className="h-4 w-4" />} count={`${preenchidos.length}/${CAMPOS.length}`} open={expandido} onToggle={() => setExpandido(v => !v)} controls="dna-voz-body" actions={<AppButton variant="secondary" size="sm" onClick={abrir}>{preenchidos.length === 0 ? 'Preencher' : 'Editar'}</AppButton>} />
+        <div id="dna-voz-body" hidden={!expandido}>
         {preenchidos.length === 0 ? (
           <Text variant="secondary" as="p" className="text-[var(--text-secondary)]">
             Defina promessa, público, tom e limites para orientar seus roteiros.
           </Text>
         ) : (
-          <div className="stack-md">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {camposTexto.map(campo => (
               <div key={campo.chave} className="stack-xs">
                 <Text variant="meta" as="p" className="text-[var(--text-tertiary)]">
                   {campo.titulo}
                 </Text>
-                <Text variant="body" as="p" className="line-clamp-2 text-[var(--text-primary)]">
+                <Text variant="body" as="p" className="whitespace-pre-line break-words text-[var(--text-primary)]">
                   {salvo[campo.chave].trim()}
                 </Text>
               </div>
@@ -179,20 +168,15 @@ export function DnaDaVozCard() {
                   Não faço
                 </Text>
                 <div className="flex flex-wrap gap-2">
-                  {naoFacoItens.slice(0, 5).map((item, idx) => (
+                  {naoFacoItens.map((item, idx) => (
                     <span
                       key={`nao-faco-${idx}`}
                       className="inline-flex max-w-full items-center rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3 py-1 t-meta text-[var(--text-primary)]"
                     >
-                      <span className="truncate">{item}</span>
+                      <span className="break-words">{item}</span>
                     </span>
                   ))}
-                  {naoFacoItens.length > 5 ? (
-                    <span className="inline-flex items-center px-1 t-meta text-[var(--text-tertiary)] tabular-nums">
-                      +{naoFacoItens.length - 5}
-                    </span>
-                  ) : null}
-                </div>
+               </div>
               </div>
             ) : null}
 
@@ -204,6 +188,7 @@ export function DnaDaVozCard() {
             ) : null}
           </div>
         )}
+        </div>
       </Surface>
 
       <EditorialDrawer

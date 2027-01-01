@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { Undo2 } from 'lucide-react';
+import { ChartPie, Undo2 } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
@@ -107,6 +108,7 @@ export function DistribuicaoObjetivosCard() {
 
   const inicial = useMemo(() => rascunhoDe(settings.proporcaoFuncoes), [settings.proporcaoFuncoes]);
   const [aberto, setAberto] = useState(false);
+  const [expandido, setExpandido] = useState(true);
   const [rascunho, setRascunho] = useState<RascunhoProporcao>(inicial);
   const [desde, setDesde] = useState(estaSemana);
 
@@ -150,20 +152,9 @@ export function DistribuicaoObjetivosCard() {
   return (
     <div id={ANCORA_PROPORCAO} className="scroll-mt-28">
       <Surface padding="lg" className="stack-md">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Text variant="itemTitle" as="h3">Distribuição por objetivo</Text>
-            {efetiva ? (
-              <Badge variant="neutral" className="tabular-nums">
-                {rotuloVigencia}
-              </Badge>
-            ) : null}
-          </div>
-          <AppButton variant="secondary" size="sm" onClick={abrir}>
-            Editar
-          </AppButton>
-        </div>
-
+        <CollapsibleSectionHeader title="Distribuição por objetivo" titleVariant="itemTitle" icon={<ChartPie className="h-4 w-4" />} open={expandido} onToggle={() => setExpandido(v => !v)} controls="editorial-proporcao-body" actions={<AppButton variant="secondary" size="sm" onClick={abrir}>Editar</AppButton>} />
+        {efetiva ? <Badge variant="neutral" className="w-fit tabular-nums">{rotuloVigencia}</Badge> : null}
+        <div id="editorial-proporcao-body" hidden={!expandido}>
         {!efetiva ? (
           <Text variant="secondary" as="p" className="text-[var(--text-secondary)]">
             Nenhuma distribuição definida. As metas ficam em branco até você definir.
@@ -225,6 +216,7 @@ export function DistribuicaoObjetivosCard() {
           </div>
         )}
 
+        </div>
         <div className="border-t border-[var(--border-subtle)] pt-4 stack-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -253,7 +245,7 @@ export function DistribuicaoObjetivosCard() {
                 return (
                   <div
                     key={item.funcao}
-                    className="flex flex-col gap-1.5 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2"
+                    className="flex flex-col gap-1.5 border-b border-[var(--border-subtle)] px-1 py-2"
                   >
                     <div className="flex items-center justify-between gap-2 min-w-0">
                       <span className="flex min-w-0 items-center gap-1.5">

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Bell } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
 import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Badge } from '../../../../components/ui/Badge';
@@ -80,8 +81,8 @@ export function AvisosEditorialPanel({ onAbrirCapacidade: _onAbrirCapacidade, em
   const ativosNoRascunho = todosAvisos.filter(aviso => avisoLigado(rascunhoAvisos, aviso.tipo)).length;
 
   return (
-    <div id={ANCORA_AVISOS} className="scroll-mt-28 h-full">
-      <Surface padding="lg" className="flex h-full flex-col justify-between gap-4">
+    <div id={ANCORA_AVISOS} className="scroll-mt-28">
+      <Surface padding="lg" className="flex flex-col gap-3">
         <div className="stack-xs">
           <Text variant="itemTitle" as="h3">Avisos</Text>
           <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">
@@ -126,26 +127,7 @@ export function AvisosEditorialPanel({ onAbrirCapacidade: _onAbrirCapacidade, em
 
               return (
                 <div key={grupo.id} className="stack-xs">
-                  <button
-                    type="button"
-                    aria-expanded={expandido}
-                    onClick={() => alternarGrupo(grupo.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-[var(--radius-card)] bg-[var(--surface-subtle)] px-4 py-3 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
-                  >
-                    <Text variant="bodyStrong" as="span" className="min-w-0 truncate">
-                      {grupo.titulo}
-                    </Text>
-                    <span className="flex shrink-0 items-center gap-2 text-[var(--text-secondary)]">
-                      <Text variant="meta" as="span" className="tabular-nums text-[var(--text-secondary)]">
-                        {ativosGrupo} de {grupo.avisos.length}
-                      </Text>
-                      {expandido ? (
-                        <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
-                      )}
-                    </span>
-                  </button>
+                  <CollapsibleSectionHeader title={grupo.titulo} titleVariant="itemTitle" icon={<Bell className="h-4 w-4" />} count={`${ativosGrupo}/${grupo.avisos.length}`} open={expandido} onToggle={() => alternarGrupo(grupo.id)} />
 
                   {expandido ? (() => {
                     const mostrarTodos = Boolean(gruposCompletos[grupo.id]);

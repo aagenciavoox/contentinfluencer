@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Palette, Plus } from 'lucide-react';
+import { Palette, Plus, Layers } from 'lucide-react';
+import { Ajuda } from '../../../components/ui/Ajuda';
+import { CollapsibleSectionHeader } from '../../../components/ui/CollapsibleSectionHeader';
 import { useLocation } from 'react-router-dom';
 import { ConfirmModal } from '../../../components/feedback/modals/ConfirmModal';
 import { SettingsGridCard } from '../../../components/settings/SettingsGridCard';
@@ -44,7 +46,7 @@ function nomeChave(nome: string): string {
 }
 
 function rolarAte(id: string) {
-  window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 0);
 }
 
 /** Linha única compacta de séries vinculadas sem esconder o indicador de "+N". */
@@ -70,13 +72,11 @@ function ResumoSeriesDoPilar({ nomes }: { nomes: string[] }) {
 
 function CabecalhoSecao({ id, titulo, subtitulo }: { id: string; titulo: string; subtitulo: string }) {
   return (
-    <div className="stack-xs">
+    <div className="flex items-center gap-2">
       <Text variant="sectionTitle" as="h2">
         <span id={id}>{titulo}</span>
       </Text>
-      <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-        {subtitulo}
-      </Text>
+      <Ajuda rotulo={`Sobre ${titulo}`} texto={subtitulo} />
     </div>
   );
 }
@@ -107,6 +107,8 @@ export function DirecaoEditorialPanel({
     if (!conta && ancora) rolarAte(ancora);
   }, [ancora, conta]);
 
+  const [pilaresExpandidos, setPilaresExpandidos] = useState(true);
+  const [familiasExpandidas, setFamiliasExpandidas] = useState(true);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [pilarInterno, setPilarInterno] = useState<string | null>(null);
   const pilarControlado = pilarAbertoProp !== undefined;
@@ -173,7 +175,7 @@ export function DirecaoEditorialPanel({
               subtitulo="Como você fala, o que defende e os temas que sustentam o conteúdo."
             />
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
               <div className="min-w-0 lg:col-span-8">
                 <DnaDaVozCard />
               </div>
@@ -184,37 +186,13 @@ export function DirecaoEditorialPanel({
 
             <div id={ANCORA_PILARES} className="scroll-mt-28">
               <Surface padding="lg" className="stack-md">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="stack-xs min-w-0">
-                    <Text variant="itemTitle" as="h3">Pilares</Text>
-                    <Text variant="meta" as="p" className="text-[var(--text-secondary)] tabular-nums">
-                      {pilares.length === 1
-                        ? '1 pilar · cada série aparece vinculada ao pilar correspondente'
-                        : `${pilares.length} pilares · cada série aparece vinculada ao pilar correspondente`}
-                    </Text>
-                  </div>
-                  {pilares.length > 0 ? (
-                    <AppButton
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Plus className="h-4 w-4" />}
-                      onClick={() => setPilarAberto('nova')}
-                    >
-                      Adicionar pilar
-                    </AppButton>
-                  ) : null}
-                </div>
-
+                <CollapsibleSectionHeader title="Pilares" titleVariant="itemTitle" icon={<Palette className="h-4 w-4" />} count={pilares.length} open={pilaresExpandidos} onToggle={() => setPilaresExpandidos(v => !v)} controls="editorial-pilares-body" actions={<AppButton variant="secondary" size="sm" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setPilarAberto('nova')}>Adicionar pilar</AppButton>} />
+                <div id="editorial-pilares-body" hidden={!pilaresExpandidos}>
                 {pilares.length === 0 ? (
                   <EmptyState
                     icon={<Palette className="h-8 w-8" />}
                     title="Nenhum pilar ainda"
                     description="Um pilar junta as séries que falam do mesmo assunto."
-                    action={(
-                      <AppButton variant="secondary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setPilarAberto('nova')}>
-                        Adicionar pilar
-                      </AppButton>
-                    )}
                   />
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -244,6 +222,7 @@ export function DirecaoEditorialPanel({
                     })}
                   </div>
                 )}
+                </div>
               </Surface>
             </div>
 
@@ -267,12 +246,12 @@ export function DirecaoEditorialPanel({
             <CompromissosERegrasCard />
             {familiasColetivas.length > 0 ? (
               <div className="stack-sm">
-                <Text variant="itemTitle" as="h3">Frequência coletiva das famílias</Text>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <CollapsibleSectionHeader title="Frequência coletiva das famílias" titleVariant="itemTitle" icon={<Layers className="h-4 w-4" />} count={familiasColetivas.length} open={familiasExpandidas} onToggle={() => setFamiliasExpandidas(v => !v)} controls="editorial-familias-body" />
+                <div id="editorial-familias-body" hidden={!familiasExpandidas}><div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {familiasColetivas.map(fam => (
                     <FamiliaColetivaCard key={fam.id} familia={fam} compact />
                   ))}
-                </div>
+                </div></div>
               </div>
             ) : null}
           </section>
@@ -285,15 +264,15 @@ export function DirecaoEditorialPanel({
               subtitulo="Limites e alertas usados na análise do período."
             />
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-stretch">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
               <div className="min-w-0">
                 <RegraDeOuroCard />
               </div>
               <div className="min-w-0">
-                <VariedadeConcentracaoCard />
-              </div>
-              <div className="min-w-0">
                 <AvisosEditorialPanel />
+              </div>
+              <div className="min-w-0 lg:col-span-2">
+                <VariedadeConcentracaoCard />
               </div>
             </div>
           </section>

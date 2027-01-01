@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Hash } from 'lucide-react';
+import { CollapsibleSectionHeader } from '../../../../components/ui/CollapsibleSectionHeader';
+import { Ajuda } from '../../../../components/ui/Ajuda';
 import { AppButton } from '../../../../components/ui/AppButton';
 import { Surface } from '../../../../components/ui/Surface';
 import { Text } from '../../../../components/ui/Text';
@@ -12,6 +14,7 @@ export function HashtagsGeraisCard() {
   const { settings, salvarPreferencias } = useEditorialPlano();
   const salvo = settings.preferencias.hashtagsForaSeries;
   const [aberto, setAberto] = useState(false);
+  const [expandido, setExpandido] = useState(true);
   const [rascunho, setRascunho] = useState(salvo);
   const [copiado, setCopiado] = useState(false);
   const timerRef = useRef<number | null>(null);
@@ -61,26 +64,17 @@ export function HashtagsGeraisCard() {
   };
 
   return (
-    <div id={ANCORA_HASHTAGS} className="scroll-mt-28 h-full">
-      <Surface padding="lg" className="flex h-full flex-col justify-between gap-4">
-        <div className="stack-md">
-          <div className="flex items-center justify-between gap-2">
-            <Text variant="itemTitle" as="h3">Hashtags gerais</Text>
-            <AppButton variant="secondary" size="sm" onClick={abrir}>
-              Editar
-            </AppButton>
-          </div>
-
-          <Text variant="meta" as="p" className="text-[var(--text-secondary)]">
-            Para copiar quando fizer sentido na publicação.
-          </Text>
+    <div id={ANCORA_HASHTAGS} className="scroll-mt-28">
+      <Surface padding="lg" className="stack-md">
+        <CollapsibleSectionHeader title="Hashtags gerais" titleVariant="itemTitle" icon={<Hash className="h-4 w-4" />} count={hashtags.length} open={expandido} onToggle={() => setExpandido(v => !v)} controls="hashtags-gerais-body" actions={<><Ajuda rotulo="Sobre hashtags gerais" texto="Para copiar quando fizer sentido na publicação." /><AppButton variant="secondary" size="sm" onClick={abrir}>Editar</AppButton></>} />
+        <div id="hashtags-gerais-body" hidden={!expandido} className="stack-md">
 
           {hashtags.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {hashtags.map((tag, index) => (
                 <span
                   key={`${tag}-${index}`}
-                  className="inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3 py-1 t-meta text-[var(--text-primary)]"
+                  className="inline-flex max-w-full break-all items-center rounded-[var(--radius-pill)] bg-[var(--surface-subtle)] px-3 py-1 t-meta text-[var(--text-primary)]"
                 >
                   {tag}
                 </span>
@@ -91,8 +85,6 @@ export function HashtagsGeraisCard() {
               Não definido
             </Text>
           )}
-        </div>
-
         {hashtags.length > 0 ? (
           <div>
             <AppButton
@@ -105,6 +97,7 @@ export function HashtagsGeraisCard() {
             </AppButton>
           </div>
         ) : null}
+        </div>
       </Surface>
 
       <EditorialDrawer
