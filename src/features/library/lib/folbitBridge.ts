@@ -1,5 +1,6 @@
 import { supabase } from '../../../lib/supabase';
 import type { FolbitCatalogEdition, FolbitCatalogWorkDetail } from './folbitCatalogMap';
+import { verifiedFolbitAuthorizeUrl } from './folbitConnectionMode';
 
 export interface FolbitConnectionStatus {
   available: boolean;
@@ -73,6 +74,29 @@ export async function getFolbitConnectionStatus(): Promise<FolbitConnectionStatu
   } catch {
     return fallback;
   }
+}
+
+/** Start only after the user explicitly chooses to authorize their catalog.
+ * Preserve an existing reading-sharing preference; never opt a new user into it.
+ */
+export async function startFolbitCatalogConnection(shareUnlinkedReadings: boolean): Promise<string> {
+  const base = bridgeBaseUrl();
+  const headers = await authHeaders();
+  if (!base || !headers) throw new Error('Entre na sua conta do Criaki para conectar o Folbit.');
+
+  const res = await fetch(`${base}/connect/start`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ share_unlinked_readings: shareUnlinkedReadings === true }),
+  });
+  const data = await res.json().catch(() => null) as {
+    authorize_url?: string;
+    error?: { message?: string };
+  } | null;
+  if (!res.ok || !data?.authorize_url) {
+    throw new Error(data?.error?.message || 'Não foi possível iniciar a conexão com o Folbit.');
+  }
+  return verifiedFolbitAuthorizeUrl(data.authorize_url, window.location.origin);
 }
 
 export async function searchFolbitCatalog(params: {

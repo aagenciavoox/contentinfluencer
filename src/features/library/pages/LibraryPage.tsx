@@ -51,7 +51,9 @@ import { pilarEscolhidoDaBiblioteca } from '../lib/pilarDeItemDaBiblioteca';
 import { LibrarySectionTabs } from '../components/LibrarySectionTabs';
 import { LibraryCreateForm, type LibraryCreateFormValue } from '../components/LibraryCreateForm';
 import { FolbitCatalogPicker } from '../components/FolbitCatalogPicker';
-import { getFolbitConnectionStatus } from '../lib/folbitBridge';
+import { getFolbitConnectionStatus, type FolbitConnectionStatus } from '../lib/folbitBridge';
+import { folbitCatalogConnectionMode } from '../lib/folbitConnectionMode';
+import { FolbitCatalogConnect } from '../components/FolbitCatalogConnect';
 import type { FolbitCreateFormPatch } from '../lib/folbitCatalogMap';
 import type { FolbitClassification, FolbitExternalLink, FormatoLeitura } from '../../../lib/databaseTypes';
 
@@ -243,13 +245,15 @@ export function LibraryPage() {
   const isMobile = useIsMobile();
   const [modalAberto, setModalAberto] = useState(false);
   const [form, setForm] = useState<NovoLivroForm>(INITIAL_FORM);
-  const [folbitConnected, setFolbitConnected] = useState(false);
+  const [folbitStatus, setFolbitStatus] = useState<FolbitConnectionStatus | null>(null);
+  const folbitMode = folbitCatalogConnectionMode(folbitStatus);
 
   useEffect(() => {
+    setFolbitStatus(null);
     if (!modalAberto || !user?.id) return;
     let cancelled = false;
     void getFolbitConnectionStatus().then(status => {
-      if (!cancelled) setFolbitConnected(Boolean(status.available && status.connected));
+      if (!cancelled) setFolbitStatus(status);
     });
     return () => {
       cancelled = true;
@@ -702,7 +706,7 @@ export function LibraryPage() {
       creatorPlaceholder={selectedTypeConfig.creatorPlaceholder}
       typeLabel={selectedTypeConfig.label}
       folbitSlot={
-        folbitConnected ? (
+        folbitMode === 'catalog' ? (
           <FolbitCatalogPicker
             selectedLink={form.folbitVinculo}
             selectedTitle={form.titulo}
@@ -710,6 +714,8 @@ export function LibraryPage() {
             onSelect={handleSelectFolbit}
             onClearLink={handleClearFolbitLink}
           />
+        ) : folbitMode === 'connect' ? (
+          <FolbitCatalogConnect shareUnlinkedReadings={folbitStatus?.share_unlinked_readings === true} />
         ) : null
       }
     />

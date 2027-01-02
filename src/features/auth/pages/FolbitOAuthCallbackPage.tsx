@@ -96,7 +96,7 @@ export function FolbitOAuthCallbackPage() {
             <AppButton variant="secondary" onClick={() => navigate('/configuracoes', { replace: true })}>
               Configurações
             </AppButton>
-            <AppButton variant="primary" onClick={() => navigate('/biblioteca', { replace: true })}>
+            <AppButton variant="primary" onClick={() => navigate(status === 'success' ? '/biblioteca?compose=novo' : '/biblioteca', { replace: true })}>
               Ir para Biblioteca
             </AppButton>
           </div>
